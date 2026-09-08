@@ -65,7 +65,8 @@ private class PayForceRefundControllerTest {
     /** The reason code PayForceTestDataFactory stamps on every refund it builds. */
     private static final String FACTORY_REASON_CODE = 'Customer Request';
 
-    private static final String EVERY_REFUND_STATUS = 'Approved, Denied, Processed, Submitted';
+    /** Alphabetical, the order the refusal lists them in. Refund Failed is a gateway outcome, not a human decision, but it is a filterable status like any other. */
+    private static final String EVERY_REFUND_STATUS = 'Approved, Denied, Processed, Refund Failed, Submitted';
     private static final String EVERY_REASON_CODE = 'Customer Request, Duplicate Charge, Fraud, Other, Product Not Received, Product Unacceptable, Service Cancelled';
 
     /**
@@ -1268,7 +1269,7 @@ private class PayForceRefundControllerTest {
             System.assert(false, 'One cent over the balance must still be refused.');
         } catch (AuraHandledException e) {
             System.assertEquals(
-                'A refund cannot exceed the remaining refundable balance of ' + FULL_PAYMENT_BALANCE.setScale(2) + '.',
+                'A refund cannot exceed the remaining refundable balance of USD ' + FULL_PAYMENT_BALANCE.setScale(2) + '.',
                 e.getMessage(),
                 'The exact contract wording, shared with submitRefund.'
             );
