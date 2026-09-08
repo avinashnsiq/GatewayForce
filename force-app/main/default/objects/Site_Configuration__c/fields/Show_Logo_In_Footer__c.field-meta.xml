@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Show_Logo_In_Footer__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>Whether the logo is repeated in the portal footer.</description>
+    <label>Show Logo in Footer</label>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

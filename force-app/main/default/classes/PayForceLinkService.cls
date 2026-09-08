@@ -388,6 +388,20 @@ public with sharing class PayForceLinkService {
         if (isCommunity && recipients != null && !recipients.isEmpty()) {
             request.Recipient_Email__c = String.join(recipients, ';');
         }
+        /*
+         * Who the payment belongs to, as an account rather than an address.
+         *
+         * A Customer Community licence reaches no record on its own - not through sharing rules,
+         * not through Apex managed sharing, and not through `without sharing` Apex either, which
+         * is why a payer with a perfectly good token was being told their link was invalid. The
+         * supported route for that licence is a Sharing Set, and a Sharing Set matches on a lookup
+         * to the payer's own account. This is that lookup.
+         *
+         * Guest links leave it null: there is no account behind an address that was never asked to
+         * sign in, and nothing for a Sharing Set to match.
+         */
+        Id payerAccountId = isCommunity ? payerAccountFor(recipients) : null;
+        request.Payer_Account__c = payerAccountId;
         insert request;
 
         String token = newToken();
@@ -402,6 +416,9 @@ public with sharing class PayForceLinkService {
             Status__c = 'Active',
             Delivery_Channel__c = 'Email',
             Recipient_User_Type__c = userType,
+            // Same account as the request. Both objects carry it because a Sharing Set is declared
+            // per object, and the checkout reads both.
+            Payer_Account__c = payerAccountId,
             Site_Configuration__c = activeSiteConfigId(merchant.Id)
         );
         insert link;
@@ -675,6 +692,49 @@ public with sharing class PayForceLinkService {
             query += '&audience=community';
         }
         return query;
+    }
+
+    /**
+     * The account behind a Community recipient, found through their Contact.
+     *
+     * An Experience Cloud user is always a Contact on an Account, so the address the link is sent
+     * to is enough to name the account without asking the caller for it. Addresses are tried in
+     * order and the first one that resolves wins - a link sent to several people is a link for one
+     * payment, and the Sharing Set only needs one account to match.
+     *
+     * Returns null when nothing resolves. That is not an error: it means the recipient is not a
+     * Contact in this org, so no Experience Cloud user could open the link anyway, and a null
+     * lookup says exactly that to whoever looks at the record.
+     */
+    private static Id payerAccountFor(List<String> recipients) {
+        if (recipients == null || recipients.isEmpty()) {
+            return null;
+        }
+        Set<String> addresses = new Set<String>();
+        for (String recipient : recipients) {
+            if (String.isNotBlank(recipient) && recipient.contains('@')) {
+                addresses.add(recipient.trim());
+            }
+        }
+        if (addresses.isEmpty()) {
+            return null;
+        }
+        Map<String, Id> accountByAddress = new Map<String, Id>();
+        for (Contact contact : [
+            SELECT Email, AccountId FROM Contact WHERE Email IN :addresses AND AccountId != NULL
+        ]) {
+            accountByAddress.put(contact.Email.toLowerCase(), contact.AccountId);
+        }
+        for (String recipient : recipients) {
+            if (String.isBlank(recipient)) {
+                continue;
+            }
+            Id found = accountByAddress.get(recipient.trim().toLowerCase());
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
     private static Id activeSiteConfigId(Id merchantId) {

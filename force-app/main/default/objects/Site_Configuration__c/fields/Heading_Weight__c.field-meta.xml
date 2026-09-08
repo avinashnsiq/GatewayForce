@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Heading_Weight__c</fullName>
+    <description>Font weight for headings and the amount figure on the checkout.</description>
+    <label>Heading Weight</label>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>Regular</fullName>
+                <default>false</default>
+                <label>Regular</label>
+            </value>
+            <value>
+                <fullName>Medium</fullName>
+                <default>false</default>
+                <label>Medium</label>
+            </value>
+            <value>
+                <fullName>Semibold</fullName>
+                <default>false</default>
+                <label>Semibold</label>
+            </value>
+            <value>
+                <fullName>Bold</fullName>
+                <default>true</default>
+                <label>Bold</label>
+            </value>
+            <value>
+                <fullName>Extrabold</fullName>
+                <default>false</default>
+                <label>Extrabold</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

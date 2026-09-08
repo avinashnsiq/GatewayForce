@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Payer_Account__c</fullName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <description>The account the payment was sent to. Stamped when a Community link is raised, from the recipient address. This is what a Sharing Set matches against to let that account's Experience Cloud user open the checkout - a Customer Community licence reaches no record without one.</description>
+    <externalId>false</externalId>
+    <inlineHelpText>The customer account this request was sent to. Set automatically for Community links.</inlineHelpText>
+    <label>Payer Account</label>
+    <referenceTo>Account</referenceTo>
+    <relationshipLabel>Payment Requests</relationshipLabel>
+    <relationshipName>Payment_Requests</relationshipName>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Lookup</type>
+</CustomField>

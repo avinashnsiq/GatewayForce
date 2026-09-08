@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Font_Family__c</fullName>
+    <label>Font Family</label>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>Salesforce Sans</fullName>
+                <default>true</default>
+                <label>Salesforce Sans</label>
+            </value>
+            <value>
+                <fullName>Arial</fullName>
+                <default>false</default>
+                <label>Arial</label>
+            </value>
+            <value>
+                <fullName>Helvetica</fullName>
+                <default>false</default>
+                <label>Helvetica</label>
+            </value>
+            <value>
+                <fullName>Roboto</fullName>
+                <default>false</default>
+                <label>Roboto</label>
+            </value>
+            <value>
+                <fullName>Inter</fullName>
+                <default>false</default>
+                <label>Inter</label>
+            </value>
+            <value>
+                <fullName>Georgia</fullName>
+                <default>false</default>
+                <label>Georgia</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>
