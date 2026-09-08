@@ -20,26 +20,69 @@
             <p class="pf-mp-error" role="alert">{error}</p>
         </template>
 
+        <nav class="pf-mp-tabs" aria-label="Your account">
+            <template for:each={tabs} for:item="t">
+                <button key={t.key} type="button" class={t.cls} data-tab={t.key}
+                        onclick={handleTab}>{t.label}</button>
+            </template>
+        </nav>
+
         <div class="pf-mp-head">
-            <h2>Your payments</h2>
-            <p>Everything you have paid here, and what happened to it.</p>
+            <h2>{headTitle}</h2>
+            <p>{headBlurb}</p>
         </div>
 
         <template if:false={loaded}>
             <div class="pf-mp-loading">Loading your payments…</div>
         </template>
 
+        <template if:true={isHome}>
+            <template if:true={summary}>
+                <div class="pf-mp-tiles">
+                    <div class="pf-mp-tile">
+                        <span class="pf-mp-tile-n">{summary.count}</span>
+                        <span class="pf-mp-tile-l">Payments</span>
+                    </div>
+                    <div class="pf-mp-tile">
+                        <span class="pf-mp-tile-n">{summary.totalText}</span>
+                        <span class="pf-mp-tile-l">Total</span>
+                    </div>
+                    <div class="pf-mp-tile">
+                        <span class="pf-mp-tile-n">{summary.awaiting}</span>
+                        <span class="pf-mp-tile-l">Awaiting capture</span>
+                    </div>
+                    <div class="pf-mp-tile">
+                        <span class="pf-mp-tile-n">{summary.refundedText}</span>
+                        <span class="pf-mp-tile-l">Refunded</span>
+                    </div>
+                </div>
+                <template if:true={summary.mixed}>
+                    <p class="pf-mp-quiet">
+                        Totals are in {summary.mainCurrency}. Payments made in another currency are
+                        listed under Transactions but are not added in here.
+                    </p>
+                </template>
+            </template>
+        </template>
+
+        <template if:true={showHomeEmpty}>
+            <div class="pf-mp-empty">
+                <strong>Nothing here yet</strong>
+                <span>Once one of your payment links is paid, it shows up here.</span>
+            </div>
+        </template>
+
         <template if:true={showEmpty}>
             <div class="pf-mp-empty">
-                <strong>No payments yet</strong>
-                <span>A payment appears here as soon as one of your payment links is paid.</span>
+                <strong>{emptyTitle}</strong>
+                <span>{emptyBody}</span>
             </div>
         </template>
 
         <template if:true={hasRows}>
             <!-- A list, not a table: one payment is one thing, and it has to hold up on a phone. -->
             <ul class="pf-mp-list">
-                <template for:each={rows} for:item="row">
+                <template for:each={visibleRows} for:item="row">
                     <li class="pf-mp-row" key={row.key}>
                         <div class="pf-mp-main">
                             <span class="pf-mp-ref">{row.reference}</span>
