@@ -318,7 +318,7 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Related_Record__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -667,6 +667,27 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Site_Configuration__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <!--
+        Payment_Request__c.Related_Record__c is a lookup to this object, and a lookup whose target
+        the running user cannot touch is reported by SOQL as "No such column" on the object holding
+        the lookup. That failed findLinkByToken's entire query, and its catch turned the failure
+        into "This payment link is not valid." - a link that was perfectly good, and sharing that
+        was already correct.
+
+        Read only, and no field permissions below: nothing on the checkout renders the snapshot.
+        The payer needs the object to exist for the lookup to resolve, not the rows behind it, and
+        the sharing model is untouched so there are none for them to see.
+    -->
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>Source_Record__c</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>

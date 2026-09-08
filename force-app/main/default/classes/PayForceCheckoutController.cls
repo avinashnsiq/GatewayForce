@@ -536,9 +536,20 @@ public without sharing class PayForceCheckoutController {
          */
         if (link.Payment_Request__r != null) {
             payment.Related_Record_Id__c = link.Payment_Request__r.Related_Record_Id__c;
-            // The snapshot travels with it, so the transactions table can name the record the
-            // payment was for without reading whatever object that record lives on.
-            payment.Related_Record__c = link.Payment_Request__r.Related_Record__c;
+            /*
+             * The snapshot is deliberately NOT copied onto the payment here.
+             *
+             * This runs as the payer, and pointing a lookup at a record costs record access to it,
+             * not merely permission to see the field - Salesforce refuses the whole insert with
+             * INSUFFICIENT_ACCESS_ON_CROSS_REFERENCE_ENTITY. Granting that access would mean
+             * opening Source_Record__c to external users, and every snapshot carries the name and
+             * amount of the record it was taken from, so one payer would be able to read every
+             * other customer's. A payment is not worth that.
+             *
+             * Nothing is lost. Payment_Request__c.Related_Record__c still holds the snapshot,
+             * written by generateLink where the internal user could see the record, and the
+             * transactions table falls back to Related_Record_Id__c for the payment itself.
+             */
         }
         if (authorized) {
             payment.Gateway_Transaction_Token__c = truncate(result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
