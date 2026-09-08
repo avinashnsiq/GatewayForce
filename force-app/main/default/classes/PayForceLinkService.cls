@@ -503,17 +503,55 @@ public with sharing class PayForceLinkService {
         Datetime expires = System.now().addDays(DEFAULT_VALID_DAYS);
         String token = newToken();
 
+        /*
+         * A scheduled link is an emailed link like any other, and is stamped exactly as generateLink
+         * stamps one.
+         *
+         * It was not, and the difference was invisible until someone tried to pay one: the audience
+         * was hardcoded to Guest and no account was recorded, so the payer signed in, the Sharing
+         * Set had nothing to match them against, and a link that was minted for them told them it
+         * was not available to their account. Scheduling a payment is a decision about *when* to
+         * ask, not about who may pay or how they reach it.
+         *
+         * The recipient address is stored joined by ';' the way generateLink stores it, so it is
+         * split back out before the account is resolved.
+         */
+        List<String> recipients = String.isBlank(request.Recipient_Email__c)
+            ? new List<String>()
+            : request.Recipient_Email__c.split(';');
+        Id payerAccountId = payerAccountFor(recipients);
+
+        /*
+         * Community when the recipient is a Contact this org knows, because only then is there an
+         * account for a Sharing Set to match and an Experience Cloud user who could sign in. An
+         * address belonging to nobody stays Guest, which is what it was before and is honest about
+         * what it can do.
+         */
+        String userType = (payerAccountId == null) ? 'Guest' : 'Community';
+
+        Id sourceRecordId = (recordId == null) ? null : sourceRecordFor(recordId, request.Merchant__c);
+        if (payerAccountId != null || sourceRecordId != null) {
+            // Written before the link so a failure here cannot leave a link pointing at a request
+            // that never learned who it was for.
+            update new Payment_Request__c(
+                Id = request.Id,
+                Payer_Account__c = payerAccountId,
+                Related_Record__c = sourceRecordId
+            );
+        }
+
         Payment_Link__c link = new Payment_Link__c(
             Merchant__c = request.Merchant__c,
             Payment_Request__c = request.Id,
             Link_Token__c = token,
-            Link_Token_URL__c = checkoutUrl(request.Merchant__c, token, recordId, 'Guest'),
+            Link_Token_URL__c = checkoutUrl(request.Merchant__c, token, recordId, userType),
             Expiry_Date__c = expires,
             Max_Allowed_Uses__c = DEFAULT_MAX_USES,
             Use_Count__c = 0,
             Status__c = 'Active',
             Delivery_Channel__c = 'Email',
-            Recipient_User_Type__c = 'Guest',
+            Recipient_User_Type__c = userType,
+            Payer_Account__c = payerAccountId,
             Site_Configuration__c = activeSiteConfigId(request.Merchant__c)
         );
         insert link;
