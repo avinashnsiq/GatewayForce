@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
     Field permissions only. A custom field deployed through the Metadata API is hidden from every
-    profile until something grants it, including System Administrator, so Access_Account__c was
+    profile until something grants it, including System Administrator, so Payer_Account__c was
     invisible to the very code that stamps it. This file grants exactly those two fields and
     nothing else - profile deploys are additive over the members listed, so no other setting on the
     Admin profile is touched.
@@ -9,12 +9,12 @@
 <Profile xmlns="http://soap.sforce.com/2006/04/metadata">
     <fieldPermissions>
         <editable>true</editable>
-        <field>Payment_Link__c.Access_Account__c</field>
+        <field>Payment_Link__c.Payer_Account__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
         <editable>true</editable>
-        <field>Payment_Request__c.Access_Account__c</field>
+        <field>Payment_Request__c.Payer_Account__c</field>
         <readable>true</readable>
     </fieldPermissions>
 </Profile>
