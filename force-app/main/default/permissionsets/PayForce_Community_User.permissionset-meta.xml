@@ -212,6 +212,18 @@
         <field>Payment_Request__c.Related_Record_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <!--
+        How My Payments decides which payments are the payer's: it matches their address against
+        this field. Without it the query binds a pattern against a field the payer cannot see, and
+        Salesforce reports that as "Variable does not exist: tmpVar1" - the internal name of the
+        bind, not anything in this codebase, which is why the message reads like a bug in Apex and
+        sends you looking in the wrong place entirely.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.Recipient_Email__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>Payment_Request__c.Related_Record__c</field>
@@ -228,37 +240,37 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Currency__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Gateway_Connection__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Gateway_Error_Message__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Gateway_Response_Code__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Gateway_Transaction_Token__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Initiation_Channel__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Merchant__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -268,7 +280,7 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Payment_Method_Type__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -277,13 +289,26 @@
         <field>Payment__c.Payment_Method__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <!--
+        Written by persistOutcome on every payment, and the one field in that insert the payer could
+        not see. Its absence failed the whole insert, and persistOutcome deliberately swallows a
+        persistence failure rather than tell the payer their money did not go through, so the page
+        said "Payment received" while no Payment__c was ever created. The other three fields that
+        insert sets and this set does not name - Amount__c, Capture_Type__c and Status__c - are
+        required fields, which are always visible and cannot be named here.
+    -->
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
+        <field>Payment__c.Payment_Type__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
         <field>Payment__c.Processed_Date__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment__c.Related_Record_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
