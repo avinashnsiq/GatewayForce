@@ -34,7 +34,39 @@ export default class PayforceLinkLanding extends LightningElement {
     /** Where to send the payer once the token is stashed. Bound in Experience Builder. */
     @api checkoutPath = '/';
 
-    
+    connectedCallback() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            const token = firstMatch(params, TOKEN_KEYS);
+            if (token) {
+                stash(token, firstMatch(params, RECORD_KEYS), firstMatch(params, AUDIENCE_KEYS));
+            }
+            // No token at all: nothing to stash. Checkout renders its own "not valid" state for
+            // an empty token, so this page does not need a second copy of that message.
+        } catch (e) {
+            // Storage unavailable is not a reason to strand the payer here.
+        }
+        this.redirect();
+    }
+
+    redirect() {
+        const path = (this.checkoutPath || '').trim() || '/';
+        /*
+         * replace(), not assign(): this hop is not a page the payer should ever land back on via
+         * the browser's Back button - it carries a bearer token in its own URL, spent the moment
+         * it is read, and a history entry pointing at it is a stale credential sitting in history
+         * for no reason.
+         */
+        window.location.replace(path);
+    }
 }
 
-
+function firstMatch(params, keys) {
+    for (const key of keys) {
+        const value = params.get(key);
+        if (value && value.trim().length > 0) {
+            return value.trim();
+        }
+    }
+    return null;
+}
