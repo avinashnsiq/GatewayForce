@@ -29,7 +29,7 @@
                 "passwordLabel" : "Password",
                 "selfRegisterLabel" : "Not a member?",
                 "selfRegisterUrl" : "/SelfRegister",
-                "startUrl" : "/",
+                "startUrl" : "",
                 "usernameLabel" : "Username"
               },
               "definition" : "community_login:loginForm",
