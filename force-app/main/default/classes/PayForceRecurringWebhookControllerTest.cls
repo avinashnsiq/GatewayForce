@@ -200,6 +200,16 @@ private class PayForceRecurringWebhookControllerTest {
      */
     @IsTest
     static void aSecondEventForTheSameInvoiceNeverDuplicatesThePayment() {
+        /*
+         * A real second delivery arrives as its own HTTP request - its own Apex transaction - so its
+         * callout is never blocked by DML the first delivery already committed. Two direct handle()
+         * calls in one test method do not have that luxury: both share this method's single,
+         * still-open transaction, so the second call's fetchEvent callout would trip Apex's "you have
+         * uncommitted work pending" rule on the first call's own inserts and fail before it ever
+         * reaches the idempotency check this test means to exercise. Simulating "the first delivery
+         * already landed" by inserting the Payment__c it would have created - rather than actually
+         * driving handle() twice - tests the same applyInvoicePaid early-return without that artifact.
+         */
         Merchant__c m = merchantWithStripe();
         Recurring_Payment__c recurring = new Recurring_Payment__c(
             Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Active', Amount__c = 25,
@@ -207,24 +217,35 @@ private class PayForceRecurringWebhookControllerTest {
         );
         insert recurring;
 
+        insert new Payment__c(
+            Merchant__c = m.Id,
+            Recurring_Payment__c = recurring.Id,
+            Amount__c = 25,
+            Currency__c = 'USD',
+            Status__c = 'Captured',
+            Payment_Type__c = 'Recurring',
+            Capture_Type__c = 'Auto',
+            Initiation_Channel__c = 'Payment Link',
+            Processed_Date__c = System.now(),
+            Stripe_Invoice_Id__c = INVOICE_ID,
+            Gateway_Transaction_Token__c = SUBSCRIPTION_ID
+        );
+
         String invoiceObject = '{"id":"' + INVOICE_ID + '","object":"invoice","subscription":"' + SUBSCRIPTION_ID +
             '","amount_paid":2500,"period_end":1738368000}';
         MultiEndpointMock mock = new MultiEndpointMock();
-        mock.eventBody = eventEnvelope(EVENT_ID, 'invoice.paid', invoiceObject);
+        mock.eventBody = eventEnvelope('evt_sub_Test124', 'invoice.paid', invoiceObject);
         Test.setMock(HttpCalloutMock.class, mock);
 
         Test.startTest();
-        request(m.Id, '{"id":"' + EVENT_ID + '"}');
-        PayForceRecurringWebhookController.handle();
-
-        mock.eventBody = eventEnvelope('evt_sub_Test124', 'invoice.paid', invoiceObject);
         request(m.Id, '{"id":"evt_sub_Test124"}');
         PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status());
-        Assert.areEqual(1, [SELECT COUNT() FROM Payment__c WHERE Stripe_Invoice_Id__c = :INVOICE_ID]);
-        Assert.areEqual(2, [SELECT COUNT() FROM Webhook_Event__c], 'Both deliveries are still individually recorded.');
+        Assert.areEqual(1, [SELECT COUNT() FROM Payment__c WHERE Stripe_Invoice_Id__c = :INVOICE_ID],
+            'The redelivery under a different event id must not create a second Payment__c.');
+        Assert.areEqual(1, [SELECT COUNT() FROM Webhook_Event__c], 'This delivery is still recorded in the ledger.');
     }
 
     // ------------------------------------------------------------------ invoice.payment_failed

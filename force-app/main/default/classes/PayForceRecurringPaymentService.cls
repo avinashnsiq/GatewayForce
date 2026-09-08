@@ -102,18 +102,18 @@ public with sharing class PayForceRecurringPaymentService {
         Id recordId, Decimal amount, String currencyCode, String frequency, String description, String email
     ) {
         if (amount == null || amount <= 0) {
-            throw new AuraHandledException(BAD_AMOUNT_MESSAGE);
+            throw userError(BAD_AMOUNT_MESSAGE);
         }
         if (!FREQUENCIES.contains(frequency)) {
-            throw new AuraHandledException(BAD_FREQUENCY_MESSAGE);
+            throw userError(BAD_FREQUENCY_MESSAGE);
         }
         if (String.isBlank(email) || !Pattern.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$', email)) {
-            throw new AuraHandledException(BAD_EMAIL_MESSAGE);
+            throw userError(BAD_EMAIL_MESSAGE);
         }
 
         Merchant__c merchant = PayForceLinkService.defaultMerchant();
         if (merchant == null) {
-            throw new AuraHandledException(NO_MERCHANT_MESSAGE);
+            throw userError(NO_MERCHANT_MESSAGE);
         }
 
         Gateway_Connection__c gateway = resolveStripeGateway(merchant.Id);
@@ -138,7 +138,7 @@ public with sharing class PayForceRecurringPaymentService {
             );
 
         if (!session.success) {
-            throw new AuraHandledException('Could not start the subscription: ' +
+            throw userError('Could not start the subscription: ' +
                 (String.isBlank(session.errorMessage) ? 'Stripe did not return a checkout link.' : session.errorMessage));
         }
 
@@ -224,7 +224,7 @@ public with sharing class PayForceRecurringPaymentService {
     @AuraEnabled
     public static void cancelRecurringPayment(Id recurringPaymentId) {
         if (recurringPaymentId == null) {
-            throw new AuraHandledException('Select a recurring payment first.');
+            throw userError('Select a recurring payment first.');
         }
 
         List<Recurring_Payment__c> found = [
@@ -234,7 +234,7 @@ public with sharing class PayForceRecurringPaymentService {
             LIMIT 1
         ];
         if (found.isEmpty()) {
-            throw new AuraHandledException(NOT_FOUND_MESSAGE);
+            throw userError(NOT_FOUND_MESSAGE);
         }
         Recurring_Payment__c recurring = found[0];
 
@@ -246,7 +246,7 @@ public with sharing class PayForceRecurringPaymentService {
                 gateway.Named_Credential_API_Name__c, recurring.Stripe_Subscription_Id__c
             );
             if (!result.success) {
-                throw new AuraHandledException('Could not cancel the subscription with Stripe: ' +
+                throw userError('Could not cancel the subscription with Stripe: ' +
                     (String.isBlank(result.errorMessage) ? 'unknown error.' : result.errorMessage));
             }
         }
@@ -267,15 +267,26 @@ public with sharing class PayForceRecurringPaymentService {
         try {
             gateway = PayForceGatewayService.resolveActiveGateway(merchantId);
         } catch (PayForceGatewayService.GatewayException e) {
-            throw new AuraHandledException(e.getMessage());
+            throw userError(e.getMessage());
         }
         if (!PayForceStripeAdapter.GATEWAY_NAME.equalsIgnoreCase(gateway.Gateway_Name__c)) {
-            throw new AuraHandledException(
+            throw userError(
                 'Recurring payments through GatewayForce are only wired for Stripe. This merchant is on ' +
                     gateway.Gateway_Name__c + '.'
             );
         }
         return gateway;
+    }
+
+    /**
+     * AuraHandledException.getMessage() returns a generic "Script-thrown exception" placeholder
+     * unless setMessage() is also called - see PayForceConfigController.asUserError for the same
+     * established pattern elsewhere in this codebase.
+     */
+    private static AuraHandledException userError(String message) {
+        AuraHandledException ex = new AuraHandledException(message);
+        ex.setMessage(message);
+        return ex;
     }
 
     /**

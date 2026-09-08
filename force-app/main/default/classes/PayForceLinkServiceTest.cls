@@ -81,7 +81,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(null, 42.50, 'USD', 7, null, 'Invoice 1042');
+            PayForceLinkService.generateLink(null, 42.50, 'USD', 7, null, 'Invoice 1042', null);
         Test.stopTest();
 
         Assert.isNotNull(g.paymentRequestId, 'A request records what is owed.');
@@ -110,9 +110,9 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink a =
-            PayForceLinkService.generateLink(null, 10, 'USD', 7, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 7, null, null, null);
         PayForceLinkService.GeneratedLink b =
-            PayForceLinkService.generateLink(null, 10, 'USD', 7, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 7, null, null, null);
         Test.stopTest();
 
         // 256 bits as hex. Anything shorter or derived from the record would be worth guessing at.
@@ -128,9 +128,9 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink short0 =
-            PayForceLinkService.generateLink(null, 10, 'USD', 1, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 1, null, null, null);
         PayForceLinkService.GeneratedLink long0 =
-            PayForceLinkService.generateLink(null, 10, 'USD', 30, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 30, null, null, null);
         Test.stopTest();
 
         Assert.isTrue(long0.expiresOn > short0.expiresOn, 'Thirty days must outlast one.');
@@ -143,7 +143,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(null, 10, 'USD', null, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', null, null, null, null);
         Test.stopTest();
 
         Assert.isTrue(g.expiresOn > System.now().addDays(6), 'The default window is a week.');
@@ -156,7 +156,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(null, 10, 'USD', 0, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 0, null, null, null);
         Test.stopTest();
 
         /*
@@ -178,7 +178,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(null, 10, 'USD', -3, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', -3, null, null, null);
         Test.stopTest();
 
         // Nonsense is not a choice. Only a deliberate zero buys a link with no expiry.
@@ -192,7 +192,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(null, 10, null, 7, null, null);
+            PayForceLinkService.generateLink(null, 10, null, 7, null, null, null);
         Test.stopTest();
 
         Assert.areEqual('USD', g.currencyCode, 'A missing currency must not produce a link with none.');
@@ -206,7 +206,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(a.Id, 10, 'USD', 7, null, null);
+            PayForceLinkService.generateLink(a.Id, 10, 'USD', 7, null, null, null);
         Test.stopTest();
 
         Payment_Request__c request = [
@@ -345,7 +345,7 @@ private class PayForceLinkServiceTest {
         insert a;
 
         Test.startTest();
-        PayForceLinkService.generateLink(a.Id, 55, 'USD', 7, null, null);
+        PayForceLinkService.generateLink(a.Id, 55, 'USD', 7, null, null, null);
         List<PayForceLinkService.RelatedRequest> rows = PayForceLinkService.getRelatedRequests(a.Id);
         Test.stopTest();
 
@@ -395,7 +395,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         try {
-            PayForceLinkService.generateLink(null, 0, 'USD', 7, null, null);
+            PayForceLinkService.generateLink(null, 0, 'USD', 7, null, null, null);
             Assert.fail('A link asking for nothing should not be raised.');
         } catch (AuraHandledException e) {
             // expected
@@ -409,7 +409,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         try {
-            PayForceLinkService.generateLink(null, -25, 'USD', 7, null, null);
+            PayForceLinkService.generateLink(null, -25, 'USD', 7, null, null, null);
             Assert.fail('A negative amount is not a payment request.');
         } catch (AuraHandledException e) {
             // expected
@@ -421,7 +421,7 @@ private class PayForceLinkServiceTest {
     static void withNoMerchantThereIsNothingToRaiseAgainst() {
         Test.startTest();
         try {
-            PayForceLinkService.generateLink(null, 10, 'USD', 7, null, null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 7, null, null, null);
             Assert.fail('Without a merchant there is no account for the money to reach.');
         } catch (AuraHandledException e) {
             // expected
@@ -437,7 +437,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g =
-            PayForceLinkService.generateLink(null, 10, 'USD', 7, new List<String>(), null);
+            PayForceLinkService.generateLink(null, 10, 'USD', 7, new List<String>(), null, null);
         Test.stopTest();
 
         Assert.isTrue(g.sentTo.isEmpty(), 'No recipients means no delivery.');
@@ -450,7 +450,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(
-            null, 10, 'USD', 7, new List<String>{ 'not-an-address', '   ' }, null
+            null, 10, 'USD', 7, new List<String>{ 'not-an-address', '   ' }, null, null
         );
         Test.stopTest();
 
@@ -466,7 +466,7 @@ private class PayForceLinkServiceTest {
 
         Test.startTest();
         PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(
-            null, 10, 'USD', 7, new List<String>{ 'payer@example.invalid' }, 'Please pay'
+            null, 10, 'USD', 7, new List<String>{ 'payer@example.invalid' }, 'Please pay', null
         );
         Test.stopTest();
 
