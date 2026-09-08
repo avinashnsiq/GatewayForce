@@ -22,7 +22,7 @@
           "children" : [ {
             "children" : [ {
               "attributes" : {
-                "checkoutPath" : "/",
+                "checkoutPath" : "/checkout",
                 "dxpStyle" : { }
               },
               "definition" : "GatewayForce:payforceLinkLanding",

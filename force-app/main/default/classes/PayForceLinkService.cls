@@ -34,6 +34,17 @@ public with sharing class PayForceLinkService {
      */
     private static final String COMMUNITY_LANDING_PATH = '/link';
 
+    /**
+     * The Experience Builder page carrying payforceCheckout. Must match its URL exactly, including
+     * the leading slash.
+     *
+     * Both audiences are addressed relative to the site root, so Site_URL__c means one thing only -
+     * the root of the Experience site - rather than meaning the root for Community and the checkout
+     * page for Guest. Those two readings cannot both hold at once, and while they did, one audience
+     * was always pointed at the wrong page.
+     */
+    private static final String CHECKOUT_PATH = '/checkout';
+
     /** Payment_Request__c.Payment_Type__c - added for the Recurring Payment feature. */
     private static final String PAYMENT_TYPE_GENERATE_LINK = 'Generate Link';
 
@@ -601,11 +612,15 @@ public with sharing class PayForceLinkService {
             LIMIT 1
         ]) {
             /*
-             * Whatever the admin typed in the Config Hub, used exactly as typed.
+             * What the admin typed in the Config Hub is the ROOT of the Experience site, and the
+             * page each audience needs is addressed from there.
              *
-             * No path is appended for Guest. A previous build tacked '/payment' on the end, which
-             * meant the address in the Config Hub was never the address in the link and an admin
-             * pointing at a working page still produced a broken one.
+             * An earlier build appended nothing for Guest, on the reasoning that the address in the
+             * Config Hub should be the address in the link. That reasoning holds only while Guest is
+             * the sole audience: Community appends COMMUNITY_LANDING_PATH to the same value, so the
+             * one field had to be the site root and the checkout page simultaneously. It cannot be
+             * both, and Guest was the audience left pointing at whatever the root happens to serve -
+             * here the My Payments page, which has no way to take a payment.
              */
             String base = site.Site_URL__c.trim().removeEnd('/');
             if (!base.startsWithIgnoreCase('http')) {
@@ -625,7 +640,12 @@ public with sharing class PayForceLinkService {
             if (isCommunity) {
                 return base + COMMUNITY_LANDING_PATH + '?' + linkQuery(token, recordId, isCommunity);
             }
-            return base + (base.contains('?') ? '&' : '?') + linkQuery(token, recordId, isCommunity);
+            /*
+             * Guest goes straight to Checkout. There is no login round trip to protect the query
+             * string from, so the token travels in the URL and payforceCheckout reads it there -
+             * the landing hop exists only to survive that round trip, and a Guest never makes one.
+             */
+            return base + CHECKOUT_PATH + '?' + linkQuery(token, recordId, isCommunity);
         }
         /*
          * No site configured. The internal tab still works for staff testing the flow, and being

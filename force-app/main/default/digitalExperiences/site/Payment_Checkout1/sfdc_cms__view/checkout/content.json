@@ -1,0 +1,71 @@
+{
+  "type" : "sfdc_cms__view",
+  "title" : "Checkout",
+  "contentBody" : {
+    "component" : {
+      "children" : [ {
+        "children" : [ {
+          "attributes" : {
+            "backgroundImageConfig" : "",
+            "backgroundImageOverlay" : "rgba(0,0,0,0)",
+            "componentSpacerSize" : "",
+            "dxpStyle" : { },
+            "layoutDirectionDesktop" : "row",
+            "layoutDirectionMobile" : "column",
+            "layoutDirectionTablet" : "column",
+            "maxContentWidth" : "",
+            "sectionColumnGutterWidth" : "",
+            "sectionConfig" : "{\"UUID\":\"7b2e4d16-8c39-4f05-b6a1-2e9f0c4d7a58\",\"columns\":[{\"UUID\":\"c5a9317e-4b60-42d8-8e17-9f3a6b0d2c84\",\"columnName\":\"Column 1\",\"columnKey\":\"col1\",\"columnWidth\":\"12\",\"seedComponents\":[]}]}",
+            "sectionMinHeight" : "",
+            "sectionVerticalAlign" : "flex-start"
+          },
+          "children" : [ {
+            "children" : [ {
+              "attributes" : {
+                "dxpStyle" : { }
+              },
+              "definition" : "GatewayForce:payforceCheckout",
+              "id" : "1d84f60b-95a2-47c3-a8de-63b7c1f0e295",
+              "type" : "component"
+            } ],
+            "id" : "c5a9317e-4b60-42d8-8e17-9f3a6b0d2c84",
+            "name" : "col1",
+            "title" : "Column 1",
+            "type" : "region"
+          } ],
+          "definition" : "community_layout:section",
+          "id" : "7b2e4d16-8c39-4f05-b6a1-2e9f0c4d7a58",
+          "type" : "component"
+        } ],
+        "id" : "8c31e5a7-0b94-4d26-9137-f5a8e2c04b69",
+        "name" : "content",
+        "title" : "Content",
+        "type" : "region"
+      }, {
+        "children" : [ {
+          "attributes" : {
+            "customHeadTags" : "",
+            "description" : "",
+            "dxpStyle" : { },
+            "pageTitle" : "Checkout",
+            "recordId" : "{!recordId}"
+          },
+          "definition" : "community_builder:seoAssistant",
+          "id" : "9e07b3d5-2f18-4a6c-bd94-50c8a1e37f26",
+          "type" : "component"
+        } ],
+        "id" : "4a6d0c82-7e35-49b1-8f2a-c093d5b6e714",
+        "name" : "sfdcHiddenRegion",
+        "title" : "sfdcHiddenRegion",
+        "type" : "region"
+      } ],
+      "definition" : "community_layout:sldsFlexibleLayout",
+      "id" : "3f1c8a94-6d52-4b7e-9a03-1c7d5e2b8f41",
+      "type" : "component"
+    },
+    "dataProviders" : [ ],
+    "themeLayoutType" : "Inner",
+    "viewType" : "custom-checkout"
+  },
+  "urlName" : "checkout"
+}
