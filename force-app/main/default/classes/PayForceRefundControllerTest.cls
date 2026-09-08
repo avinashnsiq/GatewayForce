@@ -81,6 +81,15 @@ private class PayForceRefundControllerTest {
 
     @TestSetup
     static void createRefundLandscape() {
+        /*
+         * Requester__c and Approver__c are lookups to Platform_User__c, not to User, so a refund can
+         * only record who raised it when the running user has a mirror row. Without one the
+         * controller deliberately leaves the attribution empty rather than refusing the refund, and
+         * an assertion that the button's presser is the requester would pass against null on both
+         * sides while proving nothing.
+         */
+        insert new Platform_User__c(Name = 'Refund Test Runner', User__c = UserInfo.getUserId());
+
         Merchant__c searchable = PayForceTestDataFactory.merchant();
         // Stripe, not the factory's 'Other' default: processRefund now calls the real gateway,
         // and PayForceGatewayService.refund refuses anything that is not wired to Stripe.
@@ -929,13 +938,23 @@ private class PayForceRefundControllerTest {
         Payment__c payment = paymentWithAmount(FULL_PAYMENT);
         Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, stripeRefundSucceededBody('re_full_test')));
 
-        Test.startTest();
+        /*
+         * Submitting and approving are pure DML, and Apex refuses a callout while DML is pending in
+         * the same transaction. Kept inside Test.startTest() they would fail the gateway call below
+         * with "You have uncommitted work pending" and land the refund on Refund Failed - an
+         * artifact of packing three steps into one transaction, not anything the code does wrong.
+         * DML performed before Test.startTest() does not gate a callout made after it, and the real
+         * console flow is three separate requests anyway, so this is the arrangement that tests the
+         * lifecycle as it is actually run.
+         */
         PayForceRefundController.RefundRow submitted = PayForceRefundController.submitRefund(
             payment.Id,
             FULL_PAYMENT_BALANCE,
             'Service Cancelled'
         );
         PayForceRefundController.RefundRow approved = PayForceRefundController.approveRefund(submitted.id);
+
+        Test.startTest();
         PayForceRefundController.RefundRow processed = PayForceRefundController.processRefund(approved.id);
         Test.stopTest();
 
