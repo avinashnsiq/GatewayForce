@@ -46,3 +46,7 @@ $RECYCLE.BIN/
 **/__pycache__/
 **/.venv/
 **/venv/
+
+# Retrieved External Credentials carry gateway secrets in plaintext (parameterValue).
+# Never let one into the repo - retrieve it to a scratch dir if you truly need to read it.
+force-app/**/externalCredentials/
