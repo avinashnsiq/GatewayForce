@@ -415,8 +415,8 @@ public with sharing class PayForceLinkService {
          * Guest links leave it null: there is no account behind an address that was never asked to
          * sign in, and nothing for a Sharing Set to match.
          */
-        Id payerAccountId = isCommunity ? payerAccountFor(recipients) : null;
-        request.Payer_Account__c = payerAccountId;
+        Id accessAccountId = isCommunity ? payerAccountFor(recipients) : null;
+        request.Access_Account__c = accessAccountId;
         insert request;
 
         String token = newToken();
@@ -433,7 +433,7 @@ public with sharing class PayForceLinkService {
             Recipient_User_Type__c = userType,
             // Same account as the request. Both objects carry it because a Sharing Set is declared
             // per object, and the checkout reads both.
-            Payer_Account__c = payerAccountId,
+            Access_Account__c = accessAccountId,
             Site_Configuration__c = activeSiteConfigId(merchant.Id)
         );
         insert link;

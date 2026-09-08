@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Access_Account__c</fullName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <description>The single field that decides who may open this payment. A Sharing Set matches it against the signed-in payer's own account, which is the only mechanism a Customer Community licence has. Named for what it does rather than for the data it holds: it is a sharing anchor, not business information, and nothing should start reading it as if it were. It names no source object, so adding Opportunity, Quote or anything else changes nothing here.</description>
+    <externalId>false</externalId>
+    <inlineHelpText>Sharing anchor. Set automatically for Community links, from the recipient address.</inlineHelpText>
+    <label>Access Account</label>
+    <referenceTo>Account</referenceTo>
+    <relationshipLabel>Payment Links</relationshipLabel>
+    <relationshipName>Payment_Links_Access</relationshipName>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Lookup</type>
+</CustomField>

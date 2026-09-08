@@ -15,13 +15,13 @@
     <accessMappings>
         <accessLevel>Edit</accessLevel>
         <object>Payment_Link__c</object>
-        <objectField>Payer_Account__c</objectField>
+        <objectField>Access_Account__c</objectField>
         <userField>Account</userField>
     </accessMappings>
     <accessMappings>
         <accessLevel>Edit</accessLevel>
         <object>Payment_Request__c</object>
-        <objectField>Payer_Account__c</objectField>
+        <objectField>Access_Account__c</objectField>
         <userField>Account</userField>
     </accessMappings>
     <description>Sharing set for Customer Community User</description>
