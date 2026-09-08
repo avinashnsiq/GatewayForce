@@ -35,30 +35,57 @@ export default class PayforceLinkLanding extends LightningElement {
     @api checkoutPath = '/';
 
     connectedCallback() {
+        let target = (this.checkoutPath || '').trim() || '/';
         try {
             const params = new URLSearchParams(window.location.search);
             const token = firstMatch(params, TOKEN_KEYS);
             if (token) {
-                stash(token, firstMatch(params, RECORD_KEYS), firstMatch(params, AUDIENCE_KEYS));
+                const recordId = firstMatch(params, RECORD_KEYS);
+                stash(token, recordId, firstMatch(params, AUDIENCE_KEYS));
+                /*
+                 * The token rides to Checkout two ways, because each carrier fails on its own.
+                 *
+                 * The stash survives a redirect that drops the query string, but it does not
+                 * reliably survive the change of session the login itself performs - observed
+                 * directly: the payer landed on Checkout authenticated, with the store empty and
+                 * the page reporting the link as invalid. The query string survives the change of
+                 * session, because it is nothing but the address, but the platform's own login
+                 * return trip is the thing that can drop it.
+                 *
+                 * Neither is trustworthy alone and they fail for unrelated reasons, so both are
+                 * used and Checkout takes whichever arrives - it already prefers the URL and falls
+                 * back to the stash. No new exposure: this is the same token the payer's own
+                 * emailed link already carried in its URL.
+                 */
+                target = withLink(target, token, recordId);
             }
-            // No token at all: nothing to stash. Checkout renders its own "not valid" state for
+            // No token at all: nothing to carry. Checkout renders its own "not valid" state for
             // an empty token, so this page does not need a second copy of that message.
         } catch (e) {
             // Storage unavailable is not a reason to strand the payer here.
         }
-        this.redirect();
+        this.redirect(target);
     }
 
-    redirect() {
-        const path = (this.checkoutPath || '').trim() || '/';
+    redirect(target) {
         /*
          * replace(), not assign(): this hop is not a page the payer should ever land back on via
          * the browser's Back button - it carries a bearer token in its own URL, spent the moment
          * it is read, and a history entry pointing at it is a stale credential sitting in history
          * for no reason.
          */
-        window.location.replace(path);
+        window.location.replace(target || '/');
     }
+}
+
+/** Appends the link to the checkout address, respecting a path that already carries a query. */
+function withLink(path, token, recordId) {
+    const join = path.includes('?') ? '&' : '?';
+    let query = 't=' + encodeURIComponent(token);
+    if (recordId) {
+        query += '&id=' + encodeURIComponent(recordId);
+    }
+    return path + join + query;
 }
 
 function firstMatch(params, keys) {
