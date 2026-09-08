@@ -5,7 +5,7 @@
     "sfdc_cms:media" : {
       "source" : {
         "type" : "file",
-        "ref" : "0sNdN0000033rqu",
+        "ref" : "0sNdN0000033thQ",
         "size" : 125,
         "mimeType" : "text/css"
       }
