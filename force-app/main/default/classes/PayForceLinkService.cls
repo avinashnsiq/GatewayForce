@@ -379,6 +379,21 @@ public with sharing class PayForceLinkService {
         );
         if (recordId != null) {
             request.Related_Record_Id__c = String.valueOf(recordId);
+            /*
+             * The same record again, this time as something with a name on it.
+             *
+             * Related_Record_Id__c is an 18 character id and nothing else, so every screen that
+             * wants to say what a payment was for has to either show that id or go and read the
+             * record - and reading it is the thing that does not scale. It needs access to whatever
+             * object was used, which grows with every object the feature supports, and an external
+             * payer has none of it.
+             *
+             * Source_Record__c is the snapshot that ends that: name and object taken once, here,
+             * where the user raising the link demonstrably can see the record. Nothing downstream
+             * reads the source object again. Adding Opportunity, Quote or anything else costs no
+             * schema, no sharing and no permission, because none of them are ever queried.
+             */
+            request.Related_Record__c = sourceRecordFor(recordId, merchant.Id);
         }
         /*
          * Stored only for Community, so a Guest link - Recipient_Email__c left null - is written
@@ -692,6 +707,60 @@ public with sharing class PayForceLinkService {
             query += '&audience=community';
         }
         return query;
+    }
+
+    /**
+     * The Source_Record__c standing for a business record, made once and reused after that.
+     *
+     * Deliberately knows nothing about which object it was handed. The id says its own type, and
+     * the describe says whether that type has a Name to read, so Account, Opportunity, Quote and a
+     * custom object all travel the same path. An object with no Name field - Case and the activity
+     * objects, among others - simply produces a snapshot without one, which is still better than no
+     * snapshot at all: the object and the id are recorded either way.
+     *
+     * Never throws. A snapshot is a convenience for reading a table later, and no one should lose a
+     * payment link because the name behind it could not be read.
+     *
+     * @return the snapshot's id, or null when one could not be made.
+     */
+    private static Id sourceRecordFor(Id recordId, Id merchantId) {
+        String key = String.valueOf(recordId);
+        try {
+            for (Source_Record__c existing : [
+                SELECT Id FROM Source_Record__c WHERE Salesforce_Record_Id__c = :key LIMIT 1
+            ]) {
+                return existing.Id;
+            }
+
+            String objectName = recordId.getSObjectType().getDescribe().getName();
+            Source_Record__c snapshot = new Source_Record__c(
+                Salesforce_Record_Id__c = key,
+                Object_API_Name__c = objectName,
+                Merchant__c = merchantId,
+                Name__c = nameOf(recordId, objectName)
+            );
+            insert snapshot;
+            return snapshot.Id;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.WARN,
+                'PayForceLinkService could not snapshot ' + key + ' - ' + e.getTypeName() + ': ' + e.getMessage()
+            );
+            return null;
+        }
+    }
+
+    /** The record's own Name, for the objects that have one. Null for the ones that do not. */
+    private static String nameOf(Id recordId, String objectName) {
+        if (!recordId.getSObjectType().getDescribe().fields.getMap().containsKey('Name')) {
+            return null;
+        }
+        for (SObject record : Database.query(
+            'SELECT Name FROM ' + String.escapeSingleQuotes(objectName) + ' WHERE Id = :recordId LIMIT 1'
+        )) {
+            return String.valueOf(record.get('Name'));
+        }
+        return null;
     }
 
     /**

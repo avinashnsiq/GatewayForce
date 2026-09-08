@@ -234,15 +234,19 @@ public without sharing class PayForceCheckoutController {
             }
 
             /*
-             * The link resolved, so the payer can see the payment itself. Whether they can see the
-             * record it was raised against is a separate question, and one worth answering before
-             * the page renders details drawn from it.
+             * No check on the record this was raised from, deliberately.
+             *
+             * An earlier version refused the payment when the payer could not read that record.
+             * That holds only while the record is the payer's own Account, and stops holding the
+             * moment a link is raised from an Opportunity, a Quote or anything else internal - the
+             * payer would never have access to those, and every one of them would be turned away
+             * from a payment that is genuinely theirs.
+             *
+             * Nothing here needs that record anyway. Source_Record__c carries the name, taken when
+             * the link was raised by someone who could see it, and the checkout renders from the
+             * request. The token is what authorises this page; access to an internal record is not
+             * and never was the same question.
              */
-            String accessProblem = relatedRecordAccessProblem(link);
-            if (accessProblem != null) {
-                context.invalidReason = accessProblem;
-                return context;
-            }
 
             // Branding is resolved before the validity gate so that an expired or spent link still
             // renders in the merchant's colours. Colours are not sensitive; the order details are.
@@ -532,6 +536,9 @@ public without sharing class PayForceCheckoutController {
          */
         if (link.Payment_Request__r != null) {
             payment.Related_Record_Id__c = link.Payment_Request__r.Related_Record_Id__c;
+            // The snapshot travels with it, so the transactions table can name the record the
+            // payment was for without reading whatever object that record lives on.
+            payment.Related_Record__c = link.Payment_Request__r.Related_Record__c;
         }
         if (authorized) {
             payment.Gateway_Transaction_Token__c = truncate(result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
@@ -641,53 +648,6 @@ public without sharing class PayForceCheckoutController {
             !INTERNAL_USER_TYPE.equalsIgnoreCase(userType);
     }
 
-    /**
-     * Whether the signed-in payer can read the record this payment was raised against.
-     *
-     * Related_Record_Id__c is what the checkout shows the payment as being *for*, so a payer who
-     * cannot read it is going to be shown a page assembled from a record they have no right to.
-     * UserRecordAccess answers that for the running user without needing to query the record
-     * itself, which is the point - querying it is exactly what would fail.
-     *
-     * Only asked of authenticated payers. A Guest link is not scoped to an account, so there is no
-     * account for the question to be about.
-     *
-     * @return the message to show, or null when there is nothing wrong.
-     */
-    private static String relatedRecordAccessProblem(Payment_Link__c link) {
-        if (!isExternalPayer() || link.Payment_Request__r == null) {
-            return null;
-        }
-        String relatedId = link.Payment_Request__r.Related_Record_Id__c;
-        if (String.isBlank(relatedId) || !(relatedId instanceof Id)) {
-            // No record behind the payment, or something that is not an id. Nothing to check.
-            return null;
-        }
-        try {
-            for (UserRecordAccess access : [
-                SELECT RecordId, HasReadAccess
-                FROM UserRecordAccess
-                WHERE UserId = :UserInfo.getUserId() AND RecordId = :relatedId
-                LIMIT 1
-            ]) {
-                return access.HasReadAccess ? null : NO_ACCESS_MESSAGE;
-            }
-            // No row came back at all, which is itself an answer: the record is out of reach.
-            return NO_ACCESS_MESSAGE;
-        } catch (Exception e) {
-            /*
-             * UserRecordAccess is not queryable in every context. Losing the check is not a reason
-             * to refuse a payment that is otherwise in order, so this fails open and the page
-             * renders as it did before the check existed.
-             */
-            System.debug(
-                LoggingLevel.WARN,
-                'PayForceCheckoutController could not check access to ' + relatedId +
-                    ' - ' + e.getTypeName() + ': ' + e.getMessage()
-            );
-            return null;
-        }
-    }
 
     /**
      * The merchant's Experience site, as configured in the Config Hub.
@@ -741,6 +701,7 @@ public without sharing class PayForceCheckoutController {
                 Payment_Request__c,
                 Payment_Request__r.Name,
                 Payment_Request__r.Related_Record_Id__c,
+                Payment_Request__r.Related_Record__c,
                 Payment_Request__r.Amount__c,
                 Payment_Request__r.Due_Date__c,
                 Payment_Request__r.Status__c,
