@@ -13,13 +13,13 @@
         <userField>Account</userField>
     </accessMappings>
     <accessMappings>
-        <accessLevel>Read</accessLevel>
+        <accessLevel>Edit</accessLevel>
         <object>Payment_Link__c</object>
         <objectField>Payer_Account__c</objectField>
         <userField>Account</userField>
     </accessMappings>
     <accessMappings>
-        <accessLevel>Read</accessLevel>
+        <accessLevel>Edit</accessLevel>
         <object>Payment_Request__c</object>
         <objectField>Payer_Account__c</objectField>
         <userField>Account</userField>

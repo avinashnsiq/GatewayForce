@@ -137,8 +137,13 @@
         <field>Payment_Link__c.Site_Configuration__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <!--
+        The one field on the link the payer's own request has to write: persistOutcome spends the
+        link by incrementing it. Everything else on Payment_Link__c stays read only, so the payer
+        cannot touch the token, the expiry, the status or the allowed uses.
+    -->
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment_Link__c.Use_Count__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -203,7 +208,7 @@
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
-        <editable>false</editable>
+        <editable>true</editable>
         <field>Payment_Request__c.Payment__c</field>
         <readable>true</readable>
     </fieldPermissions>
@@ -587,7 +592,14 @@
     <objectPermissions>
         <allowCreate>false</allowCreate>
         <allowDelete>false</allowDelete>
-        <allowEdit>false</allowEdit>
+        <!--
+            Needed so the payer's own request can spend the link it just paid. Apex does not
+            enforce object permissions for internal users, which is why this was never missed, but
+            it is enforced for an Experience Cloud user and the update failed with "DML operation
+            UPDATE not allowed". Paired with field permissions that leave Use_Count__c as the only
+            writable field on the object.
+        -->
+        <allowEdit>true</allowEdit>
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Payment_Link__c</object>
@@ -607,7 +619,11 @@
     <objectPermissions>
         <allowCreate>false</allowCreate>
         <allowDelete>false</allowDelete>
-        <allowEdit>false</allowEdit>
+        <!--
+            Same reason as Payment_Link__c: persistOutcome marks the request Paid and points it at
+            the payment it just created, and that update runs as the payer.
+        -->
+        <allowEdit>true</allowEdit>
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Payment_Request__c</object>
