@@ -4,7 +4,7 @@
   "contentBody" : {
     "activeViewId" : "checkout",
     "configurationTags" : [ ],
-    "pageAccess" : "Public",
+    "pageAccess" : "RequiresLogin",
     "routeType" : "custom-checkout",
     "urlPrefix" : "checkout"
   },
