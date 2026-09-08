@@ -90,6 +90,18 @@ public without sharing class PayForceCheckoutController {
     // Exact contract wording. Do not reword - PayForceCheckoutControllerTest asserts on every one.
 
     private static final String INVALID_LINK_MESSAGE = 'This payment link is not valid.';
+
+    /**
+     * A signed-in payer whose account cannot see the payment behind the token.
+     *
+     * Deliberately separate from INVALID_LINK_MESSAGE. To an authenticated payer those two are the
+     * same screen but not the same problem, and telling someone their link is broken when the link
+     * is fine and their account simply cannot reach the record sends them to the wrong person for
+     * help - and hides a permissions gap from whoever set the site up.
+     */
+    private static final String NO_ACCESS_MESSAGE =
+        'This payment is not available to the account you are signed in with. ' +
+        'Sign in with the account the payment was sent to, or ask the sender to give that account access.';
     private static final String INACTIVE_LINK_MESSAGE = 'This payment link is no longer active.';
     private static final String EXPIRED_LINK_MESSAGE = 'This payment link has expired.';
     private static final String USED_LINK_MESSAGE = 'This payment link has already been used.';
@@ -132,6 +144,8 @@ public without sharing class PayForceCheckoutController {
 
     private static final String COMMUNITY_AUDIENCE = 'Community';
     private static final String GUEST_USER_TYPE = 'Guest';
+    /** UserInfo.getUserType() for a member of staff. Everything else signed in is an external payer. */
+    private static final String INTERNAL_USER_TYPE = 'Standard';
 
     private static final String DEFAULT_GROUND = '#F7F8F0';
     /** Card surface, and the button label. */
@@ -202,7 +216,31 @@ public without sharing class PayForceCheckoutController {
 
             Payment_Link__c link = findLinkByToken(linkToken);
             if (link == null) {
-                context.invalidReason = INVALID_LINK_MESSAGE;
+                /*
+                 * Nothing came back. For a Guest that means the token is not a token we minted.
+                 * For a signed-in payer it usually means something else entirely: the row exists
+                 * but their account cannot see it. Community licences do not read these objects by
+                 * default - a Customer Community user reaches no Payment_Link__c at all without a
+                 * sharing set or sharing rule for it - and that is a setup gap, not a bad link.
+                 *
+                 * There is no way to tell the two apart from inside this query, because the query
+                 * is the thing being limited. So the message follows who is asking: an
+                 * unauthenticated visitor is told the link is not valid, and a signed-in payer is
+                 * told their account cannot reach it, which is the answer that is actually useful
+                 * to them and to whoever has to fix it.
+                 */
+                context.invalidReason = isExternalPayer() ? NO_ACCESS_MESSAGE : INVALID_LINK_MESSAGE;
+                return context;
+            }
+
+            /*
+             * The link resolved, so the payer can see the payment itself. Whether they can see the
+             * record it was raised against is a separate question, and one worth answering before
+             * the page renders details drawn from it.
+             */
+            String accessProblem = relatedRecordAccessProblem(link);
+            if (accessProblem != null) {
+                context.invalidReason = accessProblem;
                 return context;
             }
 
@@ -586,6 +624,69 @@ public without sharing class PayForceCheckoutController {
      */
     private static Boolean isUnauthenticated() {
         return GUEST_USER_TYPE.equalsIgnoreCase(UserInfo.getUserType());
+    }
+
+    /**
+     * A signed-in Experience Cloud payer, as opposed to a Guest or a member of staff.
+     *
+     * The distinction matters because only this kind of user hits the record-visibility wall that
+     * makes a perfectly good link come back empty. Staff querying an unknown token really have
+     * given an unknown token, and should be told so rather than sent looking for a permissions
+     * problem that is not there.
+     */
+    private static Boolean isExternalPayer() {
+        String userType = UserInfo.getUserType();
+        return String.isNotBlank(userType) &&
+            !GUEST_USER_TYPE.equalsIgnoreCase(userType) &&
+            !INTERNAL_USER_TYPE.equalsIgnoreCase(userType);
+    }
+
+    /**
+     * Whether the signed-in payer can read the record this payment was raised against.
+     *
+     * Related_Record_Id__c is what the checkout shows the payment as being *for*, so a payer who
+     * cannot read it is going to be shown a page assembled from a record they have no right to.
+     * UserRecordAccess answers that for the running user without needing to query the record
+     * itself, which is the point - querying it is exactly what would fail.
+     *
+     * Only asked of authenticated payers. A Guest link is not scoped to an account, so there is no
+     * account for the question to be about.
+     *
+     * @return the message to show, or null when there is nothing wrong.
+     */
+    private static String relatedRecordAccessProblem(Payment_Link__c link) {
+        if (!isExternalPayer() || link.Payment_Request__r == null) {
+            return null;
+        }
+        String relatedId = link.Payment_Request__r.Related_Record_Id__c;
+        if (String.isBlank(relatedId) || !(relatedId instanceof Id)) {
+            // No record behind the payment, or something that is not an id. Nothing to check.
+            return null;
+        }
+        try {
+            for (UserRecordAccess access : [
+                SELECT RecordId, HasReadAccess
+                FROM UserRecordAccess
+                WHERE UserId = :UserInfo.getUserId() AND RecordId = :relatedId
+                LIMIT 1
+            ]) {
+                return access.HasReadAccess ? null : NO_ACCESS_MESSAGE;
+            }
+            // No row came back at all, which is itself an answer: the record is out of reach.
+            return NO_ACCESS_MESSAGE;
+        } catch (Exception e) {
+            /*
+             * UserRecordAccess is not queryable in every context. Losing the check is not a reason
+             * to refuse a payment that is otherwise in order, so this fails open and the page
+             * renders as it did before the check existed.
+             */
+            System.debug(
+                LoggingLevel.WARN,
+                'PayForceCheckoutController could not check access to ' + relatedId +
+                    ' - ' + e.getTypeName() + ': ' + e.getMessage()
+            );
+            return null;
+        }
     }
 
     /**
