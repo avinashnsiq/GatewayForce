@@ -118,7 +118,7 @@ private class PayForceRecurringPaymentServiceTest {
 
         Recurring_Payment__c recurring = [
             SELECT Status__c, Frequency__c, Amount__c, Currency__c, Merchant__c, Payment_Request__c,
-                   Stripe_Checkout_Session_Id__c, Recipient_Email__c, Description__c
+                   Stripe_Checkout_Session_Id__c, Recipient_Email__c, Description__c, Checkout_Url__c
             FROM Recurring_Payment__c
             WHERE Id = :result.recurringPaymentId
         ];
@@ -130,6 +130,8 @@ private class PayForceRecurringPaymentServiceTest {
         Assert.areEqual(result.paymentRequestId, recurring.Payment_Request__c);
         Assert.areEqual('cs_test_001', recurring.Stripe_Checkout_Session_Id__c);
         Assert.areEqual('payer@example.com', recurring.Recipient_Email__c);
+        Assert.areEqual('https://checkout.stripe.com/pay/cs_test_001', recurring.Checkout_Url__c,
+            'The authoritative copy of the checkout link - Payment_Link__c.Link_Token_URL__c cannot hold it, see startRecurringPayment.');
 
         Payment_Request__c request = [
             SELECT Status__c, Payment_Type__c, Amount__c, Recipient_Email__c
@@ -141,7 +143,7 @@ private class PayForceRecurringPaymentServiceTest {
         Assert.areEqual(49.99, request.Amount__c);
 
         Payment_Link__c link = [SELECT Link_Token_URL__c, Status__c FROM Payment_Link__c WHERE Id = :result.paymentLinkId];
-        Assert.areEqual('https://checkout.stripe.com/pay/cs_test_001', link.Link_Token_URL__c);
+        Assert.isNull(link.Link_Token_URL__c, 'Too small a field for Stripe\'s own hosted URL - left unset, see startRecurringPayment.');
         Assert.areEqual('Active', link.Status__c);
     }
 

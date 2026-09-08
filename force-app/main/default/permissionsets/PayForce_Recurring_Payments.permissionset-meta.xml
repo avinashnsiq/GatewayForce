@@ -79,6 +79,11 @@
         <editable>true</editable>
         <readable>true</readable>
     </fieldPermissions>
+    <fieldPermissions>
+        <field>Recurring_Payment__c.Checkout_Url__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
 
     <fieldPermissions>
         <field>Payment__c.Payment_Type__c</field>

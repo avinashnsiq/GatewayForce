@@ -23,6 +23,7 @@
         <members>Payment__c.Stripe_Invoice_Id__c</members>
         <members>Recurring_Payment__c.Amount__c</members>
         <members>Recurring_Payment__c.Cancelled_Date__c</members>
+        <members>Recurring_Payment__c.Checkout_Url__c</members>
         <members>Recurring_Payment__c.Currency__c</members>
         <members>Recurring_Payment__c.Description__c</members>
         <members>Recurring_Payment__c.Frequency__c</members>

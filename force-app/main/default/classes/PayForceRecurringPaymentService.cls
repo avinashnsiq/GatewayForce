@@ -166,7 +166,8 @@ public with sharing class PayForceRecurringPaymentService {
             Currency__c = resolvedCurrency,
             Recipient_Email__c = cleanEmail,
             Description__c = description,
-            Stripe_Checkout_Session_Id__c = session.sessionId
+            Stripe_Checkout_Session_Id__c = session.sessionId,
+            Checkout_Url__c = session.url
         );
         if (recordId != null) {
             recurring.Related_Record_Id__c = String.valueOf(recordId);
@@ -178,15 +179,18 @@ public with sharing class PayForceRecurringPaymentService {
          * generateLink always pairs one with its Payment_Request__c. Link_Token__c is stamped with
          * the Stripe Checkout Session id rather than a fresh platform token: nothing routes back
          * through PayForceCheckoutController.findLinkByToken for a subscription checkout - the payer
-         * goes straight to Stripe's own hosted page at Link_Token_URL__c - so this token exists for
-         * record-keeping and cross-reference, not as a bearer credential PayForceCheckoutController
-         * will ever look up.
+         * goes straight to Stripe's own hosted page - so this token exists for record-keeping and
+         * cross-reference, not as a bearer credential PayForceCheckoutController will ever look up.
+         *
+         * Link_Token_URL__c is deliberately left unset: it is capped at 255 characters for the much
+         * shorter links the rest of the platform generates, and Stripe's own hosted Checkout URLs
+         * regularly exceed that. Recurring_Payment__c.Checkout_Url__c is the authoritative copy - the
+         * one this method returns and emails - so nothing here needs the truncated field to be usable.
          */
         Payment_Link__c link = new Payment_Link__c(
             Merchant__c = merchant.Id,
             Payment_Request__c = request.Id,
             Link_Token__c = session.sessionId,
-            Link_Token_URL__c = session.url,
             Status__c = LINK_STATUS_ACTIVE,
             Delivery_Channel__c = 'Email',
             Recipient_User_Type__c = 'Guest',
