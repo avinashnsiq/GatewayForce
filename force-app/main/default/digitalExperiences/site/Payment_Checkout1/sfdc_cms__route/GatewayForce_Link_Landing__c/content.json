@@ -1,0 +1,12 @@
+{
+  "type" : "sfdc_cms__route",
+  "title" : "GatewayForce Link Landing",
+  "contentBody" : {
+    "activeViewId" : "GatewayForce_Link_Landing",
+    "configurationTags" : [ ],
+    "pageAccess" : "Public",
+    "routeType" : "custom-link",
+    "urlPrefix" : "link"
+  },
+  "urlName" : "gatewayforce-link-landing"
+}

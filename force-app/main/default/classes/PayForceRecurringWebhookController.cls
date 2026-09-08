@@ -33,7 +33,7 @@
  *   implementation report for exactly what is still needed before Stripe can reach this endpoint.
  */
 @RestResource(urlMapping='/gatewayforce/webhook/stripe/subscription/*')
-global without sharing class PayForceStripeSubscriptionWebhookController {
+global without sharing class PayForceRecurringWebhookController {
 
     /*
      * without sharing is load bearing, matching PayForceWebhookResource: Stripe posts as the site

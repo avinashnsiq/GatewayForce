@@ -17,7 +17,7 @@
  *   startRecurringPayment only creates the standing records and asks Stripe to open a Checkout Session.
  *   Nothing is billed until the payer completes that Checkout page, and every billing cycle after the
  *   first is entirely Stripe's own clock - GatewayForce learns about it from the
- *   PayForceStripeSubscriptionWebhookController webhook, not by polling or scheduling anything here.
+ *   PayForceRecurringWebhookController webhook, not by polling or scheduling anything here.
  *
  * ONLY STRIPE IS WIRED, LIKE PayForceGatewayService.refund()
  *   Subscriptions are a Stripe Billing concept with no agreed cross-gateway shape, so a merchant on
@@ -27,7 +27,7 @@
  *   `with sharing`, per UNIVERSAL RULE 8 (see PayForceScheduledPaymentService). Every caller here is an
  *   authenticated internal user setting up or cancelling a subscription against a record they are
  *   looking at; there is no guest path into this class. The inbound webhook that reacts to Stripe's own
- *   billing events lives in PayForceStripeSubscriptionWebhookController instead, `without sharing`, for
+ *   billing events lives in PayForceRecurringWebhookController instead, `without sharing`, for
  *   the same reason PayForceWebhookResource is.
  */
 public with sharing class PayForceRecurringPaymentService {
@@ -91,7 +91,7 @@ public with sharing class PayForceRecurringPaymentService {
      *   later checkout.session.completed webhook back to this record therefore does not use Stripe
      *   metadata (which would need an Id that does not exist yet) - it uses the Checkout Session id
      *   itself, stamped onto Recurring_Payment__c.Stripe_Checkout_Session_Id__c at insert time and
-     *   looked up by PayForceStripeSubscriptionWebhookController.applyCheckoutCompleted.
+     *   looked up by PayForceRecurringWebhookController.applyCheckoutCompleted.
      *
      *   One consequence: if Stripe refuses the session, nothing is written at all - there is no
      *   half-created record to clean up or retry from, the same way PayForceCheckoutController.startCheckout

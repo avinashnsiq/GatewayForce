@@ -1,0 +1,72 @@
+{
+  "type" : "sfdc_cms__view",
+  "title" : "GatewayForce Link Landing",
+  "contentBody" : {
+    "component" : {
+      "children" : [ {
+        "children" : [ {
+          "attributes" : {
+            "backgroundImageConfig" : "",
+            "backgroundImageOverlay" : "rgba(0,0,0,0)",
+            "componentSpacerSize" : "",
+            "dxpStyle" : { },
+            "layoutDirectionDesktop" : "row",
+            "layoutDirectionMobile" : "column",
+            "layoutDirectionTablet" : "column",
+            "maxContentWidth" : "",
+            "sectionColumnGutterWidth" : "",
+            "sectionConfig" : "{\"UUID\":\"b0a3847e-3d13-48da-b8f7-0ca3c75953f7\",\"columns\":[{\"UUID\":\"5cbe3f48-c344-4fff-8ac0-3d0690503238\",\"columnName\":\"Column 1\",\"columnKey\":\"col1\",\"columnWidth\":\"12\",\"seedComponents\":[]}]}",
+            "sectionMinHeight" : "",
+            "sectionVerticalAlign" : "flex-start"
+          },
+          "children" : [ {
+            "children" : [ {
+              "attributes" : {
+                "checkoutPath" : "/",
+                "dxpStyle" : { }
+              },
+              "definition" : "GatewayForce:payforceLinkLanding",
+              "id" : "98df90e4-6889-4ede-8231-72399ad09013",
+              "type" : "component"
+            } ],
+            "id" : "5cbe3f48-c344-4fff-8ac0-3d0690503238",
+            "name" : "col1",
+            "title" : "Column 1",
+            "type" : "region"
+          } ],
+          "definition" : "community_layout:section",
+          "id" : "b0a3847e-3d13-48da-b8f7-0ca3c75953f7",
+          "type" : "component"
+        } ],
+        "id" : "b502a0c3-972e-46aa-99ce-0cf757427ad8",
+        "name" : "content",
+        "title" : "Content",
+        "type" : "region"
+      }, {
+        "children" : [ {
+          "attributes" : {
+            "customHeadTags" : "",
+            "description" : "",
+            "dxpStyle" : { },
+            "pageTitle" : "GatewayForce Link Landing",
+            "recordId" : "{!recordId}"
+          },
+          "definition" : "community_builder:seoAssistant",
+          "id" : "76cc4a44-2b0f-4a86-b803-9f1cfd52b8ab",
+          "type" : "component"
+        } ],
+        "id" : "7c6b6a87-a61b-4b05-920d-629b5eb7666e",
+        "name" : "sfdcHiddenRegion",
+        "title" : "sfdcHiddenRegion",
+        "type" : "region"
+      } ],
+      "definition" : "community_layout:sldsFlexibleLayout",
+      "id" : "6ebcaccb-ba86-4a8f-bf76-2b61d243110d",
+      "type" : "component"
+    },
+    "dataProviders" : [ ],
+    "themeLayoutType" : "Inner",
+    "viewType" : "custom-link"
+  },
+  "urlName" : "gatewayforce-link-landing"
+}

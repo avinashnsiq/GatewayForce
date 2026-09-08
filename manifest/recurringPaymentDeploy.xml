@@ -8,8 +8,8 @@
         <members>PayForceRecurringPaymentServiceTest</members>
         <members>PayForceStripeSubscriptionAdapter</members>
         <members>PayForceStripeSubscriptionAdapterTest</members>
-        <members>PayForceStripeSubscriptionWebhookController</members>
-        <members>PayForceStripeSubscriptionWebhookControllerTest</members>
+        <members>PayForceRecurringWebhookController</members>
+        <members>PayForceRecurringWebhookControllerTest</members>
         <name>ApexClass</name>
     </types>
     <types>

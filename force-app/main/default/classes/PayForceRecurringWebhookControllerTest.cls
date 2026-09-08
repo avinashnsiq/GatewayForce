@@ -1,5 +1,5 @@
 /**
- * Tests for PayForceStripeSubscriptionWebhookController.
+ * Tests for PayForceRecurringWebhookController.
  *
  * As with PayForceWebhookResourceTest, the endpoint is open to the internet, so the tests that matter
  * most are the ones proving what it refuses: an unverifiable event, a replayed delivery, an unknown
@@ -8,7 +8,7 @@
  * controller's own header for why there is no Stripe-Signature/HMAC check to test here.
  */
 @IsTest
-private class PayForceStripeSubscriptionWebhookControllerTest {
+private class PayForceRecurringWebhookControllerTest {
 
     private static final String EVENT_ID = 'evt_sub_Test123';
     private static final String SESSION_ID = 'cs_test_Webhook001';
@@ -98,7 +98,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status());
@@ -134,7 +134,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status());
@@ -161,7 +161,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status());
@@ -215,11 +215,11 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
 
         Test.startTest();
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
 
         mock.eventBody = eventEnvelope('evt_sub_Test124', 'invoice.paid', invoiceObject);
         request(m.Id, '{"id":"evt_sub_Test124"}');
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status());
@@ -246,7 +246,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual('Past Due', [SELECT Status__c FROM Recurring_Payment__c WHERE Id = :recurring.Id].Status__c);
@@ -271,7 +271,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Recurring_Payment__c after = [SELECT Status__c, Cancelled_Date__c FROM Recurring_Payment__c WHERE Id = :recurring.Id];
@@ -292,7 +292,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status(), 'An unrecognised type is still acknowledged, never a failure.');
@@ -311,10 +311,10 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
 
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
 
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(200, status());
@@ -327,7 +327,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request('not-a-real-id', '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(400, status());
@@ -339,7 +339,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"not":"an event"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(400, status());
@@ -351,7 +351,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(404, status());
@@ -365,7 +365,7 @@ private class PayForceStripeSubscriptionWebhookControllerTest {
         request(m.Id, '{"id":"' + EVENT_ID + '"}');
 
         Test.startTest();
-        PayForceStripeSubscriptionWebhookController.handle();
+        PayForceRecurringWebhookController.handle();
         Test.stopTest();
 
         Assert.areEqual(401, status());

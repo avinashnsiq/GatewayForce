@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <label>PayForce Recurring Payments</label>
-    <description>Grants access to the Recurring Payment (Stripe subscription) feature: full CRUD on Recurring_Payment__c and edit access to every field it and the Recurring Payment feature added to Payment__c and Payment_Request__c. Assign alongside whichever Permission Set already grants access to Payment_Request__c/Payment__c - PayForceLinkService.getCommunityUsers and PayForceConfigController.getSetupState both recognise any assigned Permission Set named PayForce* as "configured".</description>
+    <description>Grants the Recurring Payment (Stripe subscription) feature: full CRUD on Recurring_Payment__c, edit on its new fields on Payment__c/Payment_Request__c. Assign with the Permission Set already granting Payment_Request__c/Payment__c access.</description>
     <hasActivationRequired>false</hasActivationRequired>
 
     <objectPermissions>
