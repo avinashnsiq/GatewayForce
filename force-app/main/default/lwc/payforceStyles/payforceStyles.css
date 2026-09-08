@@ -1,0 +1,838 @@
+/*
+ * payforceStyles — CSS-only LWC module shared by every GatewayForce console view.
+ *
+ * Import it at the top of a component stylesheet:
+ *     @import 'c/payforceStyles';
+ *
+ * SOURCE OF TRUTH: the GatewayForce HTML prototype (payforce/styles.css).
+ * Tokens, radii, shadows, spacing and type scale are taken from that file so the deployed console
+ * and the prototype are the same product. Where a name differs it is only the --pf- prefix; the
+ * prototype's own name is noted beside each value.
+ *
+ * FOUR VALUES DIFFER FROM THE PROTOTYPE, and only because the prototype's do not clear WCAG AA:
+ *     success text   #04763F here, prototype #04844B  — 4.24:1 on its own tint, now 5.10:1
+ *     info text      #0B6BB8 here, prototype #0176D3  — 4.19:1 on its own tint, now 4.99:1
+ *     blue as TEXT   #014486 here (the prototype's own blue-700) — #0176D3 is 4.25:1 on the ground
+ *     #8B8A88        not used for text at all         — 3.45:1 on white
+ * The blue fill (#0176D3) is untouched: white on it is 4.63:1, which passes.
+ *
+ * NEVER PUT TEXT IN --pf-muted. #C9C7C5 is decorative — rules, chart fills, meter tracks.
+ * Use --pf-ink-3 (#706E6B, 5.08:1) for any label a person has to read.
+ *
+ * FONTS: the prototype loads Inter and JetBrains Mono from a CDN. Lightning and Experience Cloud
+ * both block that under their default CSP, so these are system stacks with the same metrics
+ * intent. Getting the real faces means a static resource, not a link tag.
+ *
+ * This is the ADMIN CONSOLE. The payer checkout is separate and stays on the Inverted theme,
+ * which it reads from Site_Configuration__c at render time.
+ */
+
+:host {
+    /* core brand */
+    --pf-brand: #032d60; /* sf-navy-900 */
+    --pf-brand-dark: #04264f; /* sf-navy-800 */
+    --pf-accent: #0176d3; /* sf-blue-600 — fills only */
+    --pf-accent-text: #014486; /* sf-blue-700 — blue used as text */
+    --pf-accent-ink: #ffffff;
+    --pf-accent-soft: #1b96ff; /* sf-blue-500 */
+    --pf-on-brand: #ffffff;
+
+    /* ink */
+    --pf-ink: #16171a; /* ink-900 */
+    --pf-ink-2: #3e3e3c; /* ink-700 */
+    --pf-ink-3: #706e6b; /* ink-500 */
+    --pf-muted: #c9c7c5; /* ink-300 — decorative only */
+    --pf-ink-100: #f1f1f0;
+
+    /* surfaces */
+    --pf-ground: #f4f5f7; /* surface */
+    --pf-sunk: #fafaf9; /* surface-alt */
+    --pf-surface: #ffffff; /* card */
+    --pf-line: #e3e4e8; /* border */
+    --pf-line-2: #ecedf1; /* border-soft */
+
+    /* semantic */
+    --pf-ok: #04763f;
+    --pf-ok-bg: #e4f6ec;
+    --pf-ok-line: #bfe9d2;
+    --pf-warn: #a15c00;
+    --pf-warn-bg: #fff3e0;
+    --pf-warn-line: #fbdda8;
+    --pf-danger: #ba0517;
+    --pf-danger-bg: #fdeaea;
+    --pf-danger-line: #f5c6c6;
+    --pf-info: #0b6bb8;
+    --pf-info-bg: #eaf5fe;
+    --pf-info-line: #c6e4fb;
+    --pf-violet: #6b4fbb;
+    --pf-violet-bg: #f1edfc;
+
+    /* shape and elevation */
+    --pf-radius-sm: 8px;
+    --pf-radius-md: 10px;
+    --pf-radius: 14px;
+    --pf-radius-lg: 20px;
+    --pf-shadow-xs: 0 1px 2px rgba(3, 45, 96, 0.05);
+    --pf-shadow: 0 1px 3px rgba(3, 45, 96, 0.08), 0 1px 2px rgba(3, 45, 96, 0.06);
+    --pf-shadow-md: 0 6px 16px rgba(3, 45, 96, 0.1), 0 2px 4px rgba(3, 45, 96, 0.06);
+
+    --pf-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --pf-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+
+    display: block;
+    background: var(--pf-ground);
+    color: var(--pf-ink);
+    font-family: var(--pf-font);
+    font-size: 14px;
+    line-height: 1.45;
+    min-height: 100%;
+}
+
+.pf-page {
+    padding: 24px 28px 48px;
+    max-width: 1440px;
+    margin: 0 auto;
+}
+
+/* ---------------- page header ---------------- */
+
+.pf-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+.pf-head h1 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-head .pf-sub {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--pf-ink-3);
+}
+.pf-head-actions {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+}
+
+/* ---------------- cards ---------------- */
+
+.pf-card {
+    background: var(--pf-surface);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    box-shadow: var(--pf-shadow-xs);
+}
+.pf-card-pad {
+    padding: 22px 24px;
+}
+.pf-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--pf-line);
+}
+.pf-card-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-card-head .pf-sub {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- grid ---------------- */
+
+.pf-grid {
+    display: grid;
+    gap: 18px;
+    margin-bottom: 20px;
+}
+.pf-grid-4 {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.pf-grid-2 {
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+}
+.pf-split-8-4 {
+    display: grid;
+    grid-template-columns: minmax(0, 2.1fr) minmax(290px, 1fr);
+    gap: 20px;
+    margin-bottom: 20px;
+}
+@media (max-width: 1000px) {
+    .pf-split-8-4 {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------------- kpi ---------------- */
+
+.pf-kpi {
+    background: var(--pf-surface);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    padding: 20px 22px;
+    box-shadow: var(--pf-shadow-xs);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.pf-kpi:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--pf-shadow-md);
+}
+.pf-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+}
+.pf-kpi-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.pf-kpi-icon.pf-i-blue {
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+}
+.pf-kpi-icon.pf-i-green {
+    background: var(--pf-ok-bg);
+    color: var(--pf-ok);
+}
+.pf-kpi-icon.pf-i-violet {
+    background: var(--pf-violet-bg);
+    color: var(--pf-violet);
+}
+.pf-kpi-icon.pf-i-amber {
+    background: var(--pf-warn-bg);
+    color: var(--pf-warn);
+}
+.pf-kpi-trend {
+    font-size: 11.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.pf-kpi-trend.pf-up {
+    color: var(--pf-ok);
+}
+.pf-kpi-trend.pf-down {
+    color: var(--pf-danger);
+}
+
+.pf-kpi .pf-kpi-label {
+    order: 2;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pf-ink-3);
+    margin-top: 3px;
+}
+/* The figure carries the mono face, matching the prototype: digits line up column to column. */
+.pf-kpi .pf-kpi-value {
+    order: 1;
+    font-family: var(--pf-mono);
+    font-size: 27px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    color: var(--pf-ink);
+}
+.pf-kpi .pf-kpi-foot {
+    order: 3;
+    font-size: 12px;
+    color: var(--pf-ink-3);
+    margin-top: 10px;
+}
+
+/* ---------------- table ---------------- */
+
+.pf-table-wrap {
+    overflow-x: auto;
+}
+table.pf-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+table.pf-table th {
+    text-align: left;
+    padding: 11px 18px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--pf-ink-3);
+    font-weight: 700;
+    background: var(--pf-sunk);
+    border-bottom: 1px solid var(--pf-line);
+    white-space: nowrap;
+}
+table.pf-table td {
+    padding: 13px 18px;
+    border-bottom: 1px solid var(--pf-line-2);
+    vertical-align: middle;
+    white-space: nowrap;
+    color: var(--pf-ink);
+}
+table.pf-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+table.pf-table tbody tr:hover td {
+    background: var(--pf-sunk);
+}
+table.pf-table .pf-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+table.pf-table .pf-strong {
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+table.pf-table .pf-mono {
+    font-family: var(--pf-mono);
+    font-size: 12px;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- badge ---------------- */
+
+.pf-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    background: var(--pf-ink-100);
+    color: var(--pf-ink-2);
+    border-color: var(--pf-line);
+}
+.pf-badge.pf-ok {
+    background: var(--pf-ok-bg);
+    color: var(--pf-ok);
+    border-color: var(--pf-ok-line);
+}
+.pf-badge.pf-warn {
+    background: var(--pf-warn-bg);
+    color: var(--pf-warn);
+    border-color: var(--pf-warn-line);
+}
+.pf-badge.pf-danger {
+    background: var(--pf-danger-bg);
+    color: var(--pf-danger);
+    border-color: var(--pf-danger-line);
+}
+.pf-badge.pf-info {
+    background: var(--pf-info-bg);
+    color: var(--pf-info);
+    border-color: var(--pf-info-line);
+}
+
+/* ---------------- buttons ---------------- */
+
+.pf-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 9px 16px;
+    border-radius: var(--pf-radius-sm);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+.pf-btn:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+.pf-btn[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+.pf-btn-primary {
+    background: var(--pf-accent);
+    color: var(--pf-accent-ink);
+    box-shadow: 0 2px 8px rgba(1, 118, 211, 0.28);
+}
+.pf-btn-primary:hover:not([disabled]) {
+    background: var(--pf-accent-text);
+    box-shadow: 0 4px 12px rgba(1, 118, 211, 0.34);
+}
+.pf-btn-accent {
+    background: var(--pf-accent);
+    color: var(--pf-accent-ink);
+    box-shadow: 0 2px 8px rgba(1, 118, 211, 0.28);
+}
+.pf-btn-accent:hover:not([disabled]) {
+    background: var(--pf-accent-text);
+}
+.pf-btn-ghost {
+    background: var(--pf-surface);
+    color: var(--pf-ink);
+    border-color: var(--pf-line);
+}
+.pf-btn-ghost:hover:not([disabled]) {
+    background: var(--pf-sunk);
+    border-color: var(--pf-muted);
+}
+.pf-btn-sm {
+    font-size: 12px;
+    padding: 6px 12px;
+}
+
+/* ---------------- fields ---------------- */
+
+.pf-filters {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--pf-line);
+}
+.pf-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 160px;
+}
+.pf-field label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pf-ink-2);
+}
+.pf-field input,
+.pf-field select,
+.pf-field textarea {
+    font: inherit;
+    font-size: 13.5px;
+    padding: 10px 12px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-sunk);
+    color: var(--pf-ink);
+    transition: border 0.15s, background 0.15s;
+    width: 100%;
+}
+.pf-field input:focus,
+.pf-field select:focus,
+.pf-field textarea:focus {
+    outline: none;
+    border-color: var(--pf-accent);
+    background: var(--pf-surface);
+}
+.pf-field-grow {
+    flex: 1 1 240px;
+}
+
+/* ---------------- pagination ---------------- */
+
+.pf-pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+    font-weight: 600;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--pf-line);
+}
+.pf-pager-btns {
+    display: flex;
+    gap: 8px;
+}
+
+/* ---------------- states ---------------- */
+
+.pf-empty {
+    padding: 48px 20px;
+    text-align: center;
+    color: var(--pf-ink-3);
+    font-size: 13.5px;
+}
+.pf-empty strong {
+    display: block;
+    color: var(--pf-ink);
+    font-size: 15px;
+    font-weight: 800;
+    margin-bottom: 6px;
+}
+.pf-error {
+    margin: 0 0 18px;
+    padding: 12px 15px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-danger-bg);
+    color: var(--pf-danger);
+    border-left: 3px solid var(--pf-danger);
+    font-size: 13px;
+    font-weight: 500;
+}
+.pf-note {
+    /*
+     * The same 18px .pf-error carries. Without it a success banner sat flush against whatever
+     * followed it - in the Config Hub, the step strip - while a failure banner was spaced
+     * properly, so the page tightened up only when things had gone right.
+     */
+    margin: 0 0 18px;
+    padding: 12px 15px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-info-bg);
+    color: var(--pf-brand);
+    border-left: 3px solid var(--pf-accent);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.pf-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 11px;
+    padding: 48px 20px;
+    color: var(--pf-ink-3);
+    font-size: 13px;
+    font-weight: 600;
+}
+.pf-spinner {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2.5px solid var(--pf-line);
+    border-top-color: var(--pf-accent);
+    animation: pf-spin 0.8s linear infinite;
+}
+@keyframes pf-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pf-spinner {
+        animation-duration: 0.01ms;
+        animation-iteration-count: 1;
+    }
+    .pf-btn,
+    .pf-kpi {
+        transition: none;
+    }
+}
+
+/* ---------------- charts (native SVG, no library) ---------------- */
+
+.pf-chart {
+    width: 100%;
+    height: auto;
+    display: block;
+}
+.pf-chart .pf-bar {
+    fill: var(--pf-accent);
+}
+.pf-chart .pf-bar-2 {
+    fill: var(--pf-accent-soft);
+}
+.pf-chart .pf-axis {
+    stroke: var(--pf-line);
+    stroke-width: 1;
+}
+.pf-chart .pf-tick {
+    fill: var(--pf-ink-3);
+    font-size: 9px;
+}
+
+.pf-legend {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 0 0;
+}
+.pf-legend-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.pf-legend-row .pf-sw {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    flex: none;
+    background: var(--pf-accent);
+}
+.pf-legend-row .pf-legend-val {
+    margin-left: auto;
+    font-family: var(--pf-mono);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--pf-ink-3);
+    font-weight: 500;
+}
+
+/* ---------------- activity ---------------- */
+
+.pf-activity {
+    display: flex;
+    flex-direction: column;
+}
+.pf-activity-row {
+    display: flex;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--pf-line-2);
+}
+.pf-activity-row:last-child {
+    border-bottom: 0;
+}
+.pf-activity-row .pf-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--pf-accent);
+    margin-top: 6px;
+    flex: none;
+}
+.pf-activity-row .pf-a-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+.pf-activity-row .pf-a-sub {
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+    margin-top: 1px;
+}
+
+/* ---------------- avatar ---------------- */
+
+.pf-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--pf-brand);
+    color: var(--pf-on-brand);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    flex: none;
+}
+.pf-person {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+
+
+/* ---------------- quick actions ---------------- */
+
+.pf-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+}
+@media (max-width: 1200px) {
+    .pf-quick-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+.pf-quick-action {
+    border: 1px solid var(--pf-line);
+    background: var(--pf-surface);
+    border-radius: var(--pf-radius-md);
+    padding: 20px 18px;
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font: inherit;
+    color: var(--pf-ink);
+}
+.pf-quick-action:hover {
+    border-color: var(--pf-accent-soft);
+    box-shadow: var(--pf-shadow);
+    transform: translateY(-1px);
+}
+/* Ring hugs the card rather than sitting 2px off it, and it is ink, not blue, so it stays
+   visible over the blue hover border. border-color plus a 1px inset shadow reads as 2px
+   without changing border-width, which would shift the label by a pixel on focus. */
+.pf-quick-action:focus-visible {
+    outline: none;
+    border-color: var(--pf-ink);
+    box-shadow: inset 0 0 0 1px var(--pf-ink);
+}
+/* The icon is a graphic, not text, so it takes the full-strength blue fill. #0176d3 is
+   4.25:1 on the card, past the 3:1 WCAG asks of non-text; --pf-accent-text stays for words. */
+.pf-quick-action c-payforce-icon {
+    color: var(--pf-accent);
+    margin-bottom: 10px;
+}
+.pf-qa-title {
+    font-weight: 700;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+}
+.pf-qa-sub {
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- activity icon tiles ---------------- */
+
+.pf-activity-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.pf-activity-icon.pf-i-green {
+    background: var(--pf-ok-bg);
+    color: var(--pf-ok);
+}
+.pf-activity-icon.pf-i-blue {
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+}
+.pf-activity-icon.pf-i-amber {
+    background: var(--pf-warn-bg);
+    color: var(--pf-warn);
+}
+.pf-activity-icon.pf-i-red {
+    background: var(--pf-danger-bg);
+    color: var(--pf-danger);
+}
+.pf-activity-icon.pf-i-violet {
+    background: var(--pf-violet-bg);
+    color: var(--pf-violet);
+}
+
+/* ---------------- table toolbar and footer ---------------- */
+
+.pf-table-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--pf-line);
+    flex-wrap: wrap;
+}
+.pf-table-search {
+    flex: 1;
+    min-width: 220px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--pf-sunk);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    padding: 8px 12px;
+    color: var(--pf-ink-3);
+}
+.pf-table-search input {
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: 13.5px;
+    color: var(--pf-ink);
+    flex: 1;
+    font-family: inherit;
+    min-width: 0;
+}
+.pf-filter-chip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--pf-sunk);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    padding: 6px 10px;
+    color: var(--pf-ink-3);
+}
+.pf-filter-chip select {
+    border: none;
+    background: transparent;
+    outline: none;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--pf-ink);
+    cursor: pointer;
+}
+.pf-table-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--pf-line);
+    flex-wrap: wrap;
+}
+.pf-table-footer .pf-count {
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------------- chart legend ---------------- */
+
+.pf-legend-inline {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.pf-legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--pf-ink-2);
+}
+.pf-legend-item .pf-sw {
+    width: 9px;
+    height: 9px;
+    border-radius: 3px;
+}

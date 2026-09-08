@@ -1,0 +1,2275 @@
+@import 'c/payforceStyles';
+
+/* =====================================================================
+   THE HUB AS ONE PAGE
+   Sections that open. A finished section folds down to the single line
+   that says what it decided, so the whole of setup stays legible.
+   ===================================================================== */
+
+.pf-hub {
+    /*
+     * The treatment lives on these five values. Near-black is the primary; blue means now, green
+     * means done, amber means attention. Nothing else on the page is coloured.
+     */
+    --hub-ink: #12141a;
+    --hub-ink-2: #4a5160;
+    --hub-mute: #868d9a;
+    --hub-line: #e9ebf0;
+    --hub-line-2: #f1f2f5;
+    --hub-now: #2d5bff;
+    --hub-now-bg: #eef2ff;
+    --hub-ok: #067647;
+    --hub-ok-bg: #e9f6ef;
+    --hub-warn: #8a5a10;
+    --hub-warn-bg: #fff6e5;
+
+    max-width: 1000px;
+    margin: 0 auto;
+    padding: 0 20px 40px;
+    background: linear-gradient(180deg, #fcfcfd 0%, #f6f7fa 320px, #f6f7fa 100%);
+    color: var(--hub-ink);
+}
+
+/* ---------------- product chrome ---------------- */
+
+.pf-hub-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 0 12px;
+    border-bottom: 1px solid var(--hub-line);
+    font-size: 12.5px;
+    flex-wrap: wrap;
+}
+.pf-hub-who { font-weight: 600; letter-spacing: -0.01em; }
+.pf-hub-sep { color: #c9cdd6; }
+.pf-hub-env {
+    font-family: var(--pf-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: var(--hub-warn-bg);
+    color: var(--hub-warn);
+    border: 1px solid #f3e2c2;
+}
+/* Live is the one state worth shouting about, so it is the only inverted chip on the page. */
+.pf-hub-env-live {
+    background: var(--hub-ok-bg);
+    color: var(--hub-ok);
+    border-color: #cfe9dc;
+}
+.pf-hub-state { margin-left: auto; color: var(--hub-mute); font-size: 12px; }
+
+/* ---------------- the steps, across the top ---------------- */
+
+/* Seven segments need about 630px. Below that the strip scrolls rather than crushing the labels. */
+.pf-steps-scroll {
+    overflow-x: auto;
+    margin: 14px 0 16px;
+    padding-bottom: 2px;
+}
+
+.pf-steps {
+    display: flex;
+    min-width: 620px;
+    border: 1px solid var(--hub-line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ffffff;
+    box-shadow: 0 1px 2px rgba(16, 18, 24, 0.03);
+}
+
+.pf-step {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    /* Extra left padding leaves room for the notch of the segment before it. */
+    padding: 11px 10px 11px 22px;
+    border: 0;
+    border-right: 1px solid var(--hub-line-2);
+    background: #ffffff;
+    font: inherit;
+    cursor: pointer;
+    white-space: nowrap;
+    color: inherit;
+}
+.pf-step:last-child { border-right: none; }
+.pf-step:hover { background: #fbfbfc; }
+.pf-step:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--hub-now);
+    z-index: 3;
+}
+
+/*
+ * The notch. It inherits its own segment's background so the arrow is the same colour as the
+ * segment it belongs to, which is what makes the shape read as pointing forward.
+ */
+.pf-step:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    right: -9px;
+    top: 50%;
+    z-index: 1;
+    width: 17px;
+    height: 17px;
+    background: inherit;
+    border-top: 1px solid var(--hub-line-2);
+    border-right: 1px solid var(--hub-line-2);
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.pf-step-done { background: #f4fbf7; }
+.pf-step-on {
+    background: linear-gradient(180deg, #f5f7ff, #eef2ff);
+    box-shadow: inset 0 -3px 0 var(--hub-now);
+}
+
+.pf-step-dot {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    flex: none;
+    z-index: 2;
+    font-family: var(--pf-mono);
+    font-size: 8.5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #eceef2;
+    color: #9aa0ac;
+}
+.pf-step-dot-done { background: var(--hub-ok); color: #ffffff; }
+.pf-step-dot-on { background: var(--hub-now); color: #ffffff; }
+
+.pf-step-label {
+    z-index: 2;
+    font-size: 11.5px;
+    color: #767c88;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.pf-step-done .pf-step-label { color: var(--hub-ink-2); }
+.pf-step-on .pf-step-label { color: #1b3fd6; font-weight: 800; }
+
+/* ---------------- a section ---------------- */
+
+.pf-sec {
+    border: 1px solid var(--hub-line);
+    border-radius: 12px;
+    background: #ffffff;
+    margin-bottom: 6px;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(16, 18, 24, 0.03);
+    transition: box-shadow 0.16s, border-color 0.16s;
+}
+/* The section on screen is lifted off the page rather than drawn as a panel on it. */
+.pf-sec-open {
+    border-color: #d9dde5;
+    box-shadow: 0 2px 4px rgba(16, 18, 24, 0.05), 0 18px 40px -22px rgba(16, 18, 24, 0.34);
+}
+
+/* A title row, not a control: the strip above is what selects a section. */
+.pf-sec-head {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    width: 100%;
+    padding: 15px 17px;
+}
+
+.pf-sec-n {
+    font-family: var(--pf-mono);
+    font-size: 10.5px;
+    color: #a4a9b4;
+    width: 17px;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+}
+/*
+ * Named pf-sec-name, not pf-sec-title: Portal Design already owns .pf-sec-title for its bordered
+ * form headings, and that rule sits later in this file, so it silently won and put a rule and
+ * 16px of padding above every accordion title.
+ */
+.pf-sec-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    white-space: nowrap;
+}
+/* The summary is the whole reason a folded section earns its row. */
+.pf-sec-sum {
+    margin-left: auto;
+    font-size: 12px;
+    color: #767c88;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+.pf-sec-pill {
+    font-family: var(--pf-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: #f2f3f6;
+    color: #767c88;
+    border: 1px solid var(--hub-line);
+    flex: none;
+}
+.pf-sec-pill-ok { background: var(--hub-ok-bg); color: var(--hub-ok); border-color: #cfe9dc; }
+.pf-sec-pill-now { background: var(--hub-now-bg); color: var(--hub-now); border-color: #dbe3ff; }
+
+
+.pf-sec-body {
+    padding: 4px 16px 16px;
+    border-top: 1px solid var(--hub-line-2);
+}
+
+/* The open section gets a little air before its first control. */
+.pf-sec-body > *:first-child { margin-top: 10px; }
+
+/*
+ * The section's own save and the way forward, in one bar under the body.
+ *
+ * Deliberately not pinned to the viewport: portal design runs several screens long and a bar
+ * floating over it would cover the live preview, which is the one thing that section is for.
+ */
+.pf-sec-foot {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 16px;
+    border-top: 1px solid var(--hub-line-2);
+    background: #fcfcfd;
+}
+
+/* Back sits alone on the left; everything that acts on this section groups on the right. */
+.pf-foot-gap {
+    flex: 1;
+}
+
+/* ---------------- permission sets ---------------- */
+
+/*
+ * The set on the left, the people on the right.
+ *
+ * A grid of eight cards spent half the panel before the roster - the thing an admin came here to
+ * change - appeared at all. As a rail the same eight fit in a column that does not grow, and the
+ * space that bought goes to the people.
+ */
+.pf-perm {
+    display: grid;
+    grid-template-columns: 244px 1fr;
+    border: 1px solid var(--hub-line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.pf-perm-rail {
+    border-right: 1px solid var(--hub-line);
+    background: #fbfbfc;
+}
+
+.pf-perm-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 9px 12px;
+    text-align: left;
+    border: 0;
+    border-bottom: 1px solid var(--hub-line-2);
+    /* Reserved on every row, filled only on the selected one, so nothing shifts on selection. */
+    border-left: 2px solid transparent;
+    background: transparent;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+.pf-perm-row:last-child { border-bottom: none; }
+.pf-perm-row:hover { background: #ffffff; }
+.pf-perm-row:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--hub-now);
+}
+
+.pf-perm-row c-payforce-icon {
+    flex: none;
+    color: #a4a9b4;
+}
+
+.pf-perm-nm {
+    flex: 1;
+    min-width: 0;
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pf-perm-row-on {
+    background: var(--hub-now-bg);
+    border-left-color: var(--hub-now);
+}
+.pf-perm-row-on .pf-perm-nm { font-weight: 600; color: #1b3fd6; }
+.pf-perm-row-on c-payforce-icon { color: var(--hub-now); }
+
+/* Just the number. "0 assigned" repeated seven times was a label, not information. */
+.pf-perm-n {
+    flex: none;
+    min-width: 20px;
+    text-align: center;
+    font-family: var(--pf-mono);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #eceef2;
+    color: #9aa0ac;
+}
+.pf-perm-n-on { background: var(--hub-ok-bg); color: var(--hub-ok); }
+
+.pf-perm-detail { padding: 16px 18px; }
+
+.pf-perm-title {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+}
+
+/* Shown in full for the one selected set, so nothing is clipped mid-word. */
+.pf-perm-desc {
+    margin: 0 0 16px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--hub-ink-2);
+    max-width: 62ch;
+}
+
+/* ---------------- who holds it ---------------- */
+
+.pf-roster {
+    border: 1px solid var(--hub-line);
+    border-radius: 9px;
+    overflow: hidden;
+}
+.pf-roster-next { margin-top: 10px; }
+
+.pf-roster-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 11px;
+    background: #fbfbfc;
+    border-bottom: 1px solid var(--hub-line-2);
+}
+
+.pf-roster-label {
+    font-family: var(--pf-mono);
+    font-size: 9.5px;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--hub-mute);
+}
+.pf-roster-head .pf-perm-n { margin-left: auto; }
+
+.pf-roster-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 11px;
+    border-bottom: 1px solid var(--hub-line-2);
+}
+.pf-roster-row:last-child { border-bottom: none; }
+.pf-roster-row .pf-btn { margin-left: auto; flex: none; }
+
+.pf-roster-av {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--hub-now-bg);
+    color: #1b3fd6;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+.pf-roster-who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.pf-roster-name {
+    font-size: 12.5px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pf-roster-mail {
+    font-family: var(--pf-mono);
+    font-size: 10.5px;
+    color: var(--hub-mute);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pf-roster-empty,
+.pf-roster-note {
+    margin: 0;
+    padding: 16px 11px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--hub-mute);
+}
+.pf-roster-note { padding: 12px 0 0; text-align: left; }
+
+@media (max-width: 720px) {
+    /* Two panes will not fit a phone, so the rail becomes a scrolling row above the detail. */
+    .pf-perm { grid-template-columns: 1fr; }
+    .pf-perm-rail {
+        display: flex;
+        overflow-x: auto;
+        border-right: none;
+        border-bottom: 1px solid var(--hub-line);
+    }
+    .pf-perm-row {
+        flex: none;
+        border-left: none;
+        /* One declaration, not two: the marker moves to the bottom edge and is reserved there. */
+        border-bottom: 2px solid transparent;
+    }
+    .pf-perm-row-on { border-bottom-color: var(--hub-now); }
+}
+
+/*
+ * A saved connection, read-only. Two columns rather than a form, so nothing here looks like a
+ * box you are meant to be typing in.
+ */
+.pf-view {
+    margin: 0;
+    border: 1px solid var(--hub-line);
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.pf-view-row {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--hub-line-2);
+}
+.pf-view-row:last-child { border-bottom: none; }
+.pf-view-row:nth-child(odd) { background: #fcfcfd; }
+
+.pf-view-row dt {
+    flex: none;
+    width: 170px;
+    font-size: 12px;
+    color: var(--hub-mute);
+}
+
+.pf-view-row dd {
+    margin: 0;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--hub-ink);
+    word-break: break-word;
+}
+
+/* The dialog's own actions, matching the section footer so the two read as the same control. */
+.pf-modal-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 9px;
+    padding: 14px 18px;
+    border-top: 1px solid var(--hub-line-2);
+    background: #fcfcfd;
+}
+
+@media (max-width: 640px) {
+    .pf-view-row {
+        display: block;
+    }
+    .pf-view-row dt {
+        width: auto;
+        margin-bottom: 2px;
+    }
+}
+.pf-method-actions {
+    display: flex;
+    margin-top: 14px;
+}
+
+@media (max-width: 640px) {
+    /* Four buttons will not fit a phone in one row, and shrinking them past their labels is worse. */
+    .pf-sec-foot {
+        flex-wrap: wrap;
+    }
+    .pf-foot-gap {
+        display: none;
+    }
+    .pf-sec-foot .pf-btn {
+        flex: 1 1 auto;
+    }
+}
+
+@media (max-width: 640px) {
+    .pf-hub { padding: 0 14px 48px; }
+    /* On a narrow screen the summary would squeeze the title out; the pill still carries state. */
+    .pf-sec-sum { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pf-sec { transition: none; }
+}
+
+
+/*
+ * The Configuration Hub, matching the prototype: three group tabs across the top, a path rail
+ * scoped to the active group, and a wizard card with an eyebrow, a blue "why" line, a body and an
+ * actions footer.
+ */
+
+/* ---------------- group tabs ---------------- */
+
+.pf-wtabs {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+}
+.pf-wtab {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex: 1;
+    min-width: 240px;
+    text-align: left;
+    font: inherit;
+    background: var(--pf-surface);
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    padding: 13px 15px;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s;
+    color: var(--pf-ink);
+}
+.pf-wtab:hover {
+    border-color: var(--pf-accent-soft);
+}
+.pf-wtab:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+.pf-wtab-active {
+    border-color: var(--pf-accent);
+    box-shadow: 0 0 0 3px rgba(1, 118, 211, 0.1);
+}
+.pf-wtab-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pf-ink-100);
+    color: var(--pf-ink-3);
+}
+.pf-wtab-icon-on {
+    background: var(--pf-accent);
+    color: #ffffff;
+}
+.pf-wtab-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+.pf-wtab-name {
+    font-weight: 800;
+    font-size: 13.5px;
+    color: var(--pf-ink);
+    line-height: 1.3;
+}
+.pf-wtab-name-on {
+    color: var(--pf-accent-text);
+}
+.pf-wtab-sub {
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+    font-weight: 600;
+    margin-top: 2px;
+}
+.pf-wtab-pill {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--pf-ink-3);
+    background: var(--pf-ink-100);
+    padding: 3px 9px;
+    border-radius: 99px;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+}
+.pf-wtab-pill-on {
+    background: var(--pf-accent);
+    color: #ffffff;
+}
+
+/* ---------------- object mapping editor ---------------- */
+
+.pf-map {
+    margin-top: 20px;
+    padding: 16px 18px 18px;
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    background: var(--pf-sunk);
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+}
+.pf-map-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.pf-map-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.pf-map-name {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pf-ink-2);
+}
+.pf-map-sub {
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+}
+
+.pf-map-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+.pf-map-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-surface);
+}
+/* A disabled mapping stays visible and stays legible: it is switched off, not deleted. */
+.pf-map-row-off {
+    opacity: 0.62;
+}
+.pf-map-obj {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 150px;
+    line-height: 1.3;
+}
+.pf-map-obj-label {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+.pf-map-obj-api {
+    font-family: var(--pf-mono);
+    font-size: 10.5px;
+    color: var(--pf-ink-3);
+}
+.pf-map-fields {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.pf-map-field {
+    font-family: var(--pf-mono);
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: var(--pf-sunk);
+    border: 1px solid var(--pf-line-2);
+    color: var(--pf-ink-2);
+}
+.pf-map-field-quiet {
+    color: var(--pf-ink-3);
+}
+
+.pf-map-form {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    padding: 14px;
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-surface);
+}
+.pf-map-form .pf-field select {
+    background: var(--pf-surface);
+}
+
+.pf-map-actions {
+    display: flex;
+    gap: 9px;
+    flex-wrap: wrap;
+}
+
+.pf-map-note {
+    position: relative;
+    margin: 0;
+    padding: 10px 13px 10px 32px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-info-bg);
+    border: 1px solid var(--pf-info-line);
+    color: var(--pf-info);
+    font-size: 11.5px;
+    line-height: 1.5;
+}
+.pf-map-note c-payforce-icon {
+    position: absolute;
+    left: 12px;
+    top: 11px;
+}
+
+/* ---------------- shell ---------------- */
+
+.pf-wshell {
+    display: block;
+}
+/* Only Admin Gateway Settings shows the step rail, so only it needs the second column. */
+.pf-wshell-railed {
+    display: grid;
+    grid-template-columns: 270px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+@media (max-width: 1000px) {
+    .pf-wshell-railed {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------------- path rail ---------------- */
+
+.pf-path {
+    background: var(--pf-surface);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    padding: 8px;
+    box-shadow: var(--pf-shadow-xs);
+    display: flex;
+    flex-direction: column;
+}
+.pf-path-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 11px 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    position: relative;
+    background: transparent;
+    border: 0;
+    text-align: left;
+    font: inherit;
+    transition: background 0.15s;
+}
+/* Each item draws the segment to the next, so the line stops at the last step. */
+.pf-path-item:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 26px;
+    top: 38px;
+    width: 2px;
+    height: calc(100% - 14px);
+    background: var(--pf-line);
+}
+.pf-path-item.pf-done:not(:last-child)::before {
+    background: var(--pf-ok);
+}
+.pf-path-item:hover {
+    background: var(--pf-ground);
+}
+.pf-path-item:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: -2px;
+}
+.pf-path-dot {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 2px solid var(--pf-line);
+    background: var(--pf-surface);
+    color: var(--pf-ink-3);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+    position: relative;
+    z-index: 1;
+}
+.pf-path-item.pf-done .pf-path-dot {
+    background: var(--pf-ok);
+    border-color: var(--pf-ok);
+    color: #ffffff;
+}
+.pf-path-item.pf-current .pf-path-dot {
+    background: var(--pf-accent);
+    border-color: var(--pf-accent);
+    color: #ffffff;
+    box-shadow: 0 0 0 4px var(--pf-info-bg);
+}
+.pf-path-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-top: 2px;
+}
+.pf-path-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+    line-height: 1.3;
+}
+/*
+ * Done first, current second, so a step that is both reads as current. The other way round the
+ * dot said "you are here" in blue while the title said "finished" in green, and the eye had no
+ * way to tell which step it was standing on.
+ */
+.pf-path-item.pf-done .pf-path-title {
+    color: var(--pf-ok);
+}
+.pf-path-item.pf-current .pf-path-title {
+    color: var(--pf-accent-text);
+}
+/* The row itself carries the you-are-here, so it survives whatever the dot is doing. */
+.pf-path-item.pf-current {
+    background: var(--pf-info-bg);
+}
+.pf-path-item.pf-current:hover {
+    background: var(--pf-info-bg);
+}
+.pf-path-sub {
+    font-size: 10.5px;
+    color: var(--pf-ink-3);
+    margin-top: 1px;
+    font-weight: 500;
+}
+
+/* ---------------- wizard card ---------------- */
+
+.pf-wcard {
+    background: var(--pf-surface);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    box-shadow: var(--pf-shadow-xs);
+    overflow: hidden;
+}
+.pf-wheader {
+    padding: 24px 28px 0;
+}
+.pf-weyebrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--pf-accent-text);
+    text-transform: uppercase;
+    margin: 0 0 8px;
+}
+.pf-wheader h2 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-wwhy {
+    background: var(--pf-info-bg);
+    border-left: 3px solid var(--pf-accent);
+    padding: 12px 15px;
+    border-radius: var(--pf-radius-sm);
+    font-size: 13px;
+    color: var(--pf-brand);
+    margin: 16px 28px 0;
+    line-height: 1.5;
+}
+.pf-wbody {
+    padding: 20px 28px 6px;
+}
+.pf-wactions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 18px 28px;
+    margin-top: 12px;
+    border-top: 1px solid var(--pf-line);
+    background: var(--pf-sunk);
+}
+
+.pf-boxed {
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    overflow: hidden;
+}
+.pf-hint {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--pf-ink-2);
+    max-width: 70ch;
+    line-height: 1.55;
+}
+.pf-hint b {
+    color: var(--pf-ink);
+    font-weight: 700;
+}
+.pf-blockers {
+    margin: 0;
+    padding-left: 20px;
+    font-size: 13.5px;
+    color: var(--pf-ink);
+}
+.pf-blockers li {
+    margin-bottom: 7px;
+}
+.pf-row-actions {
+    display: flex;
+    gap: 7px;
+    justify-content: flex-end;
+}
+
+/* ---------------- gateway picker ---------------- */
+
+.pf-option-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin: 4px 0 16px;
+}
+.pf-option-card {
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    background: var(--pf-surface);
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.pf-option-card:hover {
+    border-color: var(--pf-accent-soft);
+    box-shadow: var(--pf-shadow);
+}
+.pf-option-icon {
+    color: var(--pf-accent);
+}
+.pf-option-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+
+/* ---------------- payment component step ---------------- */
+
+/* The Salesforce breadcrumb chip: dashed border, so it reads as context rather than an action. */
+.pf-sf-context {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--pf-ink-3);
+    background: var(--pf-sunk);
+    border: 1px dashed var(--pf-line);
+    padding: 6px 12px;
+    border-radius: var(--pf-radius-sm);
+    margin: 14px 28px 0;
+}
+
+.pf-centred {
+    text-align: center;
+    margin: 6px 0 0;
+}
+
+/* The widget as a merchant admin would see it on an Opportunity record page. */
+.pf-widget {
+    background: linear-gradient(160deg, var(--pf-brand), var(--pf-accent-text));
+    color: #ffffff;
+    border-radius: 16px;
+    padding: 26px;
+    max-width: 280px;
+    margin: 20px auto 4px;
+    text-align: center;
+    box-shadow: 0 16px 40px rgba(3, 45, 96, 0.16);
+    display: flex;
+    flex-direction: column;
+}
+.pf-widget-logo {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    opacity: 0.75;
+    margin-bottom: 16px;
+}
+.pf-widget-label {
+    font-size: 12px;
+    opacity: 0.7;
+}
+.pf-widget-amount {
+    font-family: var(--pf-mono);
+    font-size: 29px;
+    font-weight: 800;
+    margin: 6px 0 20px;
+    font-variant-numeric: tabular-nums;
+}
+.pf-pbtn {
+    display: block;
+    width: 100%;
+    padding: 10px;
+    border-radius: var(--pf-radius-sm);
+    font-weight: 700;
+    font-size: 13px;
+    margin-bottom: 8px;
+}
+.pf-pbtn:last-child {
+    margin-bottom: 0;
+}
+.pf-pbtn-solid {
+    background: #ffffff;
+    color: var(--pf-brand);
+}
+.pf-pbtn-outline {
+    background: transparent;
+    border: 1.5px solid rgba(255, 255, 255, 0.4);
+    color: #ffffff;
+}
+
+/* ---------------- status banners ---------------- */
+
+.pf-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    margin: 20px 0 4px;
+    border: 1px solid transparent;
+}
+.pf-banner-ok {
+    background: var(--pf-ok-bg);
+    color: var(--pf-ok);
+    border-color: var(--pf-ok-line);
+}
+.pf-banner-warn {
+    background: var(--pf-warn-bg);
+    color: var(--pf-warn);
+    border-color: var(--pf-warn-line);
+}
+
+/* ---------------- portal design ---------------- */
+
+.pf-design {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    gap: 26px;
+}
+@media (max-width: 940px) {
+    .pf-design {
+        grid-template-columns: 1fr;
+    }
+}
+.pf-design-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* Section rules split the form into the prototype's four groups. */
+.pf-sec-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--pf-ink);
+    margin: 12px 0 4px;
+    padding-top: 16px;
+    border-top: 1px solid var(--pf-line-2);
+}
+.pf-sec-title:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+}
+.pf-sec-title c-payforce-icon {
+    color: var(--pf-accent);
+}
+
+.pf-field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+/* Holds the logo preview image plus its filename/URL and the Remove action in one row. */
+.pf-logo-preview {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--pf-line);
+    border-radius: 9px;
+    background: var(--pf-surface);
+}
+.pf-logo-preview img {
+    max-height: 34px;
+    max-width: 120px;
+    object-fit: contain;
+}
+.pf-logo-name {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--pf-mono);
+    font-size: 11px;
+    color: var(--pf-ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* Remove sits at the end of the row and never shrinks, whatever the URL's length is. */
+.pf-logo-preview .pf-btn {
+    flex: none;
+}
+
+/* Theme presets as option cards, three across, matching the prototype. */
+.pf-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 10px;
+    margin-bottom: 6px;
+}
+.pf-option-card {
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    padding: 16px 10px;
+    cursor: pointer;
+    text-align: center;
+    background: var(--pf-surface);
+    transition: all 0.15s;
+    font: inherit;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+}
+.pf-option-card:hover {
+    border-color: var(--pf-accent-soft);
+    box-shadow: var(--pf-shadow);
+    transform: translateY(-1px);
+}
+.pf-option-card:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+.pf-option-selected {
+    border-color: var(--pf-accent);
+    background: var(--pf-info-bg);
+    box-shadow: 0 0 0 3px var(--pf-info-bg);
+}
+.pf-preset-dots {
+    display: flex;
+    gap: 4px;
+}
+.pf-preset-dots i {
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    display: block;
+    border: 1px solid rgba(3, 45, 96, 0.12);
+}
+.pf-option-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+
+/* A native colour input, so picking a colour needs no bespoke picker. */
+.pf-colour-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 2px;
+    border-bottom: 1px solid var(--pf-line-2);
+}
+.pf-colour-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pf-ink-2);
+}
+.pf-swatch {
+    width: 46px;
+    height: 30px;
+    border: 1px solid var(--pf-line);
+    border-radius: 6px;
+    padding: 2px;
+    cursor: pointer;
+    background: var(--pf-surface);
+    flex: none;
+}
+
+/* ---------------- live preview ---------------- */
+
+.pf-preview-col {
+    position: sticky;
+    top: 16px;
+    align-self: start;
+}
+@media (max-width: 940px) {
+    .pf-preview-col {
+        position: static;
+    }
+}
+.pf-preview-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: var(--pf-accent-text);
+    text-transform: uppercase;
+    margin: 0 0 10px;
+}
+.pf-preview-open {
+    margin-left: auto;
+    text-transform: none;
+    letter-spacing: normal;
+    font-weight: 700;
+}
+
+/* ---------------- preview popup ---------------- */
+.pf-preview-scrim {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(3, 45, 96, 0.55);
+    backdrop-filter: blur(2px);
+    z-index: 2147483000;
+    animation: pf-fade-in 0.15s ease;
+}
+.pf-preview-full {
+    position: fixed !important;
+    top: 50% !important;
+    left: 50% !important;
+    right: auto;
+    bottom: auto;
+    margin: 0;
+    z-index: 2147483001;
+    width: 420px;
+    max-width: 92vw;
+    max-height: 88vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    border-radius: 16px;
+    box-shadow: 0 24px 60px rgba(3, 45, 96, 0.45);
+    animation: pf-pop-in 0.18s ease;
+    will-change: transform;
+}
+.pf-preview-modal-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 4px 4px 10px;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--pv-card, #355872);
+    z-index: 2;
+    cursor: move;
+    user-select: none;
+    background: inherit;
+}
+.pf-preview-close {
+    background: rgba(0, 0, 0, 0.12);
+    color: inherit;
+    border: 0;
+    border-radius: 50%;
+    width: 26px;
+    height: 26px;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    flex: none;
+}
+.pf-preview-close:hover {
+    background: rgba(0, 0, 0, 0.22);
+}
+
+/* ---------------- drag-and-drop reordering within the popup ---------------- */
+.pf-pv-section {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+.pf-pv-draggable {
+    cursor: grab;
+    transition: opacity 0.12s ease, outline-color 0.12s ease;
+    border-radius: 8px;
+}
+.pf-pv-draggable:active {
+    cursor: grabbing;
+}
+.pf-pv-dragging {
+    opacity: 0.4;
+}
+.pf-pv-drag-over {
+    outline: 2px dashed var(--pv-accent, #0176d3);
+    outline-offset: 3px;
+}
+.pf-pv-handle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    flex: none;
+    font-size: 11px;
+    letter-spacing: 1px;
+    line-height: 1;
+    opacity: 0.4;
+    user-select: none;
+    cursor: grab;
+}
+.pf-pv-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 6px;
+}
+.pf-pv-row > .pf-pv-row-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+@keyframes pf-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@keyframes pf-pop-in {
+    from { opacity: 0; transform: scale(0.94); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+/*
+ * Everything below paints from the form values. It is the payer's theme, never the console's.
+ *
+ * --pv-bg-image, --pv-font-family, --pv-heading-weight and --pv-body-weight are set once here
+ * from previewStyle and cascade down into the header, card and footer, so Background Image URL
+ * and Typography reach every part of the preview without each child needing its own style.
+ */
+.pf-preview {
+    background: var(--pv-ground, #f7f8f0);
+    background-image: var(--pv-bg-image, none);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    font-family: var(--pv-font-family, inherit);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    padding: 18px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 11px;
+}
+.pf-preview-logo {
+    max-height: 30px;
+    max-width: 150px;
+    object-fit: contain;
+}
+.pf-preview-header,
+.pf-preview-footer {
+    font-size: 11px;
+    color: var(--pv-card, #355872);
+    text-align: center;
+    opacity: 0.85;
+}
+.pf-preview-card {
+    width: 100%;
+    background: var(--pv-card, #355872);
+    color: var(--pv-ink, #f7f8f0);
+    border: 1px solid var(--pv-accent, #9cd5ff);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+.pf-preview-label {
+    font-size: 9.5px;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--pv-muted, #7aaace);
+}
+.pf-preview-fig {
+    font-family: var(--pf-mono);
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.pf-preview-hair {
+    height: 1px;
+    background: var(--pv-accent, #9cd5ff);
+    opacity: 0.35;
+}
+.pf-preview-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--pv-muted, #7aaace);
+    font-variant-numeric: tabular-nums;
+}
+.pf-preview-field {
+    border: 1px solid var(--pv-accent, #9cd5ff);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--pv-muted, #7aaace);
+    opacity: 0.85;
+}
+.pf-preview-btn {
+    text-align: center;
+    background: var(--pv-accent, #9cd5ff);
+    color: var(--pv-card, #355872);
+    border-radius: 9px;
+    padding: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    margin-top: 2px;
+}
+.pf-preview-cap {
+    font-size: 10.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--pf-ink-3);
+    font-weight: 600;
+}
+
+/* ---------------- portal design: prototype parity ---------------- */
+
+.pf-scope-note {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: var(--pf-info-bg);
+    border: 1px solid var(--pf-info-line);
+    color: var(--pf-info);
+    border-radius: var(--pf-radius-sm);
+    padding: 11px 15px;
+    font-size: 12.5px;
+    font-weight: 600;
+    margin: 0 0 20px;
+}
+
+.pf-dropzone {
+    border: 1.5px dashed var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    padding: 18px;
+    text-align: center;
+    background: var(--pf-sunk);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: var(--pf-accent);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+.pf-dropzone:hover,
+.pf-dropzone:focus-within {
+    border-color: var(--pf-accent);
+    background: var(--pf-info-bg);
+}
+.pf-dropzone.pf-dz-sm {
+    padding: 14px;
+}
+.pf-dz-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+.pf-dz-hint {
+    font-size: 11px;
+    color: var(--pf-ink-3);
+}
+/* Native file input is fully functional but visually hidden; the whole
+   dropzone (as a <label>) is the click target, so no "Choose File" control shows. */
+.pf-dz-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.pf-option-static {
+    cursor: default;
+}
+.pf-option-static:hover {
+    transform: none;
+    box-shadow: none;
+    border-color: var(--pf-line);
+}
+.pf-option-static.pf-option-selected:hover {
+    border-color: var(--pf-accent);
+}
+.pf-preset-custom {
+    color: var(--pf-accent);
+}
+
+/* Segmented control, used for Theme Mode. */
+.pf-seg {
+    display: inline-flex;
+    gap: 4px;
+    background: var(--pf-sunk);
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    padding: 3px;
+}
+.pf-seg-btn {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--pf-ink-3);
+    border-radius: 6px;
+    padding: 5px 12px;
+    cursor: pointer;
+}
+.pf-seg-on {
+    background: var(--pf-surface);
+    border-color: var(--pf-accent);
+    color: var(--pf-accent-text);
+}
+.pf-seg-btn:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+}
+
+/* Toggle rows. */
+.pf-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 14px;
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-surface);
+}
+.pf-toggle-label {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+.pf-toggle-label c-payforce-icon {
+    color: var(--pf-accent);
+}
+.pf-toggle {
+    width: 42px;
+    height: 23px;
+    border-radius: 99px;
+    border: 0;
+    background: var(--pf-muted);
+    cursor: pointer;
+    padding: 0;
+    position: relative;
+    transition: background 0.15s;
+    flex: none;
+}
+.pf-toggle i {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 17px;
+    height: 17px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: left 0.15s;
+    display: block;
+}
+.pf-toggle-on {
+    background: var(--pf-accent);
+}
+.pf-toggle-on i {
+    left: 22px;
+}
+.pf-toggle:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+
+.pf-opt {
+    color: var(--pf-ink-3);
+    font-weight: 500;
+}
+.pf-help {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+}
+
+/* Type specimen. Reads --sp-heading-weight/--sp-body-weight from specimenStyle so the sample
+   in the settings form matches whatever the live preview is about to show. */
+.pf-specimen {
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    padding: 16px 18px;
+    background: var(--pf-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.pf-specimen-h {
+    font-size: 1.35em;
+    font-weight: var(--sp-heading-weight, 800);
+    letter-spacing: -0.01em;
+}
+.pf-specimen-b {
+    font-size: 1em;
+    color: var(--pf-ink-3);
+    font-weight: var(--sp-body-weight, 500);
+}
+
+/* ---------------- live community portal preview ---------------- */
+
+.pf-preview-foot {
+    margin: 10px 0 0;
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+    text-align: center;
+}
+.pf-pv-header {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px;
+    border-radius: 10px;
+}
+.pf-pv-logo {
+    max-height: 26px;
+    max-width: 140px;
+    object-fit: contain;
+}
+/* The footer's logo sits smaller than the header's, matching the footer's reduced wordmark. */
+.pf-pv-logo-sm {
+    max-height: 18px;
+    max-width: 110px;
+}
+.pf-pv-word {
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+}
+.pf-pv-word-sm {
+    font-size: 10px;
+    opacity: 0.8;
+}
+.pf-pv-headertext {
+    font-size: 11px;
+    opacity: 0.8;
+}
+
+.pf-pv-card {
+    width: 100%;
+    background: var(--pv-card, #ffffff);
+    color: var(--pv-ink, #16171a);
+    border: 1px solid rgba(3, 45, 96, 0.1);
+    border-radius: 14px;
+    padding: 18px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-shadow: 0 16px 40px rgba(3, 45, 96, 0.14);
+    text-align: center;
+}
+.pf-pv-card-logo {
+    max-height: 32px;
+    max-width: 150px;
+    object-fit: contain;
+    align-self: center;
+    margin-bottom: 2px;
+}
+.pf-pv-merchant {
+    font-size: 0.85em;
+    color: var(--pv-muted, #706e6b);
+}
+.pf-pv-amount {
+    font-family: var(--pf-mono);
+    font-size: 1.9em;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
+}
+.pf-pv-label {
+    font-size: 0.78em;
+    font-weight: 700;
+    color: var(--pv-ink, #16171a);
+    text-align: left;
+    margin-top: 6px;
+}
+.pf-pv-input {
+    border: 1px solid rgba(3, 45, 96, 0.14);
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 0.85em;
+    color: var(--pv-muted, #8b8a88);
+    text-align: left;
+    background: rgba(255, 255, 255, 0.6);
+}
+.pf-pv-methods {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin: 10px 0 2px;
+}
+.pf-pv-method {
+    border: 1px solid rgba(3, 45, 96, 0.14);
+    border-radius: 7px;
+    padding: 7px 4px;
+    font-size: 0.78em;
+    font-weight: 700;
+    color: var(--pv-muted, #706e6b);
+}
+.pf-pv-method-on {
+    border-color: var(--pv-accent, #0176d3);
+    color: var(--pv-accent, #0176d3);
+    background: rgba(1, 118, 211, 0.06);
+}
+.pf-pv-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.pf-pv-pair > div {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.pf-pv-btn {
+    background: var(--pv-accent, #0176d3);
+    color: #ffffff;
+    border-radius: 8px;
+    padding: 11px;
+    font-size: 0.92em;
+    font-weight: 700;
+    margin-top: 14px;
+}
+.pf-pv-disclaimer {
+    font-size: 0.7em;
+    color: var(--pv-muted, #8b8a88);
+    margin-top: 8px;
+}
+.pf-pv-footer {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 12px;
+    border-radius: 10px;
+    font-size: 11px;
+}
+.pf-pv-copy {
+    opacity: 0.75;
+    font-size: 10.5px;
+}
+
+/*
+ * Typography cascades from .pf-preview via --pv-heading-weight / --pv-body-weight, so header,
+ * card and footer all pick up the chosen weight without each needing its own inline style.
+ * Defaults (800 / 400) match what these elements rendered as before this was wired up.
+ */
+.pf-pv-amount,
+.pf-pv-btn,
+.pf-pv-label,
+.pf-pv-word {
+    font-weight: var(--pv-heading-weight, 800);
+}
+.pf-pv-merchant,
+.pf-pv-input,
+.pf-pv-disclaimer,
+.pf-pv-headertext,
+.pf-pv-copy {
+    font-weight: var(--pv-body-weight, 400);
+}
+
+/* ================= admin gateway settings ================= */
+
+.pf-wheader-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.pf-pick-label {
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--pf-ink-2);
+}
+
+/* ---- environment toggle ---- */
+.pf-env-toggle {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 18px;
+}
+.pf-env-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 9px 18px;
+    border-radius: var(--pf-radius-sm);
+    border: 1.5px solid var(--pf-line);
+    background: var(--pf-surface);
+    color: var(--pf-ink-3);
+    cursor: pointer;
+}
+.pf-env-btn:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+/* Sandbox is amber and Production is blue, so the environment you are editing is never in doubt. */
+.pf-env-sandbox.pf-env-on {
+    border-color: var(--pf-warn);
+    background: var(--pf-warn-bg);
+    color: var(--pf-warn);
+}
+.pf-env-prod.pf-env-on {
+    border-color: var(--pf-accent);
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+}
+
+.pf-fieldset-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--pf-ink-3);
+    margin-bottom: 14px;
+}
+
+.pf-form-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 20px;
+}
+@media (max-width: 860px) {
+    .pf-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
+.pf-form-grid input[readonly],
+.pf-form-grid input[disabled] {
+    background: var(--pf-ink-100);
+    color: var(--pf-ink-3);
+    cursor: not-allowed;
+}
+
+/* The one place the architecture has to explain itself on screen. */
+/* ---------------------------------------------------------------- credential vault
+ * Three password boxes the admin fills in. Everything visible here is metadata about a
+ * secret, never the secret: the platform will not hand a stored value back, so the row can
+ * only ever say whether something is set.
+ */
+/* The vault is one grouped unit inside the step, not four loose stacked blocks. */
+.pf-vault {
+    margin-top: 22px;
+    padding: 16px 18px 18px;
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    background: var(--pf-sunk);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+.pf-vault-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+}
+.pf-vault-title {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.pf-vault-name {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pf-ink-2);
+}
+.pf-vault-sub {
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+}
+.pf-vault-sub b {
+    font-family: var(--pf-mono);
+    font-weight: 600;
+    color: var(--pf-ink-2);
+    word-break: break-all;
+}
+/* The panel ground is already sunk, so the boxes need to come forward to still read as inputs. */
+.pf-vault .pf-field input {
+    background: var(--pf-surface);
+}
+
+.pf-field-secret label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.pf-secret-state {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--pf-sunk);
+    border: 1px solid var(--pf-line);
+    color: var(--pf-ink-3);
+}
+.pf-secret-set {
+    background: var(--pf-ok-bg);
+    border-color: var(--pf-ok-line);
+    color: var(--pf-ok);
+}
+
+.pf-secret-input {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+.pf-secret-input input {
+    padding-right: 40px;
+    font-family: var(--pf-mono);
+    font-size: 12.5px;
+    letter-spacing: 0.02em;
+}
+.pf-secret-eye {
+    position: absolute;
+    right: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--pf-ink-3);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+.pf-secret-eye:hover {
+    background: var(--pf-sunk);
+    color: var(--pf-accent-text);
+}
+.pf-secret-eye:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+}
+
+.pf-field-hint {
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--pf-ink-3);
+}
+
+.pf-vault-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+/*
+ * Deliberately not flex. A flex container turns every <b> and every run of text between them
+ * into its own item, so this paragraph laid itself out as four ragged columns. The icon is
+ * absolutely positioned into a text indent instead, which leaves the copy in normal inline flow
+ * where bold and wrapping behave.
+ */
+.pf-secret-note {
+    position: relative;
+    margin: 0;
+    padding: 12px 15px 12px 36px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-warn-bg);
+    border: 1px solid var(--pf-warn-line);
+    color: var(--pf-warn);
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+.pf-secret-note c-payforce-icon {
+    position: absolute;
+    left: 14px;
+    top: 13px;
+}
+.pf-secret-note b {
+    font-weight: 700;
+}
+.pf-conn-state {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 14px 0 0;
+    font-size: 12px;
+    color: var(--pf-ink-3);
+}
+.pf-conn-state b {
+    color: var(--pf-ink);
+    font-weight: 700;
+}
+
+/* ---- payment methods ---- */
+.pf-method-count {
+    margin: 0 0 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pf-ink-3);
+}
+.pf-method-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.pf-method-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius-md);
+    background: var(--pf-surface);
+}
+.pf-method-icon {
+    color: var(--pf-accent-text);
+    display: flex;
+}
+.pf-method-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+.pf-method-sub {
+    font-size: 12px;
+    color: var(--pf-ink-3);
+    margin-left: auto;
+    margin-right: 12px;
+}
+.pf-checkout-note {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 16px 0 0;
+    padding: 12px 15px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-info-bg);
+    border: 1px solid var(--pf-info-line);
+    color: var(--pf-info);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+/* ---- add payment method dialog ---- */
+.pf-modal-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(3, 45, 96, 0.42);
+    z-index: 90;
+}
+.pf-modal {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(420px, calc(100vw - 32px));
+    background: var(--pf-surface);
+    border-radius: var(--pf-radius);
+    box-shadow: 0 24px 60px rgba(3, 45, 96, 0.28);
+    z-index: 91;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 60px);
+}
+.pf-modal-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 20px 22px 14px;
+}
+.pf-modal-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+.pf-modal-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-modal-head p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+}
+.pf-modal-x {
+    margin-left: auto;
+    background: none;
+    border: 0;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--pf-ink-3);
+    cursor: pointer;
+    padding: 0 4px;
+}
+.pf-modal-x:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+.pf-modal-body {
+    padding: 4px 22px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+}
+.pf-modal-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 16px 22px;
+    border-top: 1px solid var(--pf-line);
+    background: var(--pf-sunk);
+    border-radius: 0 0 var(--pf-radius) var(--pf-radius);
+}
+
+/*
+ * Laptop/mid-height screens: centering by translate(-50%,-50%) can push the head
+ * above the visible viewport once the modal's content taller than the available
+ * height. Anchoring near the top instead keeps the head, body and footer all
+ * reachable, with the body still scrolling internally. Large desktop screens
+ * (taller than 820px) are untouched, so the original centered look is unchanged.
+ */
+@media (max-width: 1440px), (max-height: 220px) {
+    .pf-modal {
+        top: 16px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: min(420px, calc(100vw - 24px));
+        max-height: calc(100vh - 32px);
+        margin-top: 180px;
+    }
+    .pf-modal-head {
+        padding: 16px 18px 10px;
+    }
+    .pf-modal-body {
+        padding: 4px 18px 14px;
+        gap: 12px;
+    }
+    .pf-modal-foot {
+        padding: 12px 18px;
+    }
+}
+
+@media (max-width: 480px) {
+    .pf-modal {
+        top: 10px;
+        width: calc(100vw - 16px);
+        max-height: calc(100vh - 20px);
+    }
+}
+.pf-req {
+    color: var(--pf-danger);
+}

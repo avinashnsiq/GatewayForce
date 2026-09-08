@@ -1,0 +1,10 @@
+<template>
+    <!--
+        On screen for a moment at most - connectedCallback redirects immediately. This exists so
+        the payer sees the brand's own loading state rather than a blank flash while the browser
+        processes window.location.replace().
+    -->
+    <div class="pf-landing">
+        <c-payforce-orbit size="52" label="Taking you to checkout…"></c-payforce-orbit>
+    </div>
+</template>

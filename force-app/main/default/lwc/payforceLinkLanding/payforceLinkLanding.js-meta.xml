@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>true</isExposed>
+    <masterLabel>GatewayForce Link Landing</masterLabel>
+    <description>Public, data-free hop: reads a payment link's token off the URL, stashes it, and sends the payer on to the (login-required) Checkout page with no query string left to lose.</description>
+    <targets>
+        <target>lightningCommunity__Page</target>
+        <target>lightningCommunity__Default</target>
+    </targets>
+    <targetConfigs>
+        <targetConfig targets="lightningCommunity__Default">
+            <property
+                name="checkoutPath"
+                type="String"
+                default="/"
+                label="Checkout Path"
+                description="Where to send the payer once the link token is stashed - the URL of the Checkout page on this site, with no query string."
+            />
+        </targetConfig>
+    </targetConfigs>
+</LightningComponentBundle>

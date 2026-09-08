@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Currency__c</fullName>
+    <externalId>false</externalId>
+    <label>Currency</label>
+    <length>3</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+    <description>ISO currency code the subscription bills in, e.g. USD. Stored as Text rather than mirrored off Payment__c.Currency__c, whose deployed picklist value set is not visible from local source - see the implementation report for this assumption.</description>
+</CustomField>

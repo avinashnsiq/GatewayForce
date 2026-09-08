@@ -1,0 +1,313 @@
+@import 'c/payforceStyles';
+
+/*
+ * The shell: sidebar 248px, 72px collapsed. There is no topbar.
+ *
+ * Paper Rail treatment. The sidebar is white and separated from the content by a single hairline,
+ * which is the only option that does not fight a Salesforce record page opened beside it. Because
+ * the column is now light, every colour in here reads from the same surface tokens as the rest of
+ * the console instead of carrying a light-on-dark palette of its own.
+ *
+ * Two greys are deliberately darker than a purely visual pick would be: the group labels and the
+ * environment chip both sit at 10-11px, where WCAG asks for 4.5:1, and the obvious mid-grey only
+ * reaches 3.2:1 on white.
+ */
+
+:host {
+    --pf-sidebar-w: 248px;
+    --pf-sidebar-w-collapsed: 72px;
+    padding: 0;
+}
+
+.pf-shell {
+    display: flex;
+    min-height: 100%;
+    background: var(--pf-ground);
+}
+
+/* ---------------- sidebar ---------------- */
+
+.pf-sidebar {
+    width: var(--pf-sidebar-w);
+    flex-shrink: 0;
+    background: var(--pf-surface);
+    /*
+     * One step darker than --pf-line, which is tuned for card edges sitting on the page ground.
+     * Here the hairline is the whole separation between a white column and a near-white page, so
+     * at the shared token it measured 1.27:1 against the column and read as a smudge.
+     */
+    border-right: 1px solid #d8dde5;
+    color: var(--pf-ink);
+    display: flex;
+    flex-direction: column;
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    z-index: 20;
+    transition: width 0.18s ease;
+}
+.pf-sidebar.pf-collapsed {
+    width: var(--pf-sidebar-w-collapsed);
+}
+
+.pf-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 18px 16px;
+    border-bottom: 1px solid var(--pf-line-2);
+    white-space: nowrap;
+    overflow: hidden;
+}
+.pf-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    flex-shrink: 0;
+    background: var(--pf-brand);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 15px;
+    color: #ffffff;
+}
+.pf-brand-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.pf-brand-name {
+    font-weight: 800;
+    font-size: 15.5px;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-brand-tag {
+    font-size: 10.5px;
+    color: #6b7280;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    margin-top: 1px;
+}
+.pf-collapsed .pf-brand-text {
+    display: none;
+}
+.pf-collapse {
+    margin-left: auto;
+    background: transparent;
+    border: none;
+    color: #9aa2ae;
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s, color 0.15s;
+}
+.pf-collapse:hover {
+    background: #f1f4f8;
+    color: var(--pf-ink-2);
+}
+.pf-collapse:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+.pf-collapsed .pf-collapse {
+    transform: rotate(180deg);
+}
+
+.pf-nav {
+    overflow-y: auto;
+    padding-bottom: 8px;
+}
+.pf-nav-group {
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #6e7683;
+    padding: 18px 20px 8px;
+    margin: 0;
+}
+.pf-collapsed .pf-nav-group {
+    display: none;
+}
+.pf-nav-list {
+    list-style: none;
+    margin: 0;
+    padding: 0 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.pf-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    cursor: pointer;
+    color: #3f4652;
+    font-weight: 600;
+    font-size: 13.5px;
+    position: relative;
+    transition: background 0.15s, color 0.15s;
+}
+.pf-nav-item c-payforce-icon {
+    color: #767e8b;
+    transition: color 0.15s;
+}
+.pf-nav-item:hover {
+    background: #f1f4f8;
+    color: var(--pf-ink);
+}
+.pf-nav-item:hover c-payforce-icon {
+    color: var(--pf-ink-2);
+}
+.pf-nav-item:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: -2px;
+}
+
+/*
+ * Paper Rail marks the active page with a tinted pill and nothing else. There is no left bar:
+ * on a white column the fill alone is unambiguous, and the bar only reintroduced the heavier
+ * look the light ground was chosen to avoid.
+ */
+.pf-nav-active {
+    background: #e8f2fb;
+    color: var(--pf-accent-text);
+}
+.pf-nav-active c-payforce-icon {
+    color: var(--pf-accent);
+}
+.pf-nav-text {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pf-collapsed .pf-nav-text {
+    display: none;
+}
+.pf-collapsed .pf-nav-item {
+    justify-content: center;
+}
+
+.pf-side-foot {
+    margin-top: auto;
+    padding: 14px 16px 18px;
+    border-top: 1px solid var(--pf-line-2);
+}
+.pf-env {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: #f6f8fa;
+    border: 1px solid #e6e9ef;
+    border-radius: 9px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: #5f6773;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+}
+.pf-env-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--pf-ok);
+    box-shadow: 0 0 0 3px rgba(4, 118, 63, 0.16);
+    flex-shrink: 0;
+}
+.pf-collapsed .pf-env span:not(.pf-env-dot) {
+    display: none;
+}
+.pf-collapsed .pf-env {
+    justify-content: center;
+}
+
+/* ---------------- main ---------------- */
+
+.pf-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/*
+ * With the topbar gone this is the only door back to the sidebar under 900px, so it floats over
+ * the content rather than sitting in a bar. It stays below the scrim's z-index of 19 so the open
+ * drawer covers it instead of the button punching through the overlay.
+ */
+.pf-hamburger {
+    display: none;
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 18;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid var(--pf-line);
+    background: var(--pf-surface);
+    box-shadow: var(--pf-shadow);
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    color: var(--pf-ink-2);
+}
+
+.pf-content {
+    flex: 1;
+    min-width: 0;
+}
+
+/* ---------------- responsive ---------------- */
+
+.pf-scrim {
+    display: none;
+}
+
+@media (max-width: 900px) {
+    .pf-sidebar {
+        position: fixed;
+        left: -100%;
+        height: 100vh;
+        width: 240px;
+        transition: left 0.2s ease;
+    }
+    .pf-sidebar.pf-mobile-open {
+        left: 0;
+        box-shadow: var(--pf-shadow-md);
+    }
+    .pf-hamburger {
+        display: flex;
+    }
+    /* Clear the floating button so it never lands on top of a page heading. */
+    .pf-content {
+        padding-top: 46px;
+    }
+    .pf-scrim-on {
+        display: block;
+        position: fixed;
+        inset: 0;
+        background: rgba(3, 45, 96, 0.4);
+        z-index: 19;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pf-sidebar,
+    .pf-nav-item,
+    .pf-collapse {
+        transition: none;
+    }
+}

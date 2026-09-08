@@ -1,0 +1,124 @@
+<template>
+    <div class="pf-page">
+        <div class="pf-head">
+            <div>
+                <h1>Transactions</h1>
+                <p class="pf-sub">Every payment processed through GatewayForce.</p>
+            </div>
+        </div>
+
+        <template if:true={error}>
+            <p class="pf-error">{error}</p>
+        </template>
+
+        <div class="pf-grid pf-grid-4">
+            <template for:each={kpiTiles} for:item="tile">
+                <div class="pf-kpi" key={tile.key}>
+                    <span class="pf-kpi-label">{tile.label}</span>
+                    <span class="pf-kpi-value">{tile.value}</span>
+                    <span class="pf-kpi-foot">{tile.foot}</span>
+                </div>
+            </template>
+        </div>
+
+        <div class="pf-card">
+            <div class="pf-filters">
+                <div class="pf-field pf-field-grow">
+                    <label for="txn-search">Search</label>
+                    <input
+                        id="txn-search"
+                        type="search"
+                        placeholder="Payment number, gateway token or merchant"
+                        onkeyup={handleSearch}
+                    />
+                </div>
+                <div class="pf-field">
+                    <label for="txn-status">Status</label>
+                    <select id="txn-status" onchange={handleStatus}>
+                        <template for:each={statusOptions} for:item="opt">
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        </template>
+                    </select>
+                </div>
+                <div class="pf-field">
+                    <label for="txn-method">Method</label>
+                    <select id="txn-method" onchange={handleMethod}>
+                        <template for:each={methodOptions} for:item="opt">
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+
+            <template if:true={isLoading}>
+                <div class="pf-loading"><span class="pf-spinner"></span>Loading transactions…</div>
+            </template>
+
+            <template if:false={isLoading}>
+                <template if:true={hasRows}>
+                    <div class="pf-table-wrap">
+                        <table class="pf-table">
+                            <thead>
+                                <tr>
+                                    <th>Payment</th>
+                                    <th>Merchant</th>
+                                    <th class="pf-num">Amount</th>
+                                    <th>Status</th>
+                                    <th>Method</th>
+                                    <th>Gateway token</th>
+                                    <th>Created</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={rows} for:item="row">
+                                    <tr key={row.id}>
+                                        <td class="pf-strong">{row.name}</td>
+                                        <td>{row.merchantName}</td>
+                                        <td class="pf-num">{row.amountText}</td>
+                                        <td><span class={row.tone}>{row.status}</span></td>
+                                        <td>{row.methodType}</td>
+                                        <td class="pf-mono">{row.tokenShort}</td>
+                                        <td>{row.createdText}</td>
+                                        <td>
+                                            <template if:true={row.canCapture}>
+                                                <button
+                                                    class="pf-btn pf-btn-accent pf-btn-sm"
+                                                    data-id={row.id}
+                                                    onclick={handleCapture}
+                                                    disabled={row.capturing}
+                                                >
+                                                    <template if:true={row.capturing}>Capturing…</template>
+                                                    <template if:false={row.capturing}>Capture</template>
+                                                </button>
+                                            </template>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pf-pager">
+                        <span>{rangeText}</span>
+                        <div class="pf-pager-btns">
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handlePrevious} disabled={noPrevious}>
+                                Previous
+                            </button>
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleNext} disabled={noNext}>
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                </template>
+
+                <template if:false={hasRows}>
+                    <div class="pf-empty">
+                        <strong>No transactions match</strong>
+                        Clear the filters, or take a test payment from the Configuration Hub.
+                    </div>
+                </template>
+            </template>
+        </div>
+    </div>
+</template>

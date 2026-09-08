@@ -1,0 +1,981 @@
+@import 'c/payforceStyles';
+
+/*
+ * payforceGenerateLink
+ *
+ * PAYMENT TAB. The amount leads at display size, because it is the only thing on the tab somebody
+ * has to decide. Everything under it is a setting on a number already chosen, so it sits in chips
+ * rather than in a column of labelled boxes competing with the figure.
+ *
+ * TRANSACTIONS TAB. A list, not a table. Six columns do not fit a record page sidebar without
+ * scrolling sideways, and a coloured dot plus one sentence carries what the columns carried.
+ *
+ * COLOUR. Buttons and selected chips use --pf-accent (#0176D3), the shared blue. Nothing here
+ * redefines a colour token: a card that mints its own blue drifts from the console the first time
+ * the token moves. The status dots are the exception, and they are semantic rather than brand -
+ * green is money in, amber is money still out there, red is money that will not arrive on its own.
+ */
+
+.pf-gl {
+    padding: 16px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: var(--pf-surface);
+    color: var(--pf-ink);
+}
+
+/* ---------------- header ---------------- */
+
+.pf-gl-head {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+}
+.pf-gl-mark {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 9px;
+    background: #e8f2fb;
+    color: var(--pf-accent-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.pf-gl-title {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+}
+.pf-gl-name {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+.pf-gl-sub {
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---------------- tabs ---------------- */
+
+/*
+ * A segmented control rather than underlines. The card is narrow and the two panels are different
+ * activities, not two views of one thing; a filled segment says "you are in this mode" in a way an
+ * underline does not.
+ */
+.pf-gl-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    border: 0;
+}
+.pf-gl-tab {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1.5px solid var(--pf-line);
+    background: var(--pf-surface);
+    border-radius: 999px;
+    padding: 9px 10px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink-3);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+}
+.pf-gl-tab:hover:not(.pf-is-active) {
+    color: var(--pf-ink-2);
+    border-color: var(--pf-accent);
+}
+.pf-gl-tab:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: -2px;
+}
+.pf-gl-tab.pf-is-active {
+    background: var(--pf-info-bg);
+    border-color: var(--pf-accent);
+    color: var(--pf-accent-text);
+    box-shadow: none;
+}
+
+.pf-gl-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 99px;
+    background: var(--pf-ink-100);
+    color: var(--pf-ink-2);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.pf-gl-tab.pf-is-active .pf-gl-tab-count {
+    background: var(--pf-info-bg);
+    color: var(--pf-info);
+}
+
+.pf-gl-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+/* ---------------- the amount ---------------- */
+
+.pf-gl-amount-label {
+    margin: 4px 0 -6px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pf-ink-3);
+}
+
+.pf-gl-amount-big {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+}
+.pf-gl-amount-sign {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--pf-ink-3);
+    flex: none;
+}
+.pf-gl-amount-big input {
+    width: 100%;
+    max-width: 250px;
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-size: 40px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    text-align: center;
+    color: var(--pf-ink);
+    font-variant-numeric: tabular-nums;
+}
+.pf-gl-amount-big input:focus {
+    outline: none;
+}
+.pf-gl-amount-big input::placeholder {
+    color: var(--pf-muted);
+}
+/* The spinners are useless at this size and crowd the digits. */
+.pf-gl-amount-big input::-webkit-outer-spin-button,
+.pf-gl-amount-big input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.pf-gl-amount-big input[type='number'] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+/* ---------------- chips ---------------- */
+
+.pf-gl-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+.pf-gl-chips.pf-is-left {
+    justify-content: flex-start;
+}
+
+.pf-gl-chip {
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 99px;
+    border: 1px solid var(--pf-line);
+    background: var(--pf-sunk);
+    color: var(--pf-ink-2);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.12s ease;
+}
+.pf-gl-chip:hover:not([disabled]) {
+    border-color: var(--pf-muted);
+    background: var(--pf-ink-100);
+}
+.pf-gl-chip:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+}
+.pf-gl-chip[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.pf-gl-chip.pf-is-on {
+    border-color: var(--pf-accent);
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+}
+
+/* Not a control - it reports where the number came from, so it must not look pressable. */
+.pf-gl-pill-soft {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 11px;
+    border-radius: 99px;
+    background: var(--pf-info-bg);
+    color: var(--pf-info);
+    border: 1px solid var(--pf-info-line);
+}
+
+/* ---------------- expiry ---------------- */
+
+.pf-gl-expiry {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding-top: 12px;
+    border-top: 1px solid var(--pf-line-2);
+}
+.pf-gl-expiry-badge {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--pf-info-bg);
+    border: 1px solid var(--pf-info-line);
+    color: var(--pf-accent-text);
+    font-size: 13px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+}
+/* No expiry is not an error, but it is worth not looking identical to a bounded one. */
+.pf-gl-expiry-badge.pf-is-open {
+    background: var(--pf-warn-bg);
+    border-color: var(--pf-warn-line);
+    color: var(--pf-warn);
+    font-size: 16px;
+}
+.pf-gl-expiry-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.35;
+}
+.pf-gl-expiry-head {
+    font-size: 12.5px;
+    font-weight: 700;
+}
+.pf-gl-expiry-sub {
+    font-size: 11px;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- recipient tokens ---------------- */
+
+/*
+ * The whole strip is the click target, not just the input inside it. A token field where clicking
+ * the empty space to the right of a pill does nothing is the classic way these feel broken.
+ */
+.pf-gl-tokens {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 9px;
+    min-height: 38px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-sunk);
+    cursor: text;
+}
+.pf-gl-tokens:focus-within {
+    border-color: var(--pf-accent);
+    background: var(--pf-surface);
+}
+/* Removes the outer box - the field now reads as a plain row of pills and text, matching a
+   label-led field rather than a boxed input. */
+.pf-gl-tokens.pf-is-plain {
+    padding: 2px 0;
+    min-height: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+.pf-gl-tokens.pf-is-plain:focus-within {
+    border: 0;
+    background: transparent;
+}
+
+.pf-gl-token {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 3px 5px 3px 9px;
+    border-radius: 99px;
+    background: var(--pf-info-bg);
+    border: 1px solid var(--pf-info-line);
+    color: var(--pf-accent-text);
+    font-size: 11.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pf-gl-token-x {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 0;
+    background: none;
+    padding: 0;
+    width: 16px;
+    height: 16px;
+    flex: none;
+    border-radius: 50%;
+    font: inherit;
+    font-size: 14px;
+    line-height: 1;
+    color: var(--pf-accent-text);
+    cursor: pointer;
+    opacity: 0.65;
+}
+.pf-gl-token-x:hover {
+    opacity: 1;
+    background: rgba(1, 118, 211, 0.14);
+}
+.pf-gl-token-x:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+    opacity: 1;
+}
+
+.pf-gl-token-input {
+    flex: 1;
+    min-width: 90px;
+    border: 0;
+    background: none;
+    padding: 2px 0;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--pf-ink);
+}
+.pf-gl-token-input:focus {
+    outline: none;
+}
+
+.pf-gl-hint {
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- community user multiselect ---------------- */
+
+.pf-gl-ms {
+    position: relative;
+}
+.pf-gl-ms-toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    min-height: 38px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-sunk);
+    cursor: pointer;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--pf-ink);
+    text-align: left;
+}
+.pf-gl-ms-toggle:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+}
+.pf-gl-ms-toggle[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.pf-gl-ms-caret {
+    flex: none;
+    font-size: 10px;
+    color: var(--pf-ink-3);
+}
+.pf-gl-ms-panel {
+    display: none;
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-surface);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+.pf-gl-ms-panel.pf-is-open {
+    display: block;
+}
+.pf-gl-ms-option {
+    display: block;
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--pf-ink);
+    cursor: pointer;
+}
+.pf-gl-ms-option:hover {
+    background: var(--pf-ink-100);
+}
+.pf-gl-ms-option.pf-is-selected {
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+    font-weight: 600;
+}
+
+/* ---------------- actions ---------------- */
+
+.pf-gl-cta {
+    width: 100%;
+    padding: 13px 16px;
+    font-size: 14px;
+    border-radius: var(--pf-radius-md);
+}
+/* Cash is a real action, so it gets a real button - just not the one that leads. */
+.pf-gl-cta-2 {
+    width: 100%;
+    margin-top: -4px;
+    padding: 11px 16px;
+    font-size: 13px;
+    border-radius: var(--pf-radius-md);
+}
+
+/* Option 2 - icon left, aligned row: 2x2 grid of equal action buttons. */
+.pf-gl-actions-grid {
+    display: grid;
+    /* minmax(0, 1fr) rather than 1fr - a bare 1fr still lets long button text push the track
+       wider than the panel, which is what forced the whole card into horizontal overflow. */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+}
+.pf-gl-action-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--pf-line-2);
+    border-radius: var(--pf-radius-md);
+    background: var(--pf-surface);
+    color: var(--pf-ink);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+}
+.pf-gl-action-btn:hover:not(:disabled) {
+    border-color: var(--pf-muted);
+    background: var(--pf-ink-100);
+}
+.pf-gl-action-btn:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+}
+.pf-gl-action-btn:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+.pf-gl-action-icon {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+}
+.pf-gl-action-icon-link { background: #e8f2fb; color: #0176d3; }
+.pf-gl-action-icon-cash { background: #e6f6ec; color: #2e844a; }
+.pf-gl-action-icon-schedule { background: #fdf1e3; color: #b26b1a; }
+.pf-gl-action-icon-recurring { background: #e8f2fb; color: #0176d3; }
+.pf-gl-action-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+}
+
+/* Below this the 2x2 grid squeezes each button too narrow for its label even with ellipsis -
+   stack to one column so every action stays fully readable and tappable. */
+@media (max-width: 360px) {
+    .pf-gl-actions-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.pf-gl-method-note {
+    margin: -4px 0 0;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--pf-ink-3);
+}
+
+.pf-gl-actions {
+    display: flex;
+    gap: 9px;
+    flex-wrap: wrap;
+}
+
+/* ---------------- transactions: the banner ---------------- */
+
+/*
+ * Green because it reports money that actually landed, which is a semantic and not the brand. It
+ * answers the question the list is usually opened for, so it is stated once at the top rather than
+ * left to be added up by eye down the amount column.
+ */
+.pf-gl-collected {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-ok-bg);
+    border: 1px solid var(--pf-ok-line);
+}
+.pf-gl-collected-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--pf-ok);
+}
+.pf-gl-collected-value {
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ok);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.pf-gl-txn-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: -4px;
+}
+.pf-gl-txn-summary {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- transactions: the list ---------------- */
+
+.pf-gl-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+}
+.pf-gl-row-wrap {
+    border-bottom: 1px solid var(--pf-line-2);
+}
+.pf-gl-row-wrap:last-child {
+    border-bottom: 0;
+}
+.pf-gl-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 11px 2px;
+    cursor: pointer;
+}
+.pf-gl-row:hover {
+    background: var(--pf-sunk);
+}
+
+/* The detail panel a row expands into on click. */
+.pf-gl-row-detail {
+    margin: 0 2px 11px;
+    padding: 10px 12px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-sunk);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.pf-gl-row-detail-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 11.5px;
+}
+.pf-gl-row-detail-item dt {
+    margin: 0;
+    color: var(--pf-ink-3);
+    font-weight: 600;
+}
+.pf-gl-row-detail-item dd {
+    margin: 0;
+    color: var(--pf-ink);
+    font-weight: 600;
+    text-align: right;
+    word-break: break-word;
+}
+
+/* Aligned to the cap height of the name beside it, not to the top of the line box. */
+.pf-gl-dot {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    margin-top: 5px;
+    border-radius: 50%;
+    background: var(--pf-muted);
+}
+.pf-gl-dot.pf-is-ok {
+    background: var(--pf-ok);
+}
+.pf-gl-dot.pf-is-wait {
+    background: #e8a33d;
+}
+.pf-gl-dot.pf-is-bad {
+    background: var(--pf-danger);
+}
+.pf-gl-dot.pf-is-off {
+    background: var(--pf-muted);
+}
+
+.pf-gl-row-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+.pf-gl-row-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+}
+.pf-gl-row-note {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--pf-ink-3);
+}
+.pf-gl-row-end {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+.pf-gl-row-amount {
+    flex: none;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--pf-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    padding-top: 1px;
+}
+
+.pf-gl-txn .pf-empty {
+    padding: 32px 16px;
+}
+
+/* ---------------- states ---------------- */
+
+.pf-gl-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    font-size: 13px;
+    color: var(--pf-ink-3);
+    padding: 32px 0;
+}
+
+.pf-gl-blocked,
+.pf-gl-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 11px 13px;
+    border-radius: var(--pf-radius-sm);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+.pf-gl-blocked {
+    background: var(--pf-warn-bg);
+    border: 1px solid var(--pf-warn-line);
+    color: var(--pf-warn);
+}
+.pf-gl-error {
+    background: var(--pf-danger-bg);
+    border: 1px solid var(--pf-danger-line);
+    color: var(--pf-danger);
+}
+
+/* ---------------- result ---------------- */
+
+.pf-gl-result {
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+}
+.pf-gl-ok {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0;
+    padding: 11px 13px;
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-ok-bg);
+    border: 1px solid var(--pf-ok-line);
+    color: var(--pf-ok);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+.pf-gl-ok b {
+    font-weight: 700;
+}
+
+.pf-gl-url {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+.pf-gl-url input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--pf-mono);
+    font-size: 11.5px;
+    padding: 9px 11px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-sunk);
+    color: var(--pf-ink-2);
+}
+.pf-gl-url input:focus {
+    outline: none;
+    border-color: var(--pf-accent);
+    background: var(--pf-surface);
+}
+
+.pf-gl-delivery {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- refund action + modal ---------------- */
+
+.pf-gl-refund-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid var(--pf-danger-line);
+    background: var(--pf-danger-bg);
+    color: var(--pf-danger);
+    border-radius: 99px;
+    padding: 3px 10px;
+    font: inherit;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.pf-gl-refund-btn:hover {
+    background: var(--pf-danger);
+    color: #fff;
+}
+.pf-gl-refund-btn:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 1px;
+}
+
+/* A figure the user cannot edit, styled to sit at the same height as the fields around it. */
+.pf-gl-refund-static {
+    padding: 9px 11px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-sunk);
+    color: var(--pf-ink-2);
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+/*
+ * Same shape as the Config Hub's own modal (.pf-modal-scrim/.pf-modal/...), kept local here since
+ * LWC does not share component CSS - the class names match on purpose so the pattern reads as one
+ * thing across the app even though each component owns its copy of the rules.
+ */
+.pf-modal-scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(3, 45, 96, 0.42);
+    /* Pushed above Salesforce's own chrome (global header, tab bar, utility bar), which sits in
+       its own stacking context with a very high z-index - a modest value here left the modal's
+       top edge rendering underneath that chrome instead of above it. */
+    z-index: 2147483001;
+    /* Flex centering (instead of top/left/transform) keeps the modal correctly placed even when
+       an ancestor Lightning container has its own transform/overflow, and lets it scroll as one
+       unit with the scrim on short viewports instead of being clipped by inset:0. */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 24px 16px;
+    box-sizing: border-box;
+}
+.pf-modal {
+    position: relative;
+    width: min(420px, 100%);
+    flex: none;
+    margin: auto;
+    background: var(--pf-surface);
+    border-radius: var(--pf-radius);
+    box-shadow: 0 24px 60px rgba(3, 45, 96, 0.28);
+    z-index: 2147483002;
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+@media (max-width: 480px) {
+    .pf-modal-scrim {
+        padding: 10px;
+    }
+    .pf-modal {
+        border-radius: var(--pf-radius-sm);
+    }
+    .pf-modal-head {
+        padding: 16px 16px 12px;
+    }
+    .pf-modal-body {
+        padding: 4px 16px 16px;
+        gap: 12px;
+    }
+    .pf-modal-foot {
+        flex-direction: column-reverse;
+        padding: 14px 16px;
+    }
+    .pf-modal-foot .pf-btn {
+        width: 100%;
+    }
+}
+.pf-modal input,
+.pf-modal select,
+.pf-modal textarea {
+    width: 100%;
+    box-sizing: border-box;
+}
+.pf-modal-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 20px 22px 14px;
+}
+.pf-modal-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--pf-danger-bg);
+    color: var(--pf-danger);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+/* Schedule is a commitment, not a problem - the refund icon's red would misstate what this modal does. */
+.pf-modal-icon.pf-is-schedule {
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+}
+.pf-modal-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-modal-head p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+}
+.pf-modal-x {
+    margin-left: auto;
+    background: none;
+    border: 0;
+    font-size: 20px;
+    line-height: 1;
+    color: var(--pf-ink-3);
+    cursor: pointer;
+    padding: 0 4px;
+}
+.pf-modal-x:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: 2px;
+}
+.pf-modal-body {
+    padding: 4px 22px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+}
+.pf-modal-foot {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 16px 22px;
+    border-top: 1px solid var(--pf-line);
+    background: var(--pf-sunk);
+    border-radius: 0 0 var(--pf-radius) var(--pf-radius);
+}

@@ -1,0 +1,330 @@
+/*
+ * payforceCaptureButton - the Manual-capture commit control
+ * ---------------------------------------------------------
+ * One button, three faces, no layout shift. The faces are stacked in a single CSS grid cell so
+ * the button is permanently as wide as its widest face: the surface never twitches under the
+ * cursor when the parent swaps the state, and a "done" face longer than the idle one cannot
+ * reflow the panel around it.
+ *
+ * Every visual difference between the three states is selected by the state class the component
+ * puts on the button - .pf-capture--idle, --loading, --done. The JS owns no geometry, no colour
+ * and no timing; it only names the state.
+ *
+ * Colour rule: fill is var(--pf-btn), label is var(--pf-btn-ink), and every single colour is
+ * read through var(--pf-*) with its Inverted-theme fallback baked in, so the button is correct
+ * standalone and re-themes the moment payforceCheckout writes the custom properties on its host.
+ */
+
+:host {
+    display: block;
+}
+
+.pf-capture {
+    /* Local knobs. Timings live here so the reduced-motion block can retune them in one place. */
+    --pf-capture-fade: 260ms;
+    --pf-capture-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+    /* Comfortably longer than the 21.9 user units the checkmark path actually measures. */
+    --pf-capture-check-length: 24;
+
+    position: relative;
+    /* Clips the sheen to the button's rounded box. Outlines draw outside it and are unaffected. */
+    overflow: hidden;
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0.95rem 1.4rem;
+    border: 0;
+    border-radius: 0.85rem;
+    cursor: pointer;
+    -webkit-appearance: none;
+    appearance: none;
+
+    background: var(--pf-btn, #9cd5ff);
+    /*
+     * currentColor, so the label text, the loading dots and the checkmark stroke all inherit
+     * the one button-ink colour and can never drift apart.
+     */
+    color: var(--pf-btn-ink, #355872);
+
+    font-family: var(
+        --pf-font,
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif
+    );
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
+    text-align: center;
+
+    /* Grounds the button against the card surface without tinting the fill. */
+    box-shadow: 0 6px 18px -10px var(--pf-glow, rgba(53, 88, 114, 0.5));
+    transition:
+        box-shadow var(--pf-capture-fade) var(--pf-capture-ease),
+        transform 120ms var(--pf-capture-ease);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Interaction
+ * ---------------------------------------------------------------------------------------- */
+
+.pf-capture--idle:hover {
+    box-shadow: 0 12px 26px -10px var(--pf-glow, rgba(53, 88, 114, 0.5));
+}
+
+/* Contract: an :active scale of exactly .976. */
+.pf-capture:active {
+    transform: scale(0.976);
+}
+
+/*
+ * A two-tone focus ring, because this button is accent-on-accent: the accent ring alone would
+ * vanish against the fill, so --pf-glow fills the gap between button and ring and separates
+ * them. Sized and coloured to stay visible on the deep card surface and on the ivory ground.
+ */
+.pf-capture:focus-visible {
+    outline: 3px solid var(--pf-accent, #9cd5ff);
+    outline-offset: 3px;
+    box-shadow:
+        0 6px 18px -10px var(--pf-glow, rgba(53, 88, 114, 0.5)),
+        0 0 0 7px var(--pf-glow, rgba(53, 88, 114, 0.5));
+}
+
+/*
+ * Refusal states. Loading and done are held by aria-disabled rather than the native attribute
+ * (so focus survives the callout), which means the cursor is the only affordance left to
+ * correct - and the sheen must not fire, or the button would still invite a second click.
+ */
+.pf-capture--loading,
+.pf-capture--done {
+    cursor: default;
+}
+
+.pf-capture:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+    box-shadow: none;
+}
+
+.pf-capture:disabled:active {
+    transform: none;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * The sheen
+ *
+ * A soft band of --pf-ink - the ivory light end of the palette, the only value in the theme
+ * guaranteed to read as a highlight over the accent fill - swept across the button once per
+ * hover. --pf-accent, the contract's sheen colour, is the same value as --pf-btn and would be
+ * invisible on its own fill, so accent arrives here as the ring and hairline instead.
+ * ---------------------------------------------------------------------------------------- */
+
+.pf-capture__sheen {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 45%;
+    pointer-events: none;
+    opacity: 0.5;
+    transform: translateX(-120%) skewX(-18deg);
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        var(--pf-ink, #f7f8f0) 50%,
+        transparent 100%
+    );
+}
+
+/* Only the idle face invites a click, so only the idle face gleams. */
+.pf-capture--idle:hover .pf-capture__sheen {
+    animation: pf-capture-sheen 760ms var(--pf-capture-ease);
+}
+
+@keyframes pf-capture-sheen {
+    from {
+        transform: translateX(-120%) skewX(-18deg);
+    }
+    to {
+        transform: translateX(250%) skewX(-18deg);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * The three faces
+ * ---------------------------------------------------------------------------------------- */
+
+.pf-capture__faces {
+    position: relative;
+    display: grid;
+    /* One cell, three occupants: the grid sizes itself to the widest face and stays there. */
+    grid-template-columns: 1fr;
+    align-items: center;
+    justify-items: center;
+}
+
+.pf-capture__face {
+    grid-area: 1 / 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+
+    /* Resting position for a face that has not had its turn yet: waiting just below. */
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.97);
+    transition:
+        opacity var(--pf-capture-fade) var(--pf-capture-ease),
+        transform var(--pf-capture-fade) var(--pf-capture-ease);
+}
+
+/* A face whose turn has passed leaves upward, so the sequence reads as forward motion. */
+.pf-capture--loading .pf-capture__face--idle,
+.pf-capture--done .pf-capture__face--idle,
+.pf-capture--done .pf-capture__face--loading {
+    transform: translateY(-0.5rem) scale(0.97);
+}
+
+.pf-capture--idle .pf-capture__face--idle,
+.pf-capture--loading .pf-capture__face--loading,
+.pf-capture--done .pf-capture__face--done {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.pf-capture__text {
+    display: inline-block;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Loading face: three pulsing dots, painted in currentColor alongside the label
+ * ---------------------------------------------------------------------------------------- */
+
+.pf-capture__dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
+}
+
+.pf-capture__dot {
+    width: 0.3rem;
+    height: 0.3rem;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.35;
+    animation: pf-capture-pulse 1.05s ease-in-out infinite;
+}
+
+.pf-capture__dot:nth-child(2) {
+    animation-delay: 0.14s;
+}
+
+.pf-capture__dot:nth-child(3) {
+    animation-delay: 0.28s;
+}
+
+@keyframes pf-capture-pulse {
+    0%,
+    100% {
+        opacity: 0.3;
+        transform: scale(0.82);
+    }
+    45% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Done face: the self-drawing checkmark
+ *
+ * The path is hidden by a dash offset equal to its own dash length, then transitioned to 0
+ * when the done state class lands - so the tick draws itself along its own geometry rather
+ * than fading in. The short delay lets the face finish arriving before the stroke starts.
+ * ---------------------------------------------------------------------------------------- */
+
+.pf-capture__check {
+    width: 1.05rem;
+    height: 1.05rem;
+    flex: 0 0 auto;
+    overflow: visible;
+}
+
+.pf-capture__check-path {
+    stroke-dasharray: var(--pf-capture-check-length);
+    stroke-dashoffset: var(--pf-capture-check-length);
+    transition: stroke-dashoffset 460ms var(--pf-capture-ease) 120ms;
+}
+
+.pf-capture--done .pf-capture__check-path {
+    stroke-dashoffset: 0;
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Assistive-only live region. Off screen, but never display:none and never zero-opacity -
+ * either of those stops a screen reader announcing it.
+ * ---------------------------------------------------------------------------------------- */
+
+.pf-capture__assistive {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    clip: rect(0 0 0 0);
+    clip-path: inset(50%);
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Reduced motion
+ *
+ * Every state change stays legible, but nothing travels: the faces cut rather than slide, the
+ * sheen never sweeps, the dots hold a steady tone, and the checkmark is simply present in the
+ * done state instead of being drawn.
+ * ---------------------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+    .pf-capture {
+        --pf-capture-fade: 1ms;
+        transition: box-shadow 1ms linear;
+    }
+
+    .pf-capture:active {
+        /* The contract's .976 is a press confirmation, not decoration, so it survives. */
+        transform: scale(0.976);
+    }
+
+    .pf-capture__face,
+    .pf-capture--loading .pf-capture__face--idle,
+    .pf-capture--done .pf-capture__face--idle,
+    .pf-capture--done .pf-capture__face--loading,
+    .pf-capture--idle .pf-capture__face--idle,
+    .pf-capture--loading .pf-capture__face--loading,
+    .pf-capture--done .pf-capture__face--done {
+        transform: none;
+        transition: opacity 1ms linear;
+    }
+
+    .pf-capture--idle:hover .pf-capture__sheen {
+        animation: none;
+    }
+
+    .pf-capture__dot {
+        animation: none;
+        opacity: 0.75;
+    }
+
+    .pf-capture__check-path {
+        transition: none;
+    }
+}

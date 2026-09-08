@@ -1,0 +1,21 @@
+<template>
+    <svg
+        class="pf-i"
+        viewBox="0 0 24 24"
+        style={svgStyle}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        role={role}
+        aria-hidden={isDecorative}
+    >
+        <template if:false={isDecorative}>
+            <title>{alternativeText}</title>
+        </template>
+        <template for:each={paths} for:item="p">
+            <path key={p.key} d={p.d}></path>
+        </template>
+    </svg>
+</template>

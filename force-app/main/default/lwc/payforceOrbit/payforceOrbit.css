@@ -1,0 +1,139 @@
+/*
+ * payforceOrbit - the Orbit
+ * -------------------------
+ * A ring built the CSS-only way: one element painted with a conic-gradient, then masked by a
+ * radial-gradient that punches the middle out. No SVG, no borders, no extra DOM.
+ *
+ * Geometry comes in as --pf-orbit-size (set on .pf-orbit by the component). Ring thickness is
+ * derived from it, so the Orbit stays in proportion at 24px and at 120px alike.
+ *
+ * Colour is read exclusively through var(--pf-*) with the Inverted-theme fallback baked in, so
+ * the component is correct standalone and re-themed the moment payforceCheckout writes the
+ * custom properties onto its host.
+ */
+
+:host {
+    display: inline-block;
+}
+
+.pf-orbit {
+    /* Fallback geometry for the impossible case of the inline style being stripped. */
+    --pf-orbit-size: 52px;
+
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.65rem;
+    font-family: var(
+        --pf-font,
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif
+    );
+}
+
+.pf-orbit__ring {
+    /* One seventh of the diameter reads as a ring rather than a disc or a hairline. */
+    --pf-orbit-thickness: calc(var(--pf-orbit-size) / 7);
+
+    box-sizing: border-box;
+    width: var(--pf-orbit-size);
+    height: var(--pf-orbit-size);
+    flex: 0 0 auto;
+
+    /*
+     * border-radius clips the painted corners of the square box; the mask below cannot do it,
+     * because a radial-gradient's last stop extends past the circle into the corners.
+     */
+    border-radius: 50%;
+
+    /*
+     * The sweep: muted at the head, dissolving into the card surface behind it, and back to
+     * muted at 1turn so the 0/360 seam is invisible. On the panel the card-coloured stretch
+     * reads as empty track, which is what gives the ring its comet.
+     */
+    background: conic-gradient(
+        from 0turn,
+        var(--pf-muted, #7aaace) 0turn,
+        var(--pf-card, #355872) 0.72turn,
+        var(--pf-muted, #7aaace) 1turn
+    );
+
+    /*
+     * The ring itself. Transparent out to (radius - thickness), opaque from there to the edge.
+     * The half-pixel spread between the two stops is deliberate: it feathers the inner edge so
+     * the mask does not alias into a staircase.
+     *
+     * `black` here is a mask alpha, not a colour: only the opacity channel of a mask image is
+     * read, so nothing of this value is ever painted. It is written as the keyword rather than
+     * a hex literal so that the file holds no bare hex outside a var(--pf-*) fallback at all.
+     */
+    -webkit-mask: radial-gradient(
+        farthest-side,
+        transparent calc(100% - var(--pf-orbit-thickness) - 0.5px),
+        black calc(100% - var(--pf-orbit-thickness) + 0.5px)
+    );
+    mask: radial-gradient(
+        farthest-side,
+        transparent calc(100% - var(--pf-orbit-thickness) - 0.5px),
+        black calc(100% - var(--pf-orbit-thickness) + 0.5px)
+    );
+
+    animation: pf-spin 1s linear infinite;
+    will-change: transform;
+}
+
+.pf-orbit__label {
+    /*
+     * --pf-ink, not --pf-muted. Muted is 2.32:1 on the ivory ground and 3.04:1 on the card:
+     * the contract marks it decorative only, so it never carries text - not even this caption.
+     *
+     * THE SURFACE PROBLEM. --pf-ink and --pf-ground are the SAME value in the Inverted theme:
+     * the contract maps both to Background_Color__c, because ink is defined as the text colour
+     * ON THE CARD. That is correct wherever the Orbit sits on the card - and exactly wrong
+     * wherever it sits on the page ground, where ivory-on-ivory is 1:1 and the caption simply
+     * vanishes. The Orbit cannot know which surface it was dropped onto, so the parent tells
+     * it: --pf-orbit-ink is a local knob, defaulting to the on-card colour, that a placement on
+     * the ground overrides with var(--pf-card) - see .pf-checkout__waiting in
+     * payforceCheckout.css, which restores the caption to 7.04:1 AAA.
+     */
+    color: var(--pf-orbit-ink, var(--pf-ink, #f7f8f0));
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    text-align: center;
+}
+
+/*
+ * Reduced motion: no rotation at all. A frozen arc reads as a stalled widget, so the ring
+ * signals "still working" by breathing instead - an opacity change carries no motion vector
+ * and does not trigger vestibular symptoms.
+ */
+@media (prefers-reduced-motion: reduce) {
+    .pf-orbit__ring {
+        animation: pf-orbit-breathe 2.4s ease-in-out infinite;
+        will-change: opacity;
+    }
+}
+
+@keyframes pf-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes pf-orbit-breathe {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.45;
+    }
+}

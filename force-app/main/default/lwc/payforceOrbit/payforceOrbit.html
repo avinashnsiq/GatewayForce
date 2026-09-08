@@ -1,0 +1,10 @@
+<template>
+    <div class="pf-orbit" style={orbitStyle} role="status">
+        <!-- Decorative: the ring carries no information the label does not already announce. -->
+        <div class="pf-orbit__ring" aria-hidden="true"></div>
+
+        <template lwc:if={hasLabel}>
+            <span class="pf-orbit__label">{resolvedLabel}</span>
+        </template>
+    </div>
+</template>

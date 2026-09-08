@@ -1,0 +1,224 @@
+/*
+ * The payer's view. Deliberately plainer than the merchant screens: someone who has just paid an
+ * invoice wants one fact confirmed and a list they can scan, not a dashboard.
+ */
+
+.pf-mp {
+    --mp-ink: #16171a;
+    --mp-ink-2: #3e3e3c;
+    --mp-mute: #706e6b;
+    --mp-line: #e3e4e8;
+    --mp-surface: #ffffff;
+    --mp-sunk: #fafafa;
+    --mp-accent: #0176d3;
+    --mp-ok: #04763f;
+    --mp-ok-bg: #e4f6ec;
+    --mp-back: #5a3ec8;
+    --mp-back-bg: #eeeaff;
+    --mp-wait: #a15c00;
+    --mp-wait-bg: #fff3e0;
+    --mp-danger: #ba0517;
+    --mp-danger-bg: #fdeaea;
+
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+    color: var(--mp-ink);
+    max-width: 860px;
+}
+
+/* ---------------- the confirmation ---------------- */
+
+.pf-mp-banner {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 14px 16px;
+    margin-bottom: 20px;
+    border: 1px solid #bfe9d2;
+    border-left: 3px solid var(--mp-ok);
+    border-radius: 8px;
+    background: var(--mp-ok-bg);
+    color: var(--mp-ok);
+}
+
+.pf-mp-tick {
+    display: inline-flex;
+    flex: none;
+}
+
+.pf-mp-banner-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.pf-mp-x {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 19px;
+    line-height: 1;
+    cursor: pointer;
+}
+.pf-mp-x:hover { background: rgba(4, 118, 63, 0.1); }
+.pf-mp-x:focus-visible { outline: 2px solid var(--mp-ok); outline-offset: 1px; }
+
+.pf-mp-note,
+.pf-mp-error {
+    margin: 0 0 16px;
+    padding: 11px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.pf-mp-note {
+    background: #e8f2fc;
+    border-left: 3px solid var(--mp-accent);
+    color: #014486;
+}
+.pf-mp-error {
+    background: var(--mp-danger-bg);
+    border-left: 3px solid var(--mp-danger);
+    color: var(--mp-danger);
+}
+
+/* ---------------- heading ---------------- */
+
+.pf-mp-head { margin-bottom: 16px; }
+.pf-mp-head h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+}
+.pf-mp-head p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: var(--mp-mute);
+}
+
+.pf-mp-loading,
+.pf-mp-empty {
+    padding: 28px 18px;
+    border: 1px solid var(--mp-line);
+    border-radius: 10px;
+    background: var(--mp-sunk);
+    text-align: center;
+    font-size: 13px;
+    color: var(--mp-mute);
+}
+.pf-mp-empty strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: 14px;
+    color: var(--mp-ink);
+}
+
+/* ---------------- the list ---------------- */
+
+.pf-mp-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--mp-line);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--mp-surface);
+}
+
+.pf-mp-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 16px;
+    border-bottom: 1px solid #f0f1f4;
+}
+.pf-mp-row:last-child { border-bottom: 0; }
+
+.pf-mp-main { min-width: 0; }
+
+.pf-mp-ref {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pf-mp-meta {
+    display: block;
+    font-size: 12px;
+    color: var(--mp-mute);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pf-mp-facts {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.pf-mp-amount {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    /* Amounts sit in a column and are compared down it, so the digits have to line up. */
+    font-variant-numeric: tabular-nums;
+}
+
+.pf-mp-date {
+    display: block;
+    font-size: 12px;
+    color: var(--mp-mute);
+}
+
+.pf-mp-pill {
+    justify-self: start;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #f1f2f5;
+    color: var(--mp-ink-2);
+}
+.pf-mp-ok { background: var(--mp-ok-bg); color: var(--mp-ok); }
+.pf-mp-back { background: var(--mp-back-bg); color: var(--mp-back); }
+.pf-mp-wait { background: var(--mp-wait-bg); color: var(--mp-wait); }
+
+/* Reserved whether or not a button is in it, so the status pills stay in one column. */
+.pf-mp-act { min-width: 118px; text-align: right; }
+
+.pf-mp-btn {
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 7px 13px;
+    border: 1px solid var(--mp-line);
+    border-radius: 7px;
+    background: var(--mp-surface);
+    color: var(--mp-ink);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.pf-mp-btn:hover:not([disabled]) { border-color: var(--mp-accent); color: var(--mp-accent); }
+.pf-mp-btn:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: 2px; }
+.pf-mp-btn[disabled] { opacity: 0.55; cursor: not-allowed; }
+
+@media (max-width: 640px) {
+    /* Four columns will not fit a phone; each payment becomes a small stacked card instead. */
+    .pf-mp-row {
+        grid-template-columns: 1fr auto;
+        gap: 8px 12px;
+    }
+    .pf-mp-facts { text-align: right; }
+    .pf-mp-pill { grid-column: 1; justify-self: start; }
+    .pf-mp-act { grid-column: 2; min-width: 0; }
+}

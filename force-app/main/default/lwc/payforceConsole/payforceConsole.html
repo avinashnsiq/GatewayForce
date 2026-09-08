@@ -1,0 +1,69 @@
+<template>
+    <div class={shellClass}>
+        <!-- ==================== SIDEBAR ==================== -->
+        <aside class={sidebarClass}>
+            <div class="pf-brand">
+                <span class="pf-mark">&#9670;</span>
+                <span class="pf-brand-text">
+                    <span class="pf-brand-name">GatewayForce</span>
+                    <span class="pf-brand-tag">Payments for Salesforce</span>
+                </span>
+                <button class="pf-collapse" onclick={toggleCollapse} title={collapseLabel} aria-label={collapseLabel}>
+                    <c-payforce-icon name="chevronsLeft" size="14"></c-payforce-icon>
+                </button>
+            </div>
+
+            <nav class="pf-nav">
+                <template for:each={navGroups} for:item="group">
+                    <div key={group.key}>
+                        <p class="pf-nav-group">{group.label}</p>
+                        <ul class="pf-nav-list">
+                            <template for:each={group.items} for:item="item">
+                                <li
+                                    key={item.id}
+                                    class={item.cls}
+                                    data-view={item.id}
+                                    onclick={handleNav}
+                                    onkeydown={handleNavKey}
+                                    tabindex="0"
+                                    role="button"
+                                    title={item.label}
+                                >
+                                    <c-payforce-icon name={item.icon} size="17"></c-payforce-icon>
+                                    <span class="pf-nav-text">{item.label}</span>
+                                </li>
+                            </template>
+                        </ul>
+                    </div>
+                </template>
+            </nav>
+
+            <div class="pf-side-foot">
+                <div class="pf-env"><span class="pf-env-dot"></span><span>Sandbox Environment</span></div>
+            </div>
+        </aside>
+
+        <div class={scrimClass} onclick={closeMobile}></div>
+
+        <!-- ==================== MAIN ==================== -->
+        <div class="pf-main">
+            <!--
+                The topbar is gone by request. The hamburger stays because it is the only way to
+                open the off-canvas sidebar under 900px; it floats over the content instead.
+            -->
+            <button class="pf-hamburger" onclick={toggleMobile} aria-label="Open navigation">
+                <c-payforce-icon name="menu" size="18"></c-payforce-icon>
+            </button>
+
+
+            <main class="pf-content">
+                <template if:true={isDashboard}><c-payforce-dashboard onviewchange={handleViewChange}></c-payforce-dashboard></template>
+                <template if:true={isTransactions}><c-payforce-transactions></c-payforce-transactions></template>
+                <template if:true={isRefunds}><c-payforce-refunds></c-payforce-refunds></template>
+                <template if:true={isSettlements}><c-payforce-settlements></c-payforce-settlements></template>
+                <template if:true={isRoles}><c-payforce-roles></c-payforce-roles></template>
+                <template if:true={isConfig}><c-payforce-config-hub></c-payforce-config-hub></template>
+            </main>
+        </div>
+    </div>
+</template>

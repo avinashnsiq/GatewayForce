@@ -1,0 +1,81 @@
+<template>
+    <!--
+        <article>, because this card is a self-contained statement of one payment request and
+        reads as a landmark to assistive technology. aria-busy tells a screen reader that the
+        parent has a callout in flight, which is the one piece of state the panel carries.
+    -->
+    <article class={panelClass} aria-busy={ariaBusy}>
+        <!--
+            The sheen. Painted, clipped by the panel, swept by CSS alone on hover and on
+            focus-within. Purely decorative, so it is hidden from assistive technology and sits
+            beneath the content in the stacking order.
+        -->
+        <span class="pf-panel__sheen" aria-hidden="true"></span>
+
+        <div class="pf-panel__body">
+            <header class="pf-panel__head">
+                <!--
+                    The capture tag. Manual capture is the whole point of this checkout - the
+                    money is held, not taken - so it is stated first, before the figure.
+                -->
+                <span class="pf-panel__tag">Capture Manual</span>
+
+                <template lwc:if={hasMerchantName}>
+                    <span class="pf-panel__merchant">{resolvedMerchantName}</span>
+                </template>
+            </header>
+
+            <p class="pf-panel__label">Amount to authorise</p>
+
+            <!--
+                The figure. font-variant-numeric: tabular-nums in the stylesheet holds every
+                digit on the same advance width, so the number does not shuffle sideways as the
+                panel lifts under the cursor.
+            -->
+            <p class="pf-panel__figure">
+                {formattedAmount}
+                <template lwc:if={amountUnavailable}>
+                    <!-- An em dash is silent, or gibberish, depending on the screen reader. -->
+                    <span class="pf-panel__assistive">Amount unavailable</span>
+                </template>
+            </p>
+
+            <div class="pf-panel__hairline" aria-hidden="true"></div>
+
+            <!--
+                The meta row renders only what it was given. Both cells are optional on a valid
+                link, and an empty <dl> would leave a gap that reads as a loading state.
+            -->
+            <template lwc:if={hasMeta}>
+                <dl class="pf-panel__meta">
+                    <template lwc:if={hasInvoiceReference}>
+                        <div class="pf-panel__meta-item">
+                            <dt class="pf-panel__meta-key">Invoice</dt>
+                            <dd class="pf-panel__meta-value">{resolvedInvoiceReference}</dd>
+                        </div>
+                    </template>
+
+                    <template lwc:if={hasDueDate}>
+                        <div class="pf-panel__meta-item">
+                            <dt class="pf-panel__meta-key">Due</dt>
+                            <dd class="pf-panel__meta-value">{formattedDueDate}</dd>
+                        </div>
+                    </template>
+                </dl>
+            </template>
+
+            <!--
+                The action. Slotted rather than built in, so the panel stays presentational and
+                never sits between the commit control and the parent that drives it.
+
+                Two slots on purpose: name="action" is the contract's slot, and the unnamed slot
+                beside it catches content passed without a slot attribute, which the shadow root
+                would otherwise drop on the floor without a word.
+            -->
+            <div class="pf-panel__action">
+                <slot name="action"></slot>
+                <slot></slot>
+            </div>
+        </div>
+    </article>
+</template>

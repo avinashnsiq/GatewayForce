@@ -1,0 +1,300 @@
+/*
+ * payforceCheckout - the page
+ * ---------------------------
+ * This component owns the ground the checkout stands on and nothing else visual: the card is
+ * payforcePaymentPanel's, the control is payforceCaptureButton's, the ring is payforceOrbit's.
+ * What lives here is the page frame, the hosted-field placeholder, the inline error and the
+ * rejection panel.
+ *
+ * WHERE THE COLOURS COME FROM. payforceCheckout.js writes all ten --pf-* custom properties onto
+ * :host at runtime from the theme Apex resolved. Every rule below - and every rule in the three
+ * child components - reads them through var() with the Inverted-theme fallback baked in, so the
+ * page is correct before the wire answers, correct if the wire never answers, and re-themed the
+ * instant it does. No colour is written outside a var() wrapper anywhere in this file.
+ *
+ *   ground   var(--pf-ground, #f7f8f0)   the page behind the card
+ *   card     var(--pf-card,   #355872)   the rejection panel's surface
+ *   ink      var(--pf-ink,    #f7f8f0)   text on the card - 7.04:1, AAA
+ *   accent   var(--pf-accent, #9cd5ff)   the hosted-field badge and the error rule - 4.79:1, AA
+ *   muted    var(--pf-muted,  #7aaace)   the masked bullets only - DECORATIVE, never text
+ *   line     var(--pf-line,   rgba(156, 213, 255, 0.28))   hairlines
+ *   glow     var(--pf-glow,   rgba(53, 88, 114, 0.5))      the rejection panel's shadow
+ *
+ * On --pf-muted: the contract marks it decorative and forbids text in it - it measures 2.32:1
+ * on the ivory ground and 3.04:1 on the card. It is used here for exactly one thing, the row of
+ * aria-hidden bullets standing in for a card number, which carries no information at all.
+ * Secondary text is --pf-ink held back with opacity instead, which keeps it a real AA pass while
+ * still reading as quieter than the primary line. payforceOrbit and payforcePaymentPanel made
+ * the same call.
+ */
+
+:host {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+
+    /*
+     * The page ground. Set on the host rather than on a wrapper so the colour reaches the edges
+     * of whatever region the component is dropped into, in Experience Builder or on an App Page.
+     */
+    background: var(--pf-ground, #f7f8f0);
+
+    font-family: var(
+        --pf-font,
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        Roboto,
+        Helvetica,
+        Arial,
+        sans-serif
+    );
+    -webkit-font-smoothing: antialiased;
+}
+
+.pf-checkout {
+    box-sizing: border-box;
+    display: flex;
+    justify-content: center;
+    /* The card is a statement, not a form: it sits high on the page rather than dead centre. */
+    align-items: flex-start;
+    width: 100%;
+    min-height: 100%;
+    padding: 2.5rem 1.25rem;
+}
+
+/* Every branch of the page is capped at the same measure, so nothing jumps sideways between
+   the loading state, the card and the rejection. */
+.pf-checkout__waiting,
+.pf-checkout__invalid,
+.pf-checkout > * {
+    width: 100%;
+    max-width: 30rem;
+}
+
+/* -------------------------------------------------------------------------------------------
+ * Waiting for the wire
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__waiting {
+    display: flex;
+    justify-content: center;
+    padding: 4rem 0;
+}
+
+/*
+ * THE ONE PLACE IN THE APP WHERE SOMETHING SITS ON THE GROUND RATHER THAN ON THE CARD.
+ *
+ * --pf-ink is computed from --pf-card by the server, not copied from --pf-ground as it once was,
+ * because ink means "text on the panel". The Orbit's caption defaults to ink, which is right in
+ * the commit row - that Orbit is slotted into payforcePaymentPanel and paints on the card - and
+ * would be ivory on ivory here, a 1:1 contrast ratio and an invisible caption.
+ *
+ * Custom properties inherit through the shadow boundary, so the surface is declared from the
+ * outside: --pf-orbit-ink is payforceOrbit's local knob for exactly this, and the card colour on
+ * the ivory ground measures 7.04:1 - AAA, the same pairing the card itself uses inverted.
+ */
+.pf-checkout__waiting c-payforce-orbit {
+    --pf-orbit-ink: var(--pf-card, #355872);
+}
+
+/* -------------------------------------------------------------------------------------------
+ * The action area - slotted into payforcePaymentPanel, so everything here paints on the CARD
+ * surface, not on the ground. That is what makes --pf-ink the correct text colour throughout.
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__action {
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+    width: 100%;
+}
+
+/* -------------------------------------------------------------------------------------------
+ * The hosted-field placeholder
+ *
+ * A box that looks like a card field and cannot behave like one: no input, no contenteditable,
+ * no focusability, nothing to type into. It exists to show the payer where card entry happens
+ * and to hold the layout the gateway's iframe will occupy.
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__instrument {
+    box-sizing: border-box;
+    padding: 0.9rem 1rem 0.85rem;
+    border: 1px dashed var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 0.85rem;
+}
+
+.pf-checkout__instrument-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+}
+
+.pf-checkout__instrument-label {
+    color: var(--pf-ink, #f7f8f0);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    /* 7.04:1 at full strength; held back to 0.86 it is still comfortably past AA. */
+    opacity: 0.86;
+}
+
+.pf-checkout__instrument-badge {
+    color: var(--pf-accent, #9cd5ff);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+/*
+ * The masked digits. Four groups of four separated by real spaces in the markup, so the gaps
+ * come from word-spacing rather than from four extra elements - the box has to look like a card
+ * field, not be built like one.
+ */
+.pf-checkout__mask {
+    display: block;
+    min-height: 2.35rem;
+    padding: 0 0.15rem;
+
+    /* The one legitimate use of muted: bullets that are aria-hidden and mean nothing. */
+    color: var(--pf-muted, #7aaace);
+    font-size: 1.05rem;
+    line-height: 2.35rem;
+    letter-spacing: 0.18em;
+    word-spacing: 0.55rem;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.pf-checkout__instrument-note {
+    margin: 0.7rem 0 0;
+    color: var(--pf-ink, #f7f8f0);
+    font-size: 0.72rem;
+    line-height: 1.5;
+    /* 0.8 over the card lands near 4.6:1 - quieter than the label, still a real AA pass. */
+    opacity: 0.8;
+}
+
+/* -------------------------------------------------------------------------------------------
+ * The commit row
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__commit {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+/* The button takes the row; the Orbit sits beside it at its natural size. */
+.pf-checkout__commit > c-payforce-capture-button {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.pf-checkout__commit > c-payforce-orbit {
+    flex: 0 0 auto;
+}
+
+/* -------------------------------------------------------------------------------------------
+ * Inline messages
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__error,
+.pf-checkout__confirmation {
+    margin: 0;
+    padding: 0.6rem 0 0.6rem 0.85rem;
+    border-left: 2px solid var(--pf-accent, #9cd5ff);
+    color: var(--pf-ink, #f7f8f0);
+    font-size: 0.82rem;
+    line-height: 1.5;
+
+    /*
+     * No red. The palette has four colours and none of them is a status colour, so severity is
+     * carried by the rule, the position and the wording rather than by a hue that would be off
+     * the theme and, at 3:1 on this surface, unreadable anyway.
+     */
+    animation: pf-checkout-settle 260ms ease-out both;
+}
+
+.pf-checkout__confirmation {
+    opacity: 0.88;
+}
+
+/* -------------------------------------------------------------------------------------------
+ * The rejection panel
+ *
+ * "A plain panel": the card surface and a hairline, and no tag, no figure, no meta row, no
+ * lift, no sheen. Nothing on it invites interaction, because there is nothing here to do.
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__invalid {
+    box-sizing: border-box;
+    padding: 2.25rem 1.75rem;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 1.25rem;
+    background: var(--pf-card, #355872);
+    box-shadow: 0 14px 32px -22px var(--pf-glow, rgba(53, 88, 114, 0.5));
+    text-align: center;
+}
+
+.pf-checkout__invalid-text {
+    margin: 0;
+    color: var(--pf-ink, #f7f8f0);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.55;
+    letter-spacing: 0.01em;
+}
+
+/* -------------------------------------------------------------------------------------------
+ * Motion
+ * ----------------------------------------------------------------------------------------- */
+
+@keyframes pf-checkout-settle {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/*
+ * A payment failing is already an unpleasant surprise; it must not also be a moving one. The
+ * message still appears, it just stops travelling to get there.
+ */
+@media (prefers-reduced-motion: reduce) {
+    .pf-checkout__error,
+    .pf-checkout__confirmation {
+        animation: none;
+    }
+}
+
+/* -------------------------------------------------------------------------------------------
+ * Narrow viewports
+ * ----------------------------------------------------------------------------------------- */
+
+@media (max-width: 30rem) {
+    .pf-checkout {
+        padding: 1.5rem 0.85rem;
+    }
+
+    /* Below this width the Orbit and the button fight for the row, so they stack instead. */
+    .pf-checkout__commit {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.85rem;
+    }
+
+    .pf-checkout__commit > c-payforce-orbit {
+        align-self: center;
+    }
+}

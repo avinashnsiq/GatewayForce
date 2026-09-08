@@ -1,0 +1,119 @@
+<template>
+    <!--
+        Three mutually exclusive states, in a single chain so exactly one can ever be on screen:
+        waiting for the wire, a valid link, or a rejected link. The rejection branch is the last
+        one for a reason - if the context is anything other than explicitly valid, the payer
+        gets the reason and nothing else.
+    -->
+    <div class="pf-checkout">
+        <template lwc:if={isLoading}>
+            <!--
+                The wire has not answered. The Orbit alone: no panel skeleton, because a skeleton
+                the shape of a payment card implies an amount that has not been resolved yet.
+            -->
+            <div class="pf-checkout__waiting">
+                <c-payforce-orbit size="52" label={orbitLabel}></c-payforce-orbit>
+            </div>
+        </template>
+
+        <template lwc:elseif={isValid}>
+            <!--
+                Behaviour 3: the panel, with the capture button in its slot. Every value comes
+                from the context Apex resolved from the token - nothing about the order is held
+                in this component's own state, and nothing about it came from the URL.
+            -->
+            <c-payforce-payment-panel
+                amount={amount}
+                currency-code={currencyCode}
+                invoice-reference={invoiceReference}
+                due-date={dueDate}
+                merchant-name={merchantName}
+                busy={isBusy}
+            >
+                <div slot="action" class="pf-checkout__action">
+                    <template lwc:if={showInstrumentBlock}>
+                        <!--
+                            THE CARD BLOCK IS A PLACEHOLDER, NOT A FIELD.
+
+                            There is no <input> here, and there is none anywhere else in this
+                            bundle. In production the gateway's hosted field renders in this box
+                            from the gateway's own origin, so the card number never enters this
+                            page's DOM, this page's memory or this page's network traffic. What
+                            this component sends is an opaque payment method token and nothing
+                            besides.
+
+                            role="group" with an aria-label, rather than a labelled field: it is
+                            a region describing where card entry happens, and announcing it as
+                            an input would promise a control that deliberately does not exist.
+                        -->
+                        <div class="pf-checkout__instrument" role="group" aria-label="Card details">
+                            <div class="pf-checkout__instrument-head">
+                                <span class="pf-checkout__instrument-label">Card</span>
+                                <span class="pf-checkout__instrument-badge">Hosted by gateway</span>
+                            </div>
+
+                            <!-- Decorative. The note below is what a screen
+                                 reader gets, not sixteen bullets. -->
+                            <span class="pf-checkout__mask" aria-hidden="true">
+                                &#8226;&#8226;&#8226;&#8226; &#8226;&#8226;&#8226;&#8226;
+                                &#8226;&#8226;&#8226;&#8226; &#8226;&#8226;&#8226;&#8226;
+                            </span>
+
+                            <p class="pf-checkout__instrument-note"> 
+                                Card details are entered in the gateway's own
+                                secure field. This page never receives, stores
+                                or transmits a card number.
+                            </p>
+                        </div>
+                    </template>
+
+                    <div class="pf-checkout__commit">
+                        <!--
+                            Behaviour 4. The button fires pfcommit and changes nothing about
+                            itself; payforceCheckout.handleCommit drives startLoading, then
+                            markDone or reset, around the imperative Apex call.
+                        -->
+                        <c-payforce-capture-button
+                            label="Pay securely"
+                            loading-label="Authorising"
+                            done-label="Held"
+                            onpfcommit={handleCommit}
+                        ></c-payforce-capture-button>
+
+                        <template lwc:if={isBusy}>
+                            <!-- On screen for exactly as long as the callout is in flight. -->
+                            <c-payforce-orbit size="30" label={orbitLabel}></c-payforce-orbit>
+                        </template>
+                    </div>
+
+                    <template lwc:if={hasError}>
+                        <!--
+                            role="alert" so the failure is announced the moment it lands: focus
+                            is still on the button the payer just pressed, and a silent message
+                            below it would never be discovered.
+                        -->
+                        <p class="pf-checkout__error" role="alert">{errorMessage}</p>
+                    </template>
+
+                    <template lwc:if={isAuthorized}>
+                        <p class="pf-checkout__confirmation" role="status">
+                            The amount above is authorised and held. It has not been captured yet.
+                        </p>
+                    </template>
+                </div>
+            </c-payforce-payment-panel>
+        </template>
+
+        <template lwc:else>
+            <!--
+                Behaviour 5: the reason, in a plain panel, and nothing else. No amount, no
+                merchant name, no invoice reference, no card block and no button - the
+                controller withholds the order details for a rejected link, and this branch
+                would have nothing to render even if it tried.
+            -->
+            <section class="pf-checkout__invalid" role="alert">
+                <p class="pf-checkout__invalid-text">{invalidReason}</p>
+            </section>
+        </template>
+    </div>
+</template>

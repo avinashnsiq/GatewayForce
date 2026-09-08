@@ -1,0 +1,135 @@
+<template>
+    <div class="pf-page">
+        <div class="pf-head">
+            <div>
+                <h1>Refunds</h1>
+                <p class="pf-sub">Submitted, approved and processed returns, and the approvals waiting on you.</p>
+            </div>
+            <div class="pf-head-actions">
+                <span class="pf-badge pf-warn">{pendingCount} awaiting approval</span>
+            </div>
+        </div>
+
+        <template if:true={error}>
+            <p class="pf-error">{error}</p>
+        </template>
+        <template if:true={notice}>
+            <p class="pf-note">{notice}</p>
+        </template>
+
+        <div class="pf-card">
+            <div class="pf-filters">
+                <div class="pf-field pf-field-grow">
+                    <label for="ref-search">Search</label>
+                    <input
+                        id="ref-search"
+                        type="search"
+                        placeholder="Refund number, payment number or merchant"
+                        onkeyup={handleSearch}
+                    />
+                </div>
+                <div class="pf-field">
+                    <label for="ref-status">Status</label>
+                    <select id="ref-status" onchange={handleStatus}>
+                        <template for:each={statusOptions} for:item="opt">
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+
+            <template if:true={isLoading}>
+                <div class="pf-loading"><span class="pf-spinner"></span>Loading refunds…</div>
+            </template>
+
+            <template if:false={isLoading}>
+                <template if:true={hasRows}>
+                    <div class="pf-table-wrap">
+                        <table class="pf-table">
+                            <thead>
+                                <tr>
+                                    <th>Refund</th>
+                                    <th>Payment</th>
+                                    <th>Merchant</th>
+                                    <th class="pf-num">Refund</th>
+                                    <th class="pf-num">Original</th>
+                                    <th>Reason</th>
+                                    <th>Status</th>
+                                    <th>Approval</th>
+                                    <th>Requested</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={rows} for:item="row">
+                                    <tr key={row.id}>
+                                        <td class="pf-strong">{row.name}</td>
+                                        <td>{row.paymentName}</td>
+                                        <td>{row.merchantName}</td>
+                                        <td class="pf-num">{row.refundText}</td>
+                                        <td class="pf-num">{row.originalText}</td>
+                                        <td>{row.reasonCode}</td>
+                                        <td><span class={row.tone}>{row.status}</span></td>
+                                        <td>{row.approvalText}</td>
+                                        <td>{row.requestedText}</td>
+                                        <td>
+                                            <div class="pf-row-actions">
+                                                <template if:true={row.canApprove}>
+                                                    <button
+                                                        class="pf-btn pf-btn-accent pf-btn-sm"
+                                                        data-id={row.id}
+                                                        onclick={handleApprove}
+                                                        disabled={row.busy}
+                                                    >
+                                                        Approve
+                                                    </button>
+                                                    <button
+                                                        class="pf-btn pf-btn-ghost pf-btn-sm"
+                                                        data-id={row.id}
+                                                        onclick={handleDeny}
+                                                        disabled={row.busy}
+                                                    >
+                                                        Deny
+                                                    </button>
+                                                </template>
+                                                <template if:true={row.canProcess}>
+                                                    <button
+                                                        class="pf-btn pf-btn-primary pf-btn-sm"
+                                                        data-id={row.id}
+                                                        onclick={handleProcess}
+                                                        disabled={row.busy}
+                                                    >
+                                                        Process
+                                                    </button>
+                                                </template>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pf-pager">
+                        <span>{rangeText}</span>
+                        <div class="pf-pager-btns">
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handlePrevious} disabled={noPrevious}>
+                                Previous
+                            </button>
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleNext} disabled={noNext}>
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                </template>
+
+                <template if:false={hasRows}>
+                    <div class="pf-empty">
+                        <strong>No refunds match</strong>
+                        Refunds are raised against a captured payment from the Transactions view.
+                    </div>
+                </template>
+            </template>
+        </div>
+    </div>
+</template>

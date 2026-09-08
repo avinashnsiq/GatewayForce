@@ -1,0 +1,214 @@
+<template>
+    <div class="pf-page">
+        <div class="pf-head">
+            <div>
+                <h1>{greeting}</h1>
+                <p class="pf-sub">{todayLabel}</p>
+            </div>
+            <div class="pf-head-actions">
+                <button class="pf-btn pf-btn-ghost">
+                    <c-payforce-icon name="download" size="14"></c-payforce-icon>Export
+                </button>
+                <button class="pf-btn pf-btn-primary" onclick={handleOpenConfig}>
+                    <c-payforce-icon name="sliders" size="14"></c-payforce-icon>Configuration Hub
+                </button>
+            </div>
+        </div>
+
+        <template if:true={error}>
+            <p class="pf-error">{error}</p>
+        </template>
+
+        <template if:true={isLoading}>
+            <div class="pf-loading"><span class="pf-spinner"></span>Loading your numbers…</div>
+        </template>
+
+        <template if:false={isLoading}>
+            <!-- ===================== KPIs ===================== -->
+            <div class="pf-grid pf-grid-4">
+                <template for:each={kpiTiles} for:item="tile">
+                    <div class="pf-kpi" key={tile.key}>
+                        <div class="pf-kpi-top">
+                            <span class={tile.tone}>
+                                <c-payforce-icon name={tile.icon} size="17"></c-payforce-icon>
+                            </span>
+                            <span class={tile.trendCls}>
+                                <template if:true={tile.trendIcon}>
+                                    <c-payforce-icon name={tile.trendIcon} size="12"></c-payforce-icon>
+                                </template>
+                                {tile.trend}
+                            </span>
+                        </div>
+                        <span class="pf-kpi-value">{tile.value}</span>
+                        <span class="pf-kpi-label">{tile.label}</span>
+                    </div>
+                </template>
+            </div>
+
+            <!-- ===================== charts ===================== -->
+            <div class="pf-split-8-4">
+                <div class="pf-card pf-card-pad">
+                    <div class="pf-panel-head">
+                        <div>
+                            <h3>Revenue Trend</h3>
+                            <p class="pf-sub">Last 14 days &middot; gross volume</p>
+                        </div>
+                        <div class="pf-legend-inline">
+                            <span class="pf-legend-item"><i class="pf-sw pf-sw-blue"></i>Revenue</span>
+                        </div>
+                    </div>
+
+                    <template if:true={hasChart}>
+                        <svg class="pf-chart pf-area" viewBox={chart.viewBox} preserveAspectRatio="none"
+                             role="img" aria-label="Gross captured volume over the last fourteen days">
+                            <defs>
+                                <linearGradient id="pfAreaFill" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="#0176D3" stop-opacity="0.24"></stop>
+                                    <stop offset="100%" stop-color="#0176D3" stop-opacity="0.02"></stop>
+                                </linearGradient>
+                            </defs>
+                            <template for:each={chart.grid} for:item="g">
+                                <g key={g.key}>
+                                    <line class="pf-grid-line" x1={chart.gridX1} y1={g.y} x2={chart.gridX2} y2={g.y}></line>
+                                    <text class="pf-axis-label" x="42" y={g.labelY} text-anchor="end">{g.label}</text>
+                                </g>
+                            </template>
+                            <path class="pf-area-fill" d={chart.area}></path>
+                            <path class="pf-area-line" d={chart.line}></path>
+                            <template for:each={chart.ticks} for:item="t">
+                                <template if:true={t.show}>
+                                    <text class="pf-axis-label" key={t.key} x={t.x} y={t.y} text-anchor="middle">{t.label}</text>
+                                </template>
+                            </template>
+                        </svg>
+                    </template>
+                    <template if:false={hasChart}>
+                        <div class="pf-empty">
+                            <strong>No payments yet</strong>
+                            The trend fills in as soon as the first payment is captured.
+                        </div>
+                    </template>
+                </div>
+
+                <div class="pf-card pf-card-pad">
+                    <div class="pf-panel-head">
+                        <div>
+                            <h3>Payment Methods</h3>
+                            <p class="pf-sub">Share of volume</p>
+                        </div>
+                    </div>
+
+                    <template if:true={hasDonut}>
+                        <div class="pf-donut-wrap">
+                            <svg class="pf-donut" viewBox={donut.viewBox} role="img" aria-label="Share of volume by payment method">
+                                <template for:each={donut.segments} for:item="seg">
+                                    <circle
+                                        key={seg.key}
+                                        cx={donut.cx}
+                                        cy={donut.cy}
+                                        r={donut.r}
+                                        fill="none"
+                                        stroke={seg.colour}
+                                        stroke-width={donut.stroke}
+                                        stroke-dasharray={seg.dash}
+                                        stroke-dashoffset={seg.offset}
+                                    ></circle>
+                                </template>
+                            </svg>
+                        </div>
+                        <div class="pf-legend">
+                            <template for:each={methodLegend} for:item="row">
+                                <div class="pf-legend-row" key={row.key}>
+                                    <span class="pf-sw" style={row.swatchStyle}></span>
+                                    <span>{row.label}</span>
+                                    <span class="pf-legend-val">{row.share}</span>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <template if:false={hasDonut}>
+                        <div class="pf-empty">
+                            <strong>Nothing to break down</strong>
+                            Method share appears once payments carry a method type.
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- ===================== quick actions and activity ===================== -->
+            <div class="pf-split-8-4">
+                <!--
+                    pf-card-fit stops this card stretching to the height of Recent Activity beside
+                    it. Grid items stretch by default, so the card was inheriting a height its four
+                    tiles never filled and carrying 260px of empty white.
+                -->
+                <div class="pf-card pf-card-pad pf-card-fit">
+                    <div class="pf-panel-head">
+                        <div>
+                            <h3>Quick Actions</h3>
+                            <p class="pf-sub">Common tasks, one click away</p>
+                        </div>
+                    </div>
+                    <div class="pf-quick-grid">
+                        <template for:each={quickActions} for:item="qa">
+                            <button class="pf-quick-action" key={qa.key} data-key={qa.key}
+                                    onclick={handleQuickAction}>
+                                <c-payforce-icon name={qa.icon} size="22"></c-payforce-icon>
+                                <span class="pf-qa-title">{qa.title}</span>
+                                <span class="pf-qa-sub">{qa.sub}</span>
+                            </button>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="pf-card pf-card-pad">
+                    <div class="pf-panel-head">
+                        <div><h3>Recent Activity</h3></div>
+                    </div>
+                    <template if:true={hasActivity}>
+                        <div class="pf-activity">
+                            <template for:each={activityRows} for:item="row">
+                                <div class="pf-activity-row" key={row.key}>
+                                    <span class={row.tone}>
+                                        <c-payforce-icon name={row.icon} size="14"></c-payforce-icon>
+                                    </span>
+                                    <div class="pf-activity-body">
+                                        <div class="pf-a-title">{row.title}</div>
+                                        <div class="pf-a-sub">{row.subtitle}</div>
+                                    </div>
+                                    <span class="pf-a-when">{row.when}</span>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                    <template if:false={hasActivity}>
+                        <div class="pf-empty">
+                            <strong>Nothing has happened yet</strong>
+                            Activity appears as payments, refunds and webhooks arrive.
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </template>
+    </div>
+        <!--
+            Raising a link from here means there is no record behind it, which getLinkContext
+            already allows: it only reads a source record when it is given one.
+        -->
+        <template if:true={linkModalOpen}>
+            <div class="pf-modal-scrim" onclick={handleCloseLinkModal}></div>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Create payment link">
+                <div class="pf-modal-head">
+                    <div>
+                        <h3>Create Payment Link</h3>
+                        <p>Not tied to a record. Send it and it can be paid from anywhere.</p>
+                    </div>
+                    <button class="pf-modal-x" onclick={handleCloseLinkModal} aria-label="Close">&times;</button>
+                </div>
+                <div class="pf-modal-body">
+                    <c-payforce-generate-link record-id={noSourceRecord}></c-payforce-generate-link>
+                </div>
+            </div>
+        </template>
+
+</template>

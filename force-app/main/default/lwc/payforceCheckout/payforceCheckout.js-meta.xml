@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>true</isExposed>
+    <masterLabel>GatewayForce Checkout</masterLabel>
+    <targets>
+        <target>lightning__AppPage</target>
+        <target>lightning__Tab</target>
+        <target>lightning__RecordPage</target>
+        <target>lightningCommunity__Page</target>
+        <target>lightningCommunity__Default</target>
+    </targets>
+    <targetConfigs>
+        <!--
+            The Experience Cloud placement. linkToken is the only design attribute: it is the
+            opaque Payment_Link__c.Link_Token__c and the sole credential this page has, so it is
+            bound in Experience Builder - normally to the checkout page's own URL parameter -
+            rather than being read from the URL by the component itself.
+
+            recordId is deliberately not exposed. It is supplied automatically on a record page
+            and is never used to resolve a checkout: PayForceCheckoutController accepts no record
+            Id from the client.
+        -->
+        <targetConfig targets="lightningCommunity__Default">
+            <property
+                name="linkToken"
+                type="String"
+                label="Payment Link Token"
+                description="The opaque token from Payment_Link__c.Link_Token__c. Bind this to the checkout page's link token URL parameter. The token is the credential for the whole page - no card number is ever collected or transmitted by this component."
+            />
+        </targetConfig>
+        <!--
+            The internal placement. Same component, same single design attribute, but set to a fixed
+            token by the admin rather than bound to a URL parameter - this is how the team previews a
+            real checkout from inside the GatewayForce app without standing up an Experience site.
+        -->
+        <targetConfig targets="lightning__AppPage">
+            <property
+                name="linkToken"
+                type="String"
+                label="Payment Link Token"
+                description="A Payment_Link__c.Link_Token__c to preview. Leave blank to show the invalid-link state."
+            />
+        </targetConfig>
+    </targetConfigs>
+</LightningComponentBundle>

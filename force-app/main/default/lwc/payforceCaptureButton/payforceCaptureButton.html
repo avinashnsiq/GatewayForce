@@ -1,0 +1,74 @@
+<template>
+    <!--
+        A real <button>, so Enter, Space, focus order and the platform's own focus ring all
+        come for free. type="button" keeps it inert inside any surrounding form.
+
+        The accessible name comes from aria-label, not from the faces: all three faces stay in
+        the DOM at once to hold the button's width steady, so leaving them exposed would make
+        the control announce "Authorise and hold Authorising Held".
+    -->
+    <button
+        class={buttonClass}
+        type="button"
+        disabled={isDisabled}
+        aria-disabled={ariaDisabled}
+        aria-busy={ariaBusy}
+        aria-label={activeLabel}
+        onclick={handleClick}
+    >
+        <!-- Hover gleam. Painted, clipped by the button, and swept by CSS alone. -->
+        <span class="pf-capture__sheen" aria-hidden="true"></span>
+
+        <!--
+            The three faces are stacked in one grid cell, so the button is always as wide as
+            its widest face and never resizes as the state changes underneath the cursor.
+        -->
+        <span class="pf-capture__faces" aria-hidden="true">
+            <span class="pf-capture__face pf-capture__face--idle">
+                <span class="pf-capture__text">{resolvedLabel}</span>
+            </span>
+
+            <span class="pf-capture__face pf-capture__face--loading">
+                <span class="pf-capture__dots">
+                    <span class="pf-capture__dot"></span>
+                    <span class="pf-capture__dot"></span>
+                    <span class="pf-capture__dot"></span>
+                </span>
+                <span class="pf-capture__text">{resolvedLoadingLabel}</span>
+            </span>
+
+            <span class="pf-capture__face pf-capture__face--done">
+                <!--
+                    The checkmark draws itself: the path is hidden by a stroke-dashoffset equal
+                    to its own dash length and transitions to 0 when the done state class lands.
+                    stroke="currentColor" keeps it on --pf-btn-ink with the label.
+                -->
+                <svg
+                    class="pf-capture__check"
+                    viewBox="0 0 24 24"
+                    xmlns="http://www.w3.org/2000/svg"
+                    aria-hidden="true"
+                    focusable="false"
+                >
+                    <path
+                        class="pf-capture__check-path"
+                        d="M4.5 12.6 L9.7 17.8 L19.5 6.4"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.4"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                    ></path>
+                </svg>
+                <span class="pf-capture__text">{resolvedDoneLabel}</span>
+            </span>
+        </span>
+    </button>
+
+    <!--
+        Off-screen live region. The face change is silent to a screen reader unless focus
+        happens to be on the button, so the two states the user cannot otherwise detect -
+        authorising, and held - are announced here. Idle resolves to an empty string.
+    -->
+    <span class="pf-capture__assistive" role="status" aria-atomic="true">{assistiveText}</span>
+</template>

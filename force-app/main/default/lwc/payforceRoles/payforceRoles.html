@@ -1,0 +1,165 @@
+<template>
+    <div class="pf-page">
+        <div class="pf-head">
+            <div>
+                <h1>User Roles &amp; Profiles</h1>
+                <p class="pf-sub">Who can reach GatewayForce, and on which profile they sit.</p>
+            </div>
+            <div class="pf-head-actions">
+                <div class="pf-field">
+                    <label for="ps-select">Permission set</label>
+                    <select id="ps-select" onchange={handleSetChange}>
+                        <template for:each={setOptions} for:item="opt">
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <template if:true={error}>
+            <p class="pf-error">{error}</p>
+        </template>
+        <template if:true={notice}>
+            <p class="pf-note">{notice}</p>
+        </template>
+
+        <div class="pf-split-8-4">
+            <div class="pf-card">
+                <div class="pf-card-head">
+                    <div>
+                        <h2>Has access</h2>
+                        <p class="pf-sub">Everyone currently holding {permissionSetName}</p>
+                    </div>
+                </div>
+
+                <template if:true={isLoading}>
+                    <div class="pf-loading"><span class="pf-spinner"></span>Loading assignments…</div>
+                </template>
+
+                <template if:false={isLoading}>
+                    <template if:true={hasAssignments}>
+                        <div class="pf-table-wrap">
+                            <table class="pf-table">
+                                <thead>
+                                    <tr>
+                                        <th>User</th>
+                                        <th>Username</th>
+                                        <th>Profile</th>
+                                        <th>Status</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template for:each={assignments} for:item="row">
+                                        <tr key={row.userId}>
+                                            <td>
+                                                <div class="pf-person">
+                                                    <span class="pf-avatar">{row.initials}</span>
+                                                    <span class="pf-strong">{row.name}</span>
+                                                </div>
+                                            </td>
+                                            <td class="pf-mono">{row.username}</td>
+                                            <td>{row.profileName}</td>
+                                            <td><span class={row.statusTone}>{row.statusText}</span></td>
+                                            <td class="pf-num">
+                                                <button
+                                                    class="pf-btn pf-btn-ghost pf-btn-sm"
+                                                    data-id={row.userId}
+                                                    data-name={row.name}
+                                                    onclick={handleUnassign}
+                                                    disabled={row.cannotRemove}
+                                                    title={row.removeTitle}
+                                                >
+                                                    Revoke
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                    <template if:false={hasAssignments}>
+                        <div class="pf-empty">
+                            <strong>Nobody holds this set yet</strong>
+                            Grant it from the panel beside this table.
+                        </div>
+                    </template>
+                </template>
+            </div>
+
+            <div>
+                <div class="pf-card" style="margin-bottom: 16px">
+                    <div class="pf-card-head">
+                        <div>
+                            <h2>Grant access</h2>
+                            <p class="pf-sub">Active users who do not hold it</p>
+                        </div>
+                    </div>
+                    <div class="pf-filters">
+                        <div class="pf-field pf-field-grow">
+                            <label for="user-search">Search users</label>
+                            <input id="user-search" type="search" placeholder="Name or username" onkeyup={handleUserSearch} />
+                        </div>
+                    </div>
+                    <div class="pf-card-pad">
+                        <template if:true={hasCandidates}>
+                            <div class="pf-candidates">
+                                <template for:each={candidates} for:item="u">
+                                    <div class="pf-candidate" key={u.userId}>
+                                        <span class="pf-avatar">{u.initials}</span>
+                                        <div class="pf-candidate-text">
+                                            <div class="pf-strong">{u.name}</div>
+                                            <div class="pf-candidate-sub">{u.profileName}</div>
+                                        </div>
+                                        <button
+                                            class="pf-btn pf-btn-accent pf-btn-sm"
+                                            data-id={u.userId}
+                                            data-name={u.name}
+                                            onclick={handleAssign}
+                                            disabled={u.busy}
+                                        >
+                                            Grant
+                                        </button>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                        <template if:false={hasCandidates}>
+                            <div class="pf-empty">
+                                <strong>Everyone already has it</strong>
+                                No active user is missing this permission set.
+                            </div>
+                        </template>
+                    </div>
+                </div>
+
+                <div class="pf-card">
+                    <div class="pf-card-head">
+                        <div>
+                            <h2>Profiles in use</h2>
+                            <p class="pf-sub">Across all GatewayForce permission sets</p>
+                        </div>
+                    </div>
+                    <div class="pf-card-pad">
+                        <template if:true={hasProfiles}>
+                            <div class="pf-legend">
+                                <template for:each={profileRows} for:item="p">
+                                    <div class="pf-legend-row" key={p.key}>
+                                        <span class="pf-sw"></span>
+                                        <span>{p.label}</span>
+                                        <span class="pf-legend-val">{p.count}</span>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                        <template if:false={hasProfiles}>
+                            <div class="pf-empty">Nothing assigned yet.</div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</template>

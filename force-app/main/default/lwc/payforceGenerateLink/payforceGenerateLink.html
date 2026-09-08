@@ -1,0 +1,530 @@
+<template>
+    <div class="pf-gl">
+        <!-- <div class="pf-gl-head">
+            <span class="pf-gl-mark"><c-payforce-icon name="link" size="16"></c-payforce-icon></span>
+            <span class="pf-gl-title">
+                <span class="pf-gl-name">Request a payment</span>
+                <span class="pf-gl-sub">{subtitle}</span>
+            </span>
+        </div> -->
+
+        <!--
+            The tabs sit outside every loading gate on purpose. Checking the setup is only needed to
+            raise a link; someone who came to see what has already been paid should not wait for it.
+        -->
+        <div class="pf-gl-tabs" role="tablist" aria-label="Request a payment">
+            <button class={paymentTabClass} role="tab" aria-selected={paymentTabSelected}
+                    aria-controls="pf-gl-panel-payment" data-tab="payment" onclick={handleTab}>
+                Payment
+            </button>
+            <button class={transactionsTabClass} role="tab" aria-selected={transactionsTabSelected}
+                    aria-controls="pf-gl-panel-transactions" data-tab="transactions" onclick={handleTab}>
+                Transactions
+                <template if:true={hasTransactions}>
+                    <span class="pf-gl-tab-count">{transactionCount}</span>
+                </template>
+            </button>
+        </div>
+
+        <!-- ============================================================ payment -->
+        <div id="pf-gl-panel-payment" class="pf-gl-panel" role="tabpanel" if:true={isPaymentTab}>
+            <template if:true={isLoading}>
+                <div class="pf-gl-loading"><span class="pf-spinner"></span>Checking your setup&hellip;</div>
+            </template>
+
+            <template if:false={isLoading}>
+                <!--
+                    A missing gateway stops the link and nothing else, so this reports the fact and
+                    then gets out of the way. The form stays up; Generate link is what goes dark.
+                -->
+                <template if:true={blocker}>
+                    <p class="pf-gl-blocked">
+                        <c-payforce-icon name="alert" size="13"></c-payforce-icon>{blocker}
+                    </p>
+                </template>
+
+                <!-- ============ the form ============ -->
+                <template if:true={showForm}>
+                    <p class="pf-gl-amount-label">Amount to request</p>
+
+                    <div class="pf-gl-amount-big">
+                        <span class="pf-gl-amount-sign">{currencySymbol}</span>
+                        <input type="number" step="0.01" min="0.01" placeholder="0.00"
+                               value={amount} oninput={handleAmount} disabled={busy}
+                               aria-label="Amount to request" />
+                    </div>
+
+                    <template if:true={hasQuickAmounts}>
+                        <div class="pf-gl-chips">
+                            <template for:each={quickAmounts} for:item="q">
+                                <button key={q.key} class={q.css} data-amount={q.value}
+                                        onclick={handleQuickAmount} disabled={busy}>
+                                    {q.label}
+                                </button>
+                            </template>
+                        </div>
+                    </template>
+
+                    <template if:true={amountSource}>
+                        <div class="pf-gl-chips">
+                            <span class="pf-gl-pill-soft">Prefilled from {amountSource}</span>
+                        </div>
+                    </template>
+
+                    <!-- ============ expiry ============ -->
+                    <!-- <div class="pf-gl-expiry">
+                        <span class={expiryBadgeClass}>{expiryBadge}</span>
+                        <span class="pf-gl-expiry-text">
+                            <span class="pf-gl-expiry-head">{expiryHeadline}</span>
+                            <span class="pf-gl-expiry-sub">{expirySubtext}</span>
+                        </span>
+                    </div> -->
+
+                    <!-- <div class="pf-gl-chips">
+                        <template for:each={dayOptions} for:item="d">
+                            <button key={d.value} class={d.css} data-days={d.value}
+                                    onclick={handleDays} disabled={busy}>
+                                {d.label}
+                            </button>
+                        </template>
+                    </div> -->
+
+                    <!-- ============ send to type ============ -->
+                    <div class="pf-field">
+                        <!-- <label>Send to</label> -->
+                        <div class="pf-gl-chips pf-is-left">
+                            <template for:each={sendToTypeOptions} for:item="t">
+                                <button key={t.value} class={t.css} data-type={t.value}
+                                        onclick={handleSendToType} disabled={busy}>
+                                    {t.label}
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- ============ recipients: guest user (unchanged) ============ -->
+                    <template if:true={isGuestType}>
+                        <div class="pf-field">
+                            <label>Send to</label>
+                            <div class="pf-gl-tokens pf-is-plain" onclick={handleFocusRecipient}>
+                                <template for:each={recipientPills} for:item="r">
+                                    <span key={r.value} class="pf-gl-token">
+                                        {r.value}
+                                        <button class="pf-gl-token-x" data-value={r.value}
+                                                onclick={handleRemoveRecipient} title="Remove"
+                                                aria-label="Remove recipient">&times;</button>
+                                    </span>
+                                </template>
+                                <input id="gl-recipient" class="pf-gl-token-input" type="text" placeholder={recipientPlaceholder}
+                                       value={recipientDraft} oninput={handleRecipientDraft}
+                                       onkeydown={handleRecipientKey} onblur={handleRecipientBlur}
+                                       disabled={busy} aria-label="Send to" />
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- ============ recipients: community user ============ -->
+                    <template if:true={isCommunityType}>
+                        <div class="pf-field">
+                            <label>Send to</label>
+                            <div class="pf-gl-ms">
+                                <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleCommunityDropdown}
+                                        disabled={busy} aria-haspopup="listbox" aria-expanded={communityDropdownOpen}>
+                                    <span class="pf-gl-token-input">{communityDropdownLabel}</span>
+                                    <span class="pf-gl-ms-caret">&#9662;</span>
+                                </button>
+
+                                <template if:true={hasRecipients}>
+                                    <div class="pf-gl-tokens pf-is-plain">
+                                        <template for:each={communityUserOptions} for:item="u">
+                                            <template if:true={u.selected}>
+                                                <span key={u.id} class="pf-gl-token">
+                                                    {u.label}
+                                                    <button class="pf-gl-token-x" data-id={u.id}
+                                                            onclick={handleRemoveCommunityUser} title="Remove"
+                                                            aria-label="Remove user">&times;</button>
+                                                </span>
+                                            </template>
+                                        </template>
+                                    </div>
+                                </template>
+
+                                <div class={communityDropdownClass} role="listbox" aria-multiselectable="true">
+                                    <template if:true={hasCommunityUsers}>
+                                        <template for:each={communityDropdownOptions} for:item="u">
+                                            <button key={u.id} type="button" class={u.css} data-id={u.id}
+                                                    onclick={handleSelectCommunityUser} role="option"
+                                                    aria-selected={u.selected}>
+                                                {u.label}
+                                            </button>
+                                        </template>
+                                    </template>
+                                    <template if:true={noCommunityUsers}>
+                                        <p class="pf-gl-hint">No Community Users found for the permission set configured in the Configuration Hub.</p>
+                                    </template>
+                                </div>
+                            </div>
+                            <span class="pf-gl-hint">Login to the Experience Cloud site is required before checkout.</span>
+                            <template if:true={communityUsersError}>
+                                <p class="pf-gl-error">
+                                    <c-payforce-icon name="alert" size="13"></c-payforce-icon>{communityUsersError}
+                                </p>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- ============ message ============ -->
+                    <div class="pf-field">
+                        <label for="gl-msg">Description</label>
+                        <textarea id="gl-msg" rows="2" maxlength="140" placeholder="Invoice 1042, due on receipt."
+                                  value={message} oninput={handleMessage} disabled={busy}
+                                  aria-label="Message"></textarea>
+                        <span class="pf-gl-hint">{messageHint}</span>
+                    </div>
+
+                    <!--
+                        Generate Link is its own section: it needs the form above it and leads. The
+                        two sections under it - Schedule Payment and Pay Cash - are each a single
+                        full-width button rather than a text link, because both start something real
+                        (a standing job, or a recorded payment) and neither should read as minor.
+                    -->
+                    <div class="pf-gl-actions-grid">
+                        <button class="pf-gl-action-btn" onclick={handleGenerate} disabled={cannotGenerate}>
+                            <span class="pf-gl-action-icon pf-gl-action-icon-link">
+                                <c-payforce-icon name="link" size="16"></c-payforce-icon>
+                            </span>
+                            <span class="pf-gl-action-label">{generateLabel}</span>
+                        </button>
+
+                        <button class="pf-gl-action-btn" onclick={handleOpenCashConfirm} disabled={cannotPayCash}>
+                            <span class="pf-gl-action-icon pf-gl-action-icon-cash">
+                                <c-payforce-icon name="wallet" size="16"></c-payforce-icon>
+                            </span>
+                            <span class="pf-gl-action-label">{cashLabel}</span>
+                        </button>
+
+                        <button class="pf-gl-action-btn" onclick={handleOpenSchedule} disabled={cannotSchedule}>
+                            <span class="pf-gl-action-icon pf-gl-action-icon-schedule">
+                                <c-payforce-icon name="bell" size="16"></c-payforce-icon>
+                            </span>
+                            <span class="pf-gl-action-label">Schedule</span>
+                        </button>
+
+                        <button class="pf-gl-action-btn" onclick={handleRecurring} disabled={cannotRecurring}>
+                            <span class="pf-gl-action-icon pf-gl-action-icon-recurring">
+                                <c-payforce-icon name="refresh" size="16"></c-payforce-icon>
+                            </span>
+                            <span class="pf-gl-action-label">Recurring</span>
+                        </button>
+                    </div>
+
+                    <template if:true={linkBlockedNote}>
+                        <p class="pf-gl-method-note">{linkBlockedNote}</p>
+                    </template>
+                </template>
+
+                <!-- ============ the link result ============ -->
+                <template if:true={result}>
+                    <div class="pf-gl-result">
+                        <p class="pf-gl-ok">
+                            <c-payforce-icon name="check" size="13"></c-payforce-icon>
+                            Link raised for <b>{result.currencyCode} {amountLabel}</b>, {expiryLabel}.
+                        </p>
+
+                        <div class="pf-gl-url">
+                            <input type="text" value={result.url} readonly onclick={handleSelectUrl} />
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleCopy}>{copyLabel}</button>
+                        </div>
+
+                        <p class="pf-gl-delivery">{result.deliveryNote}</p>
+
+                        <div class="pf-gl-actions">
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleAnother}>Raise another</button>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- ============ the cash result ============ -->
+                <template if:true={cashResult}>
+                    <div class="pf-gl-result">
+                        <p class="pf-gl-ok">
+                            <c-payforce-icon name="check" size="13"></c-payforce-icon>
+                            <b>{cashResult.headline}</b>
+                        </p>
+                        <p class="pf-gl-delivery">{cashResult.detail}</p>
+
+                        <div class="pf-gl-actions">
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleAnother}>
+                                Take another payment
+                            </button>
+                        </div>
+                    </div>
+                </template>
+
+                <template if:true={error}>
+                    <p class="pf-gl-error"><c-payforce-icon name="alert" size="13"></c-payforce-icon>{error}</p>
+                </template>
+            </template>
+        </div>
+
+        <!-- ==================================================== transactions -->
+        <div id="pf-gl-panel-transactions" class="pf-gl-panel pf-gl-txn" role="tabpanel" if:true={isTransactionsTab}>
+            <template if:false={transactionsLoaded}>
+                <div class="pf-gl-loading"><span class="pf-spinner"></span>Loading transactions&hellip;</div>
+            </template>
+
+            <template if:true={transactionsLoaded}>
+                <!--
+                    The banner answers the question the list is usually opened for - how much of
+                    this actually landed - so it is stated once at the top rather than left to be
+                    added up by eye down the amount column.
+                -->
+                <div class="pf-gl-collected">
+                    <span class="pf-gl-collected-label">{collectedLabel}</span>
+                    <span class="pf-gl-collected-value">{collectedValue}</span>
+                </div>
+
+                <div class="pf-gl-txn-bar">
+                    <span class="pf-gl-txn-summary">{transactionSummary}</span>
+                    <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleRefresh} disabled={refreshing}>
+                        {refreshLabel}
+                    </button>
+                </div>
+
+                <template if:true={transactionsError}>
+                    <p class="pf-gl-error">
+                        <c-payforce-icon name="alert" size="13"></c-payforce-icon>{transactionsError}
+                    </p>
+                </template>
+
+                <template if:true={hasTransactions}>
+                    <ul class="pf-gl-list">
+                        <template for:each={transactionRows} for:item="row">
+                            <li key={row.id} class="pf-gl-row-wrap">
+                                <div class="pf-gl-row" data-id={row.id} onclick={handleToggleRow}>
+                                    <span class={row.dotClass} title={row.status}></span>
+                                    <span class="pf-gl-row-main">
+                                        <span class="pf-gl-row-name">{row.name}</span>
+                                        <span class="pf-gl-row-note">{row.note}</span>
+                                    </span>
+                                    <span class="pf-gl-row-end">
+                                        <span class="pf-gl-row-amount">{row.amountText}</span>
+                                        <template if:true={row.canRefund}>
+                                            <button class="pf-gl-refund-btn" data-payment-id={row.paymentId}
+                                                    onclick={handleOpenRefund}>
+                                                Refund
+                                            </button>
+                                        </template>
+                                    </span>
+                                </div>
+                                <template if:true={row.expanded}>
+                                    <dl class="pf-gl-row-detail">
+                                        <template for:each={row.details} for:item="d">
+                                            <div key={d.label} class="pf-gl-row-detail-item">
+                                                <dt>{d.label}</dt>
+                                                <dd>{d.value}</dd>
+                                            </div>
+                                        </template>
+                                    </dl>
+                                </template>
+                            </li>
+                        </template>
+                    </ul>
+                </template>
+
+                <template if:false={hasTransactions}>
+                    <div class="pf-empty">
+                        <strong>Nothing requested yet</strong>
+                        Every payment request raised from this record shows up here, paid or not.
+                    </div>
+                </template>
+            </template>
+        </div>
+
+        <!-- ==================================================== refund modal -->
+        <template if:true={showRefundModal}>
+            <div class="pf-modal-scrim" onclick={handleCloseRefund}>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Refund payment" onclick={stopModalClick}>
+                <div class="pf-modal-head">
+                    <span class="pf-modal-icon"><c-payforce-icon name="alert" size="17"></c-payforce-icon></span>
+                    <div>
+                        <h3>Refund {refundRow.name}</h3>
+                        <p>{refundRow.note}</p>
+                    </div>
+                    <button class="pf-modal-x" onclick={handleCloseRefund} aria-label="Close">&times;</button>
+                </div>
+                <div class="pf-modal-body">
+                    <div class="pf-field">
+                        <label>Original amount</label>
+                        <div class="pf-gl-refund-static">{refundOriginalText}</div>
+                    </div>
+                    <div class="pf-field">
+                        <label for="rf-amt">Refund amount</label>
+                        <input id="rf-amt" type="number" step="0.01" min="0.01" value={refundAmount}
+                               oninput={handleRefundAmount} disabled={refundBusy} />
+                        <span class="pf-gl-hint">Up to {refundRemainingText} refundable.</span>
+                    </div>
+                    <div class="pf-field">
+                        <label for="rf-reason">Reason</label>
+                        <select id="rf-reason" onchange={handleRefundReason} disabled={refundBusy}>
+                            <option value="">No reason given</option>
+                            <template for:each={refundReasonOptions} for:item="opt">
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            </template>
+                        </select>
+                    </div>
+                    <template if:true={refundError}>
+                        <p class="pf-gl-error">
+                            <c-payforce-icon name="alert" size="13"></c-payforce-icon>{refundError}
+                        </p>
+                    </template>
+                </div>
+                <div class="pf-modal-foot">
+                    <button class="pf-btn pf-btn-ghost" onclick={handleCloseRefund} disabled={refundBusy}>Cancel</button>
+                    <button class="pf-btn pf-btn-primary" onclick={handleProcessRefund}
+                            disabled={cannotProcessRefund}>{processRefundLabel}</button>
+                </div>
+            </div>
+            </div>
+        </template>
+
+        <!-- ==================================================== schedule payment modal -->
+        <template if:true={showScheduleModal}>
+            <div class="pf-modal-scrim" onclick={handleCloseSchedule}>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Schedule payment" onclick={stopModalClick}>
+                <div class="pf-modal-head">
+                    <span class="pf-modal-icon pf-is-schedule"><c-payforce-icon name="bell" size="17"></c-payforce-icon></span>
+                    <div>
+                        <h3>Schedule Payment</h3>
+                        <p>Sends the payment link automatically when the time comes.</p>
+                    </div>
+                    <button class="pf-modal-x" onclick={handleCloseSchedule} aria-label="Close">&times;</button>
+                </div>
+                <div class="pf-modal-body">
+                    <div class="pf-field">
+                        <label for="sch-amt">Amount ({currencyCode})</label>
+                        <input id="sch-amt" type="number" step="0.01" min="0.01" placeholder="0.00"
+                               value={scheduleAmount} oninput={handleScheduleAmount} disabled={scheduleBusy} />
+                    </div>
+                    <div class="pf-field">
+                        <label for="sch-when">Payment date/time</label>
+                        <input id="sch-when" type="datetime-local" value={scheduleWhen}
+                               oninput={handleScheduleWhen} disabled={scheduleBusy} />
+                        <span class="pf-gl-hint">At least {scheduleMinLeadMinutes} minutes from now.</span>
+                    </div>
+                    <div class="pf-field">
+                        <label for="sch-email">Email</label>
+                        <input id="sch-email" type="email" placeholder="name@example.com" value={scheduleEmail}
+                               oninput={handleScheduleEmail} disabled={scheduleBusy} />
+                        <span class="pf-gl-hint">The payment link is emailed here when it's sent.</span>
+                    </div>
+                    <div class="pf-field">
+                        <label for="sch-desc">Description</label>
+                        <textarea id="sch-desc" rows="2" placeholder="Invoice 1042, due on receipt."
+                                  value={scheduleDescription} oninput={handleScheduleDescription}
+                                  disabled={scheduleBusy}></textarea>
+                    </div>
+                    <template if:true={scheduleError}> 
+                        <p class="pf-gl-error">
+                            <c-payforce-icon name="alert" size="13"></c-payforce-icon>{scheduleError}
+                        </p>
+                    </template>
+                </div>
+                <div class="pf-modal-foot">
+                    <button class="pf-btn pf-btn-ghost" onclick={handleCloseSchedule} disabled={scheduleBusy}>Cancel</button>
+                    <button class="pf-btn pf-btn-primary" onclick={handleSchedulePayment}
+                            disabled={cannotSubmitSchedule}>{scheduleSubmitLabel}</button>
+                </div>
+            </div>
+            </div>
+        </template>
+
+        <!-- ==================================================== recurring payment modal -->
+        <template if:true={showRecurringModal}>
+            <div class="pf-modal-scrim" onclick={handleCloseRecurring}>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Recurring payment" onclick={stopModalClick}>
+                <div class="pf-modal-head">
+                    <span class="pf-modal-icon pf-is-schedule"><c-payforce-icon name="refresh" size="17"></c-payforce-icon></span>
+                    <div>
+                        <h3>Recurring Payment</h3>
+                        <p>Emails a Stripe checkout link that starts automatic billing on the schedule below.</p>
+                    </div>
+                    <button class="pf-modal-x" onclick={handleCloseRecurring} aria-label="Close">&times;</button>
+                </div>
+                <div class="pf-modal-body">
+                    <div class="pf-field">
+                        <label for="rec-amt">Amount ({currencyCode})</label>
+                        <input id="rec-amt" type="number" step="0.01" min="0.01" placeholder="0.00"
+                               value={recurringAmount} oninput={handleRecurringAmount} disabled={recurringBusy} />
+                    </div>
+                    <div class="pf-field">
+                        <label>Billing frequency</label>
+                        <div class="pf-gl-chips pf-is-left">
+                            <template for:each={recurringFrequencyOptions} for:item="f">
+                                <button key={f.value} class={f.css} data-frequency={f.value}
+                                        onclick={handleRecurringFrequency} disabled={recurringBusy}>
+                                    {f.label}
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                    <div class="pf-field">
+                        <label for="rec-email">Email</label>
+                        <input id="rec-email" type="email" placeholder="name@example.com" value={recurringEmail}
+                               oninput={handleRecurringEmail} disabled={recurringBusy} />
+                        <span class="pf-gl-hint">The checkout link is emailed here, and Stripe bills this address going forward.</span>
+                    </div>
+                    <div class="pf-field">
+                        <label for="rec-desc">Description</label>
+                        <textarea id="rec-desc" rows="2" placeholder="Monthly support plan"
+                                  value={recurringDescription} oninput={handleRecurringDescription}
+                                  disabled={recurringBusy}></textarea>
+                    </div>
+                    <template if:true={recurringError}>
+                        <p class="pf-gl-error">
+                            <c-payforce-icon name="alert" size="13"></c-payforce-icon>{recurringError}
+                        </p>
+                    </template>
+                </div>
+                <div class="pf-modal-foot">
+                    <button class="pf-btn pf-btn-ghost" onclick={handleCloseRecurring} disabled={recurringBusy}>Cancel</button>
+                    <button class="pf-btn pf-btn-primary" onclick={handleSubmitRecurring}
+                            disabled={cannotSubmitRecurring}>{recurringSubmitLabel}</button>
+                </div>
+            </div>
+            </div>
+        </template>
+
+        <!-- ==================================================== pay cash confirmation modal -->
+        <template if:true={showCashModal}>
+            <div class="pf-modal-scrim" onclick={handleCloseCashConfirm}>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Confirm cash payment" onclick={stopModalClick}>
+                <div class="pf-modal-head">
+                    <span class="pf-modal-icon pf-is-schedule"><c-payforce-icon name="wallet" size="17"></c-payforce-icon></span>
+                    <div>
+                        <h3>Confirm cash payment</h3>
+                        <p>Records {cashConfirmAmountText} as already received. This cannot be undone from here.</p>
+                    </div>
+                    <button class="pf-modal-x" onclick={handleCloseCashConfirm} aria-label="Close">&times;</button>
+                </div>
+                <div class="pf-modal-body">
+                    <div class="pf-field">
+                        <label>Amount</label>
+                        <div class="pf-gl-refund-static">{cashConfirmAmountText}</div>
+                    </div>
+                    <template if:true={cashConfirmError}>
+                        <p class="pf-gl-error">
+                            <c-payforce-icon name="alert" size="13"></c-payforce-icon>{cashConfirmError}
+                        </p>
+                    </template>
+                </div>
+                <div class="pf-modal-foot">
+                    <button class="pf-btn pf-btn-ghost" onclick={handleCloseCashConfirm} disabled={busy}>Cancel</button>
+                    <button class="pf-btn pf-btn-primary" onclick={handleConfirmCash}
+                            disabled={busy}>{cashConfirmSubmitLabel}</button>
+                </div>
+            </div>
+            </div>
+        </template>
+    </div>
+</template>

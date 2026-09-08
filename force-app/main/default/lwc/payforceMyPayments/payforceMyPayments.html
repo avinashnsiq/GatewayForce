@@ -1,0 +1,70 @@
+<template>
+    <div class="pf-mp">
+        <template if:true={showBanner}>
+            <div class="pf-mp-banner" role="status">
+                <span class="pf-mp-tick" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M20 6L9 17l-5-5"></path>
+                    </svg>
+                </span>
+                <span class="pf-mp-banner-text">{bannerText}</span>
+                <button class="pf-mp-x" onclick={handleDismiss} aria-label="Dismiss">&times;</button>
+            </div>
+        </template>
+
+        <template if:true={notice}>
+            <p class="pf-mp-note" role="status">{notice}</p>
+        </template>
+        <template if:true={error}>
+            <p class="pf-mp-error" role="alert">{error}</p>
+        </template>
+
+        <div class="pf-mp-head">
+            <h2>Your payments</h2>
+            <p>Everything you have paid here, and what happened to it.</p>
+        </div>
+
+        <template if:false={loaded}>
+            <div class="pf-mp-loading">Loading your payments…</div>
+        </template>
+
+        <template if:true={showEmpty}>
+            <div class="pf-mp-empty">
+                <strong>No payments yet</strong>
+                <span>A payment appears here as soon as one of your payment links is paid.</span>
+            </div>
+        </template>
+
+        <template if:true={hasRows}>
+            <!-- A list, not a table: one payment is one thing, and it has to hold up on a phone. -->
+            <ul class="pf-mp-list">
+                <template for:each={rows} for:item="row">
+                    <li class="pf-mp-row" key={row.key}>
+                        <div class="pf-mp-main">
+                            <span class="pf-mp-ref">{row.reference}</span>
+                            <span class="pf-mp-meta">{row.merchantName}</span>
+                        </div>
+
+                        <div class="pf-mp-facts">
+                            <span class="pf-mp-amount">{row.amountText}</span>
+                            <span class="pf-mp-date">{row.paidOnText}</span>
+                        </div>
+
+                        <span class={row.statusClass}>{row.status}</span>
+
+                        <div class="pf-mp-act">
+                            <template if:true={row.canRequestRefund}>
+                                <button class="pf-mp-btn" data-id={row.paymentId}
+                                        onclick={handleRefund} disabled={row.busy}>
+                                    <template if:true={row.busy}>Requesting…</template>
+                                    <template if:false={row.busy}>Request refund</template>
+                                </button>
+                            </template>
+                        </div>
+                    </li>
+                </template>
+            </ul>
+        </template>
+    </div>
+</template>

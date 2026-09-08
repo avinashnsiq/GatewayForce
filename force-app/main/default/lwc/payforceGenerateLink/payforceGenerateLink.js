@@ -1,0 +1,1388 @@
+import { LightningElement, api, wire } from 'lwc';
+import { ShowToastEvent } from 'lightning/platformShowToastEvent';
+import { refreshApex } from '@salesforce/apex';
+import getLinkContext from '@salesforce/apex/PayForceLinkService.getLinkContext';
+import getRelatedRequests from '@salesforce/apex/PayForceLinkService.getRelatedRequests';
+import getCommunityUsers from '@salesforce/apex/PayForceLinkService.getCommunityUsers';
+import generateLink from '@salesforce/apex/PayForceLinkService.generateLink';
+import recordCashPayment from '@salesforce/apex/PayForceCashPaymentService.recordCashPayment';
+import refundPayment from '@salesforce/apex/PayForceRefundController.refundPayment';
+import schedulePayment from '@salesforce/apex/PayForceScheduledPaymentService.schedulePayment';
+import startRecurringPayment from '@salesforce/apex/PayForceRecurringPaymentService.startRecurringPayment';
+
+/**
+ * payforceGenerateLink
+ * --------------------
+ * The Request a payment card that sits on a record page, in two tabs.
+ *
+ * PAYMENT leads with the amount, because the amount is the only thing on the tab somebody has to
+ * decide. Everything under it - how long the link lives, who it goes to, what it says - is a
+ * setting on a number already chosen, so it sits below in chips rather than in a column of
+ * labelled boxes competing with the figure for attention.
+ *
+ * TWO WAYS TO BE PAID, AND ONLY ONE OF THEM NEEDS A GATEWAY
+ *   Generate link sends the payer somewhere to pay. Pay cash records money already in hand. A
+ *   merchant with no live connection can still do the second, so a missing gateway disables one
+ *   button rather than hiding the whole form - taking away the method that still works was the
+ *   wrong response to the method that does not.
+ *
+ *   Cash asks twice. A link is reversible: it expires, and nobody paid anything. Recording cash
+ *   writes a Captured payment on a person's word with no gateway response behind it, so the button
+ *   arms on the first press and books on the second.
+ *
+ * The recipient box makes no distinction between an internal colleague and an external customer.
+ * That is not a simplification: the link token is the whole credential, so who is on the list
+ * changes nothing about the link.
+ *
+ * TRANSACTIONS lists payment requests rather than payments, because a request exists the moment
+ * somebody asks for money while a payment only exists once somebody pays - listing payments would
+ * silently drop every ask that went unanswered, which is exactly the row a person opening this tab
+ * is looking for. Each row states what happened to it in a sentence rather than spreading the
+ * answer across six columns that do not fit a record page sidebar.
+ */
+
+const TAB_PAYMENT = 'payment';
+const TAB_TRANSACTIONS = 'transactions';
+
+const MESSAGE_MAX = 140;
+
+/*
+ * The dot down the left of each row. Green means the money is in, amber means it is still out
+ * there, red means it will not arrive without somebody doing something, grey means it is closed.
+ * Four meanings rather than thirteen statuses, because a legend nobody can hold in their head is
+ * a decoration.
+ */
+const PAYMENT_DOT = {
+    Captured: 'pf-is-ok',
+    Authorized: 'pf-is-wait',
+    Pending: 'pf-is-wait',
+    Failed: 'pf-is-bad',
+    Refunded: 'pf-is-off',
+    'Partially Refunded': 'pf-is-wait',
+    Disputed: 'pf-is-bad',
+    Voided: 'pf-is-off'
+};
+
+const REQUEST_DOT = {
+    Paid: 'pf-is-ok',
+    Sent: 'pf-is-wait',
+    Scheduled: 'pf-is-wait',
+    Draft: 'pf-is-off',
+    Expired: 'pf-is-bad',
+    Cancelled: 'pf-is-off'
+};
+
+/** The statuses where money actually moved, and so the only ones the collected total counts. */
+const SETTLED_STATUSES = new Set(['Captured', 'Refunded', 'Partially Refunded']);
+
+/** Mirrors PayForceScheduledPaymentService.MIN_LEAD_MINUTES. Used only to word the hint under the picker. */
+const SCHEDULE_MIN_LEAD_MINUTES = 5;
+
+/** The deployed Refund__c.Reason_Code__c values. Refund_Amount__c and Status__c are the only other writable fields. */
+const REFUND_REASONS = [
+    'Customer Request',
+    'Duplicate Charge',
+    'Fraud',
+    'Product Not Received',
+    'Product Unacceptable',
+    'Service Cancelled',
+    'Other'
+];
+
+/* Mirrors PayForceLinkService.MAX_RELATED_REQUESTS. Only used to say so when the cap is reached. */
+const ROW_CAP = 50;
+
+export default class PayforceGenerateLink extends LightningElement {
+    @api recordId;
+
+    activeTab = TAB_PAYMENT;
+
+    context;
+    isLoading = true;
+    busy = false;
+    error;
+    result;
+    cashResult;
+    copied = false;
+
+    amount;
+    days = '7';
+    recipients = [];
+    recipientDraft = '';
+    message = '';
+
+    // 'Guest' keeps every existing caller's behaviour unchanged.
+    sendToType = 'Guest';
+    communityUsers = [];
+    communityUsersLoaded = false;
+    communityUsersError;
+    selectedCommunityUserIds = [];
+    communityDropdownOpen = false;
+
+    requests = [];
+    transactionsLoaded = false;
+    transactionsError;
+    refreshing = false;
+    expandedRowId;
+
+    refundRow;
+    refundAmount = '';
+    refundReason = '';
+    refundBusy = false;
+    refundError;
+
+    showScheduleModal = false;
+    scheduleAmount = '';
+    scheduleWhen = '';
+    scheduleDescription = '';
+    scheduleEmail = '';
+    scheduleBusy = false;
+    scheduleError;
+
+    showCashModal = false;
+    cashConfirmError;
+
+    showRecurringModal = false;
+    recurringAmount = '';
+    recurringFrequency = '';
+    recurringDescription = '';
+    recurringEmail = '';
+    recurringBusy = false;
+    recurringError;
+
+    _wiredRequests;
+
+    @wire(getLinkContext, { recordId: '$recordId' })
+    wiredContext({ data, error }) {
+        if (data) {
+            this.context = data;
+            if (this.amount === undefined && data.suggestedAmount) {
+                this.amount = Number(data.suggestedAmount).toFixed(2);
+            }
+            this.isLoading = false;
+        } else if (error) {
+            this.error = this.readError(error);
+            this.isLoading = false;
+        }
+    }
+
+    /*
+     * Held as a whole wired result rather than destructured, because refreshApex needs the
+     * provisioned object itself - handing it plain data is a silent no-op.
+     */
+    @wire(getRelatedRequests, { recordId: '$recordId' })
+    wiredRequests(result) {
+        this._wiredRequests = result;
+        const { data, error } = result;
+        if (data) {
+            this.requests = data;
+            this.transactionsError = undefined;
+            this.transactionsLoaded = true;
+        } else if (error) {
+            this.transactionsError = this.readError(error, 'Something went wrong loading transactions.');
+            this.transactionsLoaded = true;
+        }
+    }
+
+    // ---------------------------------------------------------------- tabs
+
+    get isPaymentTab() {
+        return this.activeTab === TAB_PAYMENT;
+    }
+
+    get isTransactionsTab() {
+        return this.activeTab === TAB_TRANSACTIONS;
+    }
+
+    get paymentTabClass() {
+        return this.tabClass(TAB_PAYMENT);
+    }
+
+    get transactionsTabClass() {
+        return this.tabClass(TAB_TRANSACTIONS);
+    }
+
+    tabClass(tab) {
+        return this.activeTab === tab ? 'pf-gl-tab pf-is-active' : 'pf-gl-tab';
+    }
+
+    /*
+     * Spelled out as strings rather than bound as booleans. aria-selected has to be present and
+     * read "false" on the tab that is not chosen; an attribute that disappears leaves a screen
+     * reader announcing neither tab as selected.
+     */
+    get paymentTabSelected() {
+        return String(this.isPaymentTab);
+    }
+
+    get transactionsTabSelected() {
+        return String(this.isTransactionsTab);
+    }
+
+    // ---------------------------------------------------------------- context
+
+    get subtitle() {
+        const c = this.context;
+        if (!c) {
+            return 'GatewayForce';
+        }
+        return c.recordName ? `${c.recordName} · ${c.merchantName || 'GatewayForce'}` : c.merchantName || 'GatewayForce';
+    }
+
+    get blocker() {
+        return this.context && this.context.blocker ? this.context.blocker : undefined;
+    }
+
+    /*
+     * Shown until one of the two methods has produced something.
+     *
+     * It deliberately does not hide on this.context.blocker. The blocker means no live gateway,
+     * which stops a link and nothing else; hiding the form on it took away the cash button too,
+     * leaving a merchant who takes money over a counter with a card that refused to do anything.
+     */
+    get showForm() {
+        return !!this.context && !this.result && !this.cashResult;
+    }
+
+    /** Only the link needs a processor on the other end. */
+    get gatewayReady() {
+        return !!(this.context && this.context.gatewayReady);
+    }
+
+    get currencyCode() {
+        return (this.context && this.context.currencyCode) || 'USD';
+    }
+
+    /*
+     * The glyph for the big number. Intl gives it up only by formatting something and stripping the
+     * digits back out, which beats a hand-kept map that goes stale the moment a currency is added
+     * to the picklist. An unknown code falls back to its own letters, as a bank statement does.
+     */
+    get currencySymbol() {
+        try {
+            const parts = new Intl.NumberFormat(undefined, {
+                style: 'currency',
+                currency: this.currencyCode,
+                maximumFractionDigits: 0
+            }).formatToParts(0);
+            const symbol = parts.find((p) => p.type === 'currency');
+            return symbol ? symbol.value : this.currencyCode;
+        } catch (e) {
+            return this.currencyCode;
+        }
+    }
+
+    get amountSource() {
+        return this.context && this.context.suggestedAmountSource;
+    }
+
+    // ---------------------------------------------------------------- amount
+
+    get hasAmount() {
+        return Number(this.amount) > 0;
+    }
+
+    /**
+     * The one-tap amounts from the suggested figure: all of it, half, or a tenth as a deposit.
+     *
+     * Only shown when the record actually suggested a number. Offering "Half" of nothing is a row
+     * of buttons that do nothing, and a deposit is only a meaningful idea against a known total.
+     */
+    get quickAmounts() {
+        const full = Number(this.context && this.context.suggestedAmount);
+        if (!(full > 0)) {
+            return [];
+        }
+        return [
+           
+        ].map((q) => {
+            const value = Number(q.raw).toFixed(2);
+            return {
+                key: q.key,
+                value,
+                label: `${q.label} ${this.money(q.raw)}`,
+                css: this.chipClass(value === this.amount)
+            };
+        });
+    }
+
+    get hasQuickAmounts() {
+        return this.quickAmounts.length > 0;
+    }
+
+    // ---------------------------------------------------------------- expiry
+
+    get dayOptions() {
+        return [
+            { value: '7', label: '7 days' },
+            { value: '14', label: '14 days' },
+            { value: '30', label: '30 days' },
+            { value: '0', label: 'No limit' }
+        ].map((d) => ({ ...d, css: this.chipClass(d.value === this.days) }));
+    }
+
+    get noExpiry() {
+        return this.days === '0';
+    }
+
+    /* The number of days, or an infinity sign, so the badge reads at a glance either way. */
+    get expiryBadge() {
+        return this.noExpiry ? '∞' : this.days;
+    }
+
+    get expiryBadgeClass() {
+        return this.noExpiry ? 'pf-gl-expiry-badge pf-is-open' : 'pf-gl-expiry-badge';
+    }
+
+    /** The actual date the link dies, worked out here so nobody has to count days in their head. */
+    get expiryHeadline() {
+        if (this.noExpiry) {
+            return 'Never expires';
+        }
+        const when = new Date();
+        when.setDate(when.getDate() + Number(this.days));
+        return `Expires ${when.toLocaleDateString(undefined, {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric'
+        })}`;
+    }
+
+    /*
+     * The no-limit case says "single use" rather than leaving it implied. A link with no expiry
+     * sounds far more dangerous than it is, and the thing that actually bounds it is the use count.
+     */
+    get expirySubtext() {
+        if (this.noExpiry) {
+            return 'Single use — spent once somebody pays';
+        }
+        return `${this.days} days from now · single use`;
+    }
+
+    chipClass(selected) {
+        return selected ? 'pf-gl-chip pf-is-on' : 'pf-gl-chip';
+    }
+
+    // ---------------------------------------------------------------- recipients
+
+    get recipientPills() {
+        return (this.recipients || []).map((value) => ({ value }));
+    }
+
+    get recipientPlaceholder() {
+        return this.recipients.length ? '' : 'Send to';
+    }
+
+    get hasRecipients() {
+        return this.recipients.length > 0;
+    }
+
+    // ---------------------------------------------------------------- send to type
+
+    get isGuestType() {
+        return this.sendToType !== 'Community';
+    }
+
+    get isCommunityType() {
+        return this.sendToType === 'Community';
+    }
+
+    get sendToTypeOptions() {
+        return [
+            { value: 'Community', label: 'Community User' },
+            { value: 'Guest', label: 'Guest User' }
+        ].map((o) => ({ ...o, css: this.chipClass(o.value === this.sendToType) }));
+    }
+
+    /** Lazily loaded the first time Community User is chosen, so Guest never pays for the query. */
+    async handleSendToType(event) {
+        const type = event.currentTarget.dataset.type;
+        if (type === this.sendToType) {
+            return;
+        }
+        this.sendToType = type;
+        this.recipients = [];
+        this.recipientDraft = '';
+        this.selectedCommunityUserIds = [];
+        this.communityDropdownOpen = false;
+        if (type === 'Community' && !this.communityUsersLoaded) {
+            try {
+                this.communityUsers = await getCommunityUsers();
+                this.communityUsersError = undefined;
+            } catch (e) {
+                this.communityUsersError = this.readError(e, 'Community users could not be loaded.');
+            } finally {
+                this.communityUsersLoaded = true;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- community user dropdown
+
+    get communityUserOptions() {
+        return (this.communityUsers || []).map((u) => ({
+            id: u.id,
+            label: u.name ? `${u.name} (${u.email})` : u.email,
+            css: this.selectedCommunityUserIds.includes(u.id)
+                ? 'pf-gl-ms-option pf-is-selected'
+                : 'pf-gl-ms-option',
+            selected: this.selectedCommunityUserIds.includes(u.id)
+        }));
+    }
+
+    /* Chips already show selected users, so the open dropdown only offers the rest - no duplicate rows. */
+    get communityDropdownOptions() {
+        return this.communityUserOptions.filter((u) => !u.selected);
+    }
+
+    get hasCommunityUsers() {
+        return this.communityDropdownOptions.length > 0;
+    }
+
+    get noCommunityUsers() {
+        return this.communityUsersLoaded && (this.communityUsers || []).length === 0;
+    }
+
+    get communityDropdownLabel() {
+        const n = this.selectedCommunityUserIds.length;
+        if (n === 0) {
+            return 'Select community users';
+        }
+        return `${n} user${n > 1 ? 's' : ''} selected`;
+    }
+
+    get communityDropdownClass() {
+        return this.communityDropdownOpen ? 'pf-gl-ms-panel pf-is-open' : 'pf-gl-ms-panel';
+    }
+
+    handleToggleCommunityDropdown() {
+        this.communityDropdownOpen = !this.communityDropdownOpen;
+    }
+
+    handleSelectCommunityUser(event) {
+        const id = event.currentTarget.dataset.id;
+        const user = (this.communityUsers || []).find((u) => u.id === id);
+        if (!user) {
+            return;
+        }
+        const already = this.selectedCommunityUserIds.includes(id);
+        this.selectedCommunityUserIds = already
+            ? this.selectedCommunityUserIds.filter((x) => x !== id)
+            : [...this.selectedCommunityUserIds, id];
+        this.recipients = this.selectedCommunityUserIds
+            .map((uid) => (this.communityUsers || []).find((u) => u.id === uid))
+            .filter((u) => !!u)
+            .map((u) => u.email);
+    }
+
+    handleRemoveCommunityUser(event) {
+        event.stopPropagation();
+        const id = event.currentTarget.dataset.id;
+        this.selectedCommunityUserIds = this.selectedCommunityUserIds.filter((x) => x !== id);
+        this.recipients = this.selectedCommunityUserIds
+            .map((uid) => (this.communityUsers || []).find((u) => u.id === uid))
+            .filter((u) => !!u)
+            .map((u) => u.email);
+    }
+
+    // ---------------------------------------------------------------- message
+
+    get messageHint() {
+        const used = (this.message || '').length;
+        return used ? `Shown above the pay button, ${used}/${MESSAGE_MAX}` : 'Optional. Shown above the pay button.';
+    }
+
+    // ---------------------------------------------------------------- buttons
+
+    get cannotGenerate() {
+        return this.busy || !this.hasAmount || !this.gatewayReady || (this.isCommunityType && !this.hasRecipients);
+    }
+
+    /* No gateway term, on purpose: notes changing hands need nothing to be reachable. */
+    get cannotPayCash() {
+        return this.busy || !this.hasAmount;
+    }
+
+    /* Opens a modal with its own amount field, so this button asks nothing of the page's own amount. */
+    get cannotSchedule() {
+        return this.busy;
+    }
+
+    /*
+     * Its own getter rather than reusing cannotSchedule: both currently gate on nothing but busy,
+     * but Schedule and Recurring open two different modals with two different submit conditions, and
+     * a name that says "schedule" on the Recurring button read as a copy-paste rather than a choice.
+     */
+    get cannotRecurring() {
+        return this.busy;
+    }
+
+    get generateLabel() {
+        if (this.busy) {
+            return 'Working…';
+        }
+        if (!this.hasAmount) {
+            return 'Generate link';
+        }
+        const figure = this.money(Number(this.amount));
+        return this.hasRecipients ? `Send ${figure} request` : `Generate ${figure} link`;
+    }
+
+    get cashLabel() {
+        return this.hasAmount ? `Pay ${this.money(Number(this.amount))} in cash` : 'Pay cash';
+    }
+
+    /* Said under the buttons rather than over the card: it costs you one method, not the card. */
+    get linkBlockedNote() {
+        return this.gatewayReady || !this.context ? undefined : 'Cash still works without a gateway.';
+    }
+
+    get copyLabel() {
+        return this.copied ? 'Copied' : 'Copy';
+    }
+
+    get amountLabel() {
+        const a = this.result && this.result.amount;
+        return a === undefined || a === null ? '' : Number(a).toFixed(2);
+    }
+
+    get expiryLabel() {
+        if (!this.result) {
+            return '';
+        }
+        if (!this.result.expiresOn) {
+            return 'with no expiry';
+        }
+        return `expiring ${new Date(this.result.expiresOn).toLocaleString(undefined, {
+            day: 'numeric',
+            month: 'short',
+            hour: 'numeric',
+            minute: '2-digit'
+        })}`;
+    }
+
+    // ---------------------------------------------------------------- transactions
+
+    get transactionRows() {
+        return (this.requests || []).map((r) => {
+            const paid = !!r.paymentStatus;
+            const status = paid ? r.paymentStatus : r.requestStatus;
+            const dot = paid ? PAYMENT_DOT[status] : REQUEST_DOT[status];
+            const remaining = paid ? Math.max(0, (Number(r.amount) || 0) - (Number(r.refundedAmount) || 0)) : 0;
+            return {
+                id: r.id,
+                paymentId: r.paymentId,
+                name: r.name || '—',
+                status: status || 'Unknown',
+                dotClass: `pf-gl-dot ${dot || 'pf-is-off'}`,
+                note: this.describe(r, paid, status),
+                amountText: paid ? this.money(remaining, r.currencyCode) : this.money(r.amount, r.currencyCode),
+                originalAmount: r.amount,
+                currencyCode: r.currencyCode,
+                remaining,
+                // A Captured or Partially Refunded payment with balance left to return may be refunded.
+                canRefund: paid && (status === 'Captured' || status === 'Partially Refunded') && remaining > 0,
+                expanded: this.expandedRowId === r.id,
+                details: this.rowDetails(r, paid, status, remaining)
+            };
+        });
+    }
+
+    /** Everything known about one row, shown when it is expanded. Omits fields the wrapper never sends. */
+    rowDetails(r, paid, status, remaining) {
+        const rows = [
+            { label: 'Transaction No.', value: r.name || '—' },
+            { label: 'Status', value: status || 'Unknown' },
+            { label: 'Date', value: this.fullDate(r.processedDate || r.sentDate || r.createdDate) }
+        ];
+        if (r.methodType) {
+            rows.push({ label: 'Method', value: r.methodType });
+        }
+        rows.push({ label: 'Amount', value: this.money(r.amount, r.currencyCode) });
+        if (paid && Number(r.refundedAmount) > 0) {
+            rows.push({ label: 'Refunded', value: this.money(r.refundedAmount, r.currencyCode) });
+            rows.push({ label: 'Remaining', value: this.money(remaining, r.currencyCode) });
+        }
+        if (r.paymentId) {
+            rows.push({ label: 'Payment ID', value: r.paymentId });
+        }
+        if (r.failureReason) {
+            rows.push({ label: 'Failure reason', value: r.failureReason });
+        }
+        return rows;
+    }
+
+    handleToggleRow(event) {
+        const id = event.currentTarget.dataset.id;
+        this.expandedRowId = this.expandedRowId === id ? undefined : id;
+    }
+
+    /**
+     * The one line under the request number: what happened to it, when, and how.
+     *
+     * A sentence rather than six columns. A record page sidebar cannot hold a table without
+     * scrolling it sideways, and "Paid 28 Aug, credit card" is the whole of what the columns said.
+     */
+    describe(r, paid, status) {
+        const when = this.shortDate(r.processedDate || r.sentDate || r.createdDate);
+        if (!paid) {
+            if (status === 'Draft') {
+                return `Drafted ${when}, not sent`;
+            }
+            if (status === 'Scheduled') {
+                // dueDate carries the scheduled moment's date - the wrapper has no time-of-day field,
+                // so the sentence promises a day, which is what a person scans this list looking for.
+                return `Scheduled for ${this.shortDate(r.dueDate)}`;
+            }
+            if (status === 'Expired') {
+                return `Expired, raised ${when}`;
+            }
+            if (status === 'Cancelled') {
+                return `Cancelled, raised ${when}`;
+            }
+            return `Sent ${when}, no payment yet`;
+        }
+
+        const method = r.methodType ? `, ${r.methodType.toLowerCase()}` : '';
+        const refunded = Number(r.refundedAmount) || 0;
+        // The original paid amount only needs stating once it no longer matches the figure shown
+        // on the row (which becomes the remaining balance the moment anything is refunded).
+        const paidAmount = this.money(r.amount, r.currencyCode);
+        if (status === 'Refunded') {
+            return `Refunded ${when}${method} (${paidAmount})`;
+        }
+        if (status === 'Partially Refunded') {
+            return `Paid ${when}${method} (${paidAmount}) · ${this.money(refunded, r.currencyCode)} refunded`;
+        }
+        if (status === 'Failed') {
+            // The gateway's own words when there are any, because "Failed" alone tells nobody
+            // whether to retry the card or chase the customer.
+            return r.failureReason ? `Failed ${when} — ${r.failureReason}` : `Failed ${when}`;
+        }
+        if (status === 'Captured') {
+            return `Paid ${when}${method}`;
+        }
+        return `${status} ${when}${method}`;
+    }
+
+    get transactionCount() {
+        return (this.requests || []).length;
+    }
+
+    get hasTransactions() {
+        return this.transactionCount > 0;
+    }
+
+    /** The settled rows, in one place, since both banner getters below need exactly this set. */
+    get settledRequests() {
+        return (this.requests || []).filter((r) => SETTLED_STATUSES.has(r.paymentStatus));
+    }
+
+    get collectedLabel() {
+        const settled = this.settledRequests;
+        if (!settled.length) {
+            return 'Collected';
+        }
+        /*
+         * Named by the month the most recent payment landed in rather than by today's month. On the
+         * 1st of a month those differ, and a banner reading "Collected in October, $0.00" over a
+         * list of September payments is worse than saying nothing.
+         */
+        const latest = settled.map((r) => new Date(r.processedDate || r.createdDate)).sort((a, b) => b - a)[0];
+        return `Collected in ${latest.toLocaleDateString(undefined, { month: 'long' })}`;
+    }
+
+    /**
+     * Net of refunds, counting only the statuses where money moved. Mixed currencies drop the
+     * figure rather than adding unlike numbers together - a total that is wrong is worse than none.
+     */
+    get collectedValue() {
+        const settled = this.settledRequests;
+        if (!settled.length) {
+            return this.money(0);
+        }
+        const currencies = new Set(settled.map((r) => r.currencyCode || 'USD'));
+        if (currencies.size > 1) {
+            return `${settled.length} payments, mixed currencies`;
+        }
+        const net = settled.reduce((sum, r) => sum + (Number(r.amount) || 0) - (Number(r.refundedAmount) || 0), 0);
+        return this.money(net, settled[0].currencyCode);
+    }
+
+    get transactionSummary() {
+        const rows = this.requests || [];
+        if (!rows.length) {
+            return 'No requests yet';
+        }
+        /*
+         * A capped list that does not say it is capped reads as the whole story. Saying so when the
+         * count lands exactly on the cap over-reports by one case - fifty requests and no more -
+         * and the sentence is still true then, which is the trade worth making.
+         */
+        const cap = rows.length >= ROW_CAP ? ' (most recent 50)' : '';
+        return `${rows.length} request${rows.length === 1 ? '' : 's'}${cap}`;
+    }
+
+    get refreshLabel() {
+        return this.refreshing ? 'Refreshing…' : 'Refresh';
+    }
+
+    // ---------------------------------------------------------------- refund modal
+
+    get showRefundModal() {
+        return !!this.refundRow;
+    }
+
+    get refundOriginalText() {
+        return this.refundRow ? this.money(this.refundRow.originalAmount, this.refundRow.currencyCode) : '';
+    }
+
+    get refundRemainingText() {
+        return this.refundRow ? this.money(this.refundRow.remaining, this.refundRow.currencyCode) : '';
+    }
+
+    get refundReasonOptions() {
+        return REFUND_REASONS.map((value) => ({ value, label: value }));
+    }
+
+    get cannotProcessRefund() {
+        if (this.refundBusy || !this.refundRow) {
+            return true;
+        }
+        const amount = Number(this.refundAmount);
+        return !(amount > 0) || amount > this.refundRow.remaining;
+    }
+
+    get processRefundLabel() {
+        if (this.refundBusy) {
+            return 'Processing…';
+        }
+        const amount = Number(this.refundAmount);
+        return amount > 0 ? `Refund ${this.money(amount, this.refundRow && this.refundRow.currencyCode)}` : 'Process Refund';
+    }
+
+    // ---------------------------------------------------------------- schedule payment modal
+
+    get scheduleMinLeadMinutes() {
+        return SCHEDULE_MIN_LEAD_MINUTES;
+    }
+
+    get cannotSubmitSchedule() {
+        if (this.scheduleBusy) {
+            return true;
+        }
+        return !(Number(this.scheduleAmount) > 0) || !this.scheduleWhen || !this.isValidEmail(this.scheduleEmail);
+    }
+
+    get scheduleSubmitLabel() {
+        if (this.scheduleBusy) {
+            return 'Scheduling…';
+        }
+        const amount = Number(this.scheduleAmount);
+        return amount > 0 ? `Schedule ${this.money(amount)}` : 'Schedule';
+    }
+
+    // ---------------------------------------------------------------- recurring payment modal
+
+    get recurringFrequencyOptions() {
+        return [
+            { value: 'Monthly', label: 'Monthly' },
+            { value: 'Half-Yearly', label: 'Half-Yearly' },
+            { value: 'Yearly', label: 'Yearly' }
+        ].map((f) => ({ ...f, css: this.chipClass(f.value === this.recurringFrequency) }));
+    }
+
+    get cannotSubmitRecurring() {
+        if (this.recurringBusy) {
+            return true;
+        }
+        return !(Number(this.recurringAmount) > 0) || !this.recurringFrequency || !this.isValidEmail(this.recurringEmail);
+    }
+
+    get recurringSubmitLabel() {
+        if (this.recurringBusy) {
+            return 'Setting up…';
+        }
+        const amount = Number(this.recurringAmount);
+        return amount > 0 ? `Set up ${this.money(amount)} recurring` : 'Set up recurring payment';
+    }
+
+    // ---------------------------------------------------------------- pay cash confirmation modal
+
+    get cashConfirmAmountText() {
+        return this.hasAmount ? this.money(Number(this.amount)) : this.money(0);
+    }
+
+    get cashConfirmSubmitLabel() {
+        return this.busy ? 'Recording…' : `Confirm ${this.cashConfirmAmountText} cash`;
+    }
+
+    // ---------------------------------------------------------------- handlers
+
+    handleTab(event) {
+        const tab = event.currentTarget.dataset.tab;
+        if (tab === this.activeTab) {
+            return;
+        }
+        this.activeTab = tab;
+        if (tab === TAB_TRANSACTIONS) {
+            // Payments land here from the payer's browser, not this one. Opening the tab is the
+            // only reliable signal that somebody wants the current answer.
+            this.refreshTransactions();
+        }
+    }
+
+    handleRefresh() {
+        this.refreshTransactions();
+    }
+
+    async refreshTransactions() {
+        if (this.refreshing || !this._wiredRequests) {
+            return;
+        }
+        this.refreshing = true;
+        try {
+            await refreshApex(this._wiredRequests);
+        } catch (e) {
+            this.transactionsError = this.readError(e, 'Something went wrong loading transactions.');
+        } finally {
+            this.refreshing = false;
+        }
+    }
+
+    handleOpenRefund(event) {
+        // The Refund button sits inside the now-clickable row - stop it from also toggling detail.
+        event.stopPropagation();
+        const paymentId = event.currentTarget.dataset.paymentId;
+        const row = this.transactionRows.find((r) => r.paymentId === paymentId);
+        if (!row) {
+            return;
+        }
+        this.refundRow = row;
+        this.refundAmount = row.remaining.toFixed(2);
+        this.refundReason = '';
+        this.refundError = undefined;
+        this.lockBodyScroll();
+    }
+
+    handleCloseRefund() {
+        if (this.refundBusy) {
+            return;
+        }
+        this.refundRow = undefined;
+        this.refundAmount = '';
+        this.refundReason = '';
+        this.refundError = undefined;
+        this.unlockBodyScroll();
+    }
+
+    handleRefundAmount(event) {
+        this.refundAmount = event.target.value;
+    }
+
+    handleRefundReason(event) {
+        this.refundReason = event.target.value;
+    }
+
+    async handleProcessRefund() {
+        const row = this.refundRow;
+        if (!row) {
+            return;
+        }
+        this.refundBusy = true;
+        this.refundError = undefined;
+        try {
+            const result = await refundPayment({
+                paymentId: row.paymentId,
+                refundAmount: Number(this.refundAmount),
+                reasonCode: this.refundReason || null
+            });
+            if (result.status === 'Processed') {
+                this.dispatchEvent(
+                    new ShowToastEvent({
+                        title: 'Refund processed',
+                        message: `${this.money(Number(this.refundAmount), row.currencyCode)} refunded on ${row.name}.`,
+                        variant: 'success'
+                    })
+                );
+                // Must clear the busy flag before closing - handleCloseRefund refuses to close
+                // while a refund is still in flight, and it is still flagged busy at this point.
+                this.refundBusy = false;
+                this.handleCloseRefund();
+                this.refreshTransactions();
+            } else {
+                // A gateway decline is a normal outcome, not an error - see PayForceRefundController.
+                // The payment balance is untouched, so the same modal can be retried or cancelled.
+                this.refundError = `${result.failureReason || 'The gateway declined this refund.'} The payment is unchanged and this can be tried again.`;
+            }
+        } catch (e) {
+            this.refundError = this.readError(e, 'Something went wrong processing the refund.');
+        } finally {
+            this.refundBusy = false;
+        }
+    }
+
+    /** Opens the Recurring Payment modal - its own amount, frequency and email, not the Schedule flow's. */
+    handleRecurring() {
+        this.showRecurringModal = true;
+        // The page's own amount, if there is one, is a reasonable starting point - same convention
+        // handleOpenSchedule uses.
+        this.recurringAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
+        this.recurringFrequency = '';
+        this.recurringDescription = this.message || '';
+        this.recurringEmail = '';
+        this.recurringError = undefined;
+        this.lockBodyScroll();
+    }
+
+    handleCloseRecurring() {
+        if (this.recurringBusy) {
+            return;
+        }
+        this.showRecurringModal = false;
+        this.recurringAmount = '';
+        this.recurringFrequency = '';
+        this.recurringDescription = '';
+        this.recurringEmail = '';
+        this.recurringError = undefined;
+        this.unlockBodyScroll();
+    }
+
+    handleRecurringAmount(event) {
+        this.recurringAmount = event.target.value;
+    }
+
+    handleRecurringFrequency(event) {
+        this.recurringFrequency = event.currentTarget.dataset.frequency;
+    }
+
+    handleRecurringDescription(event) {
+        this.recurringDescription = event.target.value;
+    }
+
+    handleRecurringEmail(event) {
+        this.recurringEmail = event.target.value;
+    }
+
+    async handleSubmitRecurring() {
+        if (!this.recurringFrequency) {
+            this.recurringError = 'Choose a billing frequency.';
+            return;
+        }
+        if (!this.isValidEmail(this.recurringEmail)) {
+            this.recurringError = 'Enter a valid email address.';
+            return;
+        }
+
+        this.recurringBusy = true;
+        this.recurringError = undefined;
+        try {
+            const result = await startRecurringPayment({
+                recordId: this.recordId,
+                amount: Number(this.recurringAmount),
+                currencyCode: this.currencyCode,
+                frequency: this.recurringFrequency,
+                description: this.recurringDescription,
+                email: this.recurringEmail
+            });
+            const figure = this.money(Number(this.recurringAmount));
+            const cadence = this.recurringFrequency.toLowerCase();
+            const note = result && result.deliveryNote ? ` ${result.deliveryNote}` : '';
+            this.dispatchEvent(
+                new ShowToastEvent({
+                    title: 'Recurring payment set up',
+                    message: `A Stripe checkout link to start ${figure} billed ${cadence} was sent to ${this.recurringEmail}.${note}`,
+                    variant: 'success'
+                })
+            );
+            // Must clear the busy flag before closing - handleCloseRecurring refuses to close while
+            // still in flight, and it is still flagged busy at this point.
+            this.recurringBusy = false;
+            this.handleCloseRecurring();
+            this.refreshTransactions();
+        } catch (e) {
+            this.recurringError = this.readError(e, 'Something went wrong setting up the recurring payment.');
+        } finally {
+            this.recurringBusy = false;
+        }
+    }
+
+    // Prevents the record page underneath from scrolling while a modal is open, so the modal
+    // (now centred within the scrim rather than pinned to the viewport) doesn't drift out of
+    // view as the background content moves.
+    lockBodyScroll() {
+        if (typeof document !== 'undefined' && document.body) {
+            document.body.style.overflow = 'hidden';
+        }
+    }
+
+    unlockBodyScroll() {
+        if (typeof document !== 'undefined' && document.body) {
+            document.body.style.overflow = '';
+        }
+    }
+
+    // The dialog box sits inside the clickable backdrop now (needed so CSS can centre it as a
+    // flex child); this stops a click inside the dialog from bubbling up and closing it.
+    stopModalClick(event) {
+        event.stopPropagation();
+    }
+
+    handleOpenSchedule() {
+        this.showScheduleModal = true;
+        // The page's own amount, if there is one, is a reasonable starting point - still a field in
+        // the modal, still editable, just not started blank when a figure is already in view.
+        this.scheduleAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
+        this.scheduleWhen = this.defaultScheduleWhen();
+        this.scheduleDescription = this.message || '';
+        this.scheduleEmail = '';
+        this.scheduleError = undefined;
+        this.lockBodyScroll();
+    }
+
+    handleCloseSchedule() {
+        if (this.scheduleBusy) {
+            return;
+        }
+        this.showScheduleModal = false;
+        this.scheduleAmount = '';
+        this.scheduleWhen = '';
+        this.scheduleDescription = '';
+        this.scheduleEmail = '';
+        this.scheduleError = undefined;
+        this.unlockBodyScroll();
+    }
+
+    handleScheduleAmount(event) {
+        this.scheduleAmount = event.target.value;
+    }
+
+    handleScheduleWhen(event) {
+        this.scheduleWhen = event.target.value;
+    }
+
+    handleScheduleDescription(event) {
+        this.scheduleDescription = event.target.value;
+    }
+
+    handleScheduleEmail(event) {
+        this.scheduleEmail = event.target.value;
+    }
+
+    async handleSchedulePayment() {
+        const when = this.parseScheduleWhen(this.scheduleWhen);
+        if (!when) {
+            this.scheduleError = 'Choose a valid date and time.';
+            return;
+        }
+        if (!this.isValidEmail(this.scheduleEmail)) {
+            this.scheduleError = 'Enter a valid email address.';
+            return;
+        }
+
+        this.scheduleBusy = true;
+        this.scheduleError = undefined;
+        try {
+            const result = await schedulePayment({
+                recordId: this.recordId,
+                amount: Number(this.scheduleAmount),
+                currencyCode: this.currencyCode,
+                scheduledFor: when.toISOString(),
+                description: this.scheduleDescription,
+                email: this.scheduleEmail
+            });
+            if (result && result.state === 'SUCCESS') {
+                this.dispatchEvent(
+                    new ShowToastEvent({
+                        title: 'Payment scheduled',
+                        message: 'The payment link will be emailed to ' + this.scheduleEmail + ' when it is sent.',
+                        variant: 'success'
+                    })
+                );
+            }
+            // Must clear the busy flag before closing - handleCloseSchedule refuses to close
+            // while scheduling is still in flight, and it is still flagged busy at this point.
+            this.scheduleBusy = false;
+            this.handleCloseSchedule();
+            this.refreshTransactions();
+        } catch (e) {
+            this.scheduleError = this.readError(e, 'Something went wrong scheduling the payment.');
+        } finally {
+            this.scheduleBusy = false;
+        }
+    }
+
+    isValidEmail(value) {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value || '');
+    }
+
+    /** Tomorrow, at the next full hour - a starting point nobody has to type out from scratch. */
+    defaultScheduleWhen() {
+        const d = new Date();
+        d.setDate(d.getDate() + 1);
+        d.setHours(d.getHours() + 1, 0, 0, 0);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    /**
+     * The <input type="datetime-local"> value has no timezone of its own - the browser hands back
+     * the wall-clock string the user typed. new Date(...) reads that as the browser's own local
+     * time, which is what the person picking it meant, and toISOString() downstream carries that
+     * exact instant to Apex rather than a string Apex would have to guess a timezone for.
+     */
+    parseScheduleWhen(value) {
+        if (!value) {
+            return null;
+        }
+        const d = new Date(value);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+
+    handleAmount(event) {
+        this.amount = event.target.value;
+    }
+
+    handleQuickAmount(event) {
+        this.amount = event.currentTarget.dataset.amount;
+    }
+
+    handleDays(event) {
+        this.days = event.currentTarget.dataset.days;
+    }
+
+    handleMessage(event) {
+        this.message = event.target.value;
+    }
+
+    // ---------------------------------------------------------------- recipient tokens
+
+    handleRecipientDraft(event) {
+        this.recipientDraft = event.target.value;
+    }
+
+    /**
+     * Enter and the separators people already type commit an address; Backspace on an empty box
+     * takes the last one back.
+     *
+     * Committing on separators rather than only on Enter is what makes a pasted list behave: the
+     * commas already between the addresses do the work without being explained.
+     */
+    handleRecipientKey(event) {
+        if (event.key === 'Enter' || event.key === ',' || event.key === ';' || event.key === 'Tab') {
+            if ((this.recipientDraft || '').trim()) {
+                event.preventDefault();
+                this.commitRecipients();
+            }
+            return;
+        }
+        if (event.key === 'Backspace' && !this.recipientDraft && this.recipients.length) {
+            this.recipients = this.recipients.slice(0, -1);
+        }
+    }
+
+    /* Whatever is half-typed when focus leaves still counts. Losing it silently is the bug. */
+    handleRecipientBlur() {
+        this.commitRecipients();
+    }
+
+    commitRecipients() {
+        const parts = (this.recipientDraft || '')
+            .split(/[,;\s]+/)
+            .map((r) => r.trim())
+            .filter((r) => r.length > 0);
+        if (parts.length) {
+            const merged = [...this.recipients];
+            parts.forEach((p) => {
+                if (!merged.includes(p)) {
+                    merged.push(p);
+                }
+            });
+            this.recipients = merged;
+        }
+        this.recipientDraft = '';
+    }
+
+    handleRemoveRecipient(event) {
+        // The × sits inside the clickable token strip, so this must not also focus the input.
+        event.stopPropagation();
+        const value = event.currentTarget.dataset.value;
+        this.recipients = this.recipients.filter((r) => r !== value);
+    }
+
+    handleFocusRecipient() {
+        const box = this.template.querySelector('.pf-gl-token-input');
+        if (box) {
+            box.focus();
+        }
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    async handleGenerate() {
+        // Anything still half-typed in the recipient box counts as a recipient.
+        this.commitRecipients();
+        this.busy = true;
+        this.error = undefined;
+        try {
+            this.result = await generateLink({
+                recordId: this.recordId,
+                amount: Number(this.amount),
+                currencyCode: this.currencyCode,
+                // Zero is the "No limit" sentinel the service reads as no expiry, rather than as a
+                // caller who chose nothing and gets the default window.
+                validDays: Number(this.days),
+                recipients: [...this.recipients],
+                message: this.message,
+                sendToType: this.sendToType
+            });
+            // The link just created a Payment_Request__c. The tab lists requests, so it is now one
+            // row out of date until something tells it otherwise.
+            this.refreshTransactions();
+        } catch (e) {
+            this.error = this.readError(e);
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    /** Opens the confirmation modal - the amount is stated there rather than armed on the button. */
+    handleOpenCashConfirm() {
+        this.showCashModal = true;
+        this.cashConfirmError = undefined;
+        this.lockBodyScroll();
+    }
+
+    handleCloseCashConfirm() {
+        if (this.busy) {
+            return;
+        }
+        this.showCashModal = false;
+        this.cashConfirmError = undefined;
+        this.unlockBodyScroll();
+    }
+
+    async handleConfirmCash() {
+        this.busy = true;
+        this.cashConfirmError = undefined;
+        this.error = undefined;
+        try {
+            const paid = await recordCashPayment({
+                recordId: this.recordId,
+                amount: Number(this.amount),
+                currencyCode: this.currencyCode,
+                note: this.message
+            });
+            this.cashResult = {
+                headline: `${this.money(paid.amount, paid.currencyCode)} recorded in cash`,
+                detail: `${paid.paymentName || 'The payment'} is ${paid.paymentStatus}, and its request is ${
+                    paid.requestStatus
+                }.`
+            };
+            this.dispatchEvent(
+                new ShowToastEvent({
+                    title: 'Cash payment recorded',
+                    message: `${this.money(paid.amount, paid.currencyCode)} recorded and added to the transaction list.`,
+                    variant: 'success'
+                })
+            );
+            // Must clear busy before closing - handleCloseCashConfirm refuses to close while busy.
+            this.busy = false;
+            this.handleCloseCashConfirm();
+            this.refreshTransactions();
+        } catch (e) {
+            this.cashConfirmError = this.readError(e);
+            this.busy = false;
+        }
+    }
+
+    handleSelectUrl(event) {
+        event.target.select();
+    }
+
+    handleCopy() {
+        const box = this.template.querySelector('.pf-gl-url input');
+        if (!box) {
+            return;
+        }
+        box.select();
+        /*
+         * The clipboard API needs a secure context and a permission the user may not have granted,
+         * and it rejects silently when it fails. execCommand is deprecated but works everywhere
+         * Lightning runs, so it is the fallback rather than leaving the button dead.
+         */
+        const done = () => {
+            this.copied = true;
+            setTimeout(() => {
+                this.copied = false;
+            }, 2000);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(box.value).then(done, () => {
+                document.execCommand('copy');
+                done();
+            });
+        } else {
+            document.execCommand('copy');
+            done();
+        }
+    }
+
+    handleAnother() {
+        this.result = undefined;
+        this.cashResult = undefined;
+        this.error = undefined;
+        this.recipients = [];
+        this.recipientDraft = '';
+        this.message = '';
+        this.copied = false;
+        this.sendToType = 'Guest';
+        this.selectedCommunityUserIds = [];
+        this.communityDropdownOpen = false;
+    }
+
+    // ---------------------------------------------------------------- formatting
+
+    money(value, currencyCode) {
+        if (value === null || value === undefined || value === '') {
+            return '—';
+        }
+        return new Intl.NumberFormat(undefined, {
+            style: 'currency',
+            currency: currencyCode || this.currencyCode,
+            maximumFractionDigits: 2
+        }).format(Number(value));
+    }
+
+    shortDate(iso) {
+        if (!iso) {
+            return 'recently';
+        }
+        return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    }
+
+    /** Full date and time, for the expanded row detail rather than the one-line summary. */
+    fullDate(iso) {
+        if (!iso) {
+            return '—';
+        }
+        return new Date(iso).toLocaleString(undefined, {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit'
+        });
+    }
+
+    readError(error, fallback) {
+        return (
+            error?.body?.message ||
+            error?.body?.pageErrors?.[0]?.message ||
+            error?.message ||
+            fallback ||
+            'Something went wrong raising the link.'
+        );
+    }
+}

@@ -1,0 +1,341 @@
+/**
+ * PayForceRecurringPaymentService
+ * --------------------------------
+ * Sets up and cancels a Stripe subscription against a Payment_Request__c.
+ *
+ * WHY Payment_Request__c, Recurring_Payment__c AND Payment_Link__c ALL THREE
+ *   Payment_Request__c is the same "an ask for money" record every other flow raises - it is what
+ *   makes the setup show up on the Transactions tab alongside one-off links and cash. Recurring_Payment__c
+ *   is the standing subscription behind it: it outlives the request, tracks Stripe's own subscription
+ *   id, and is what future billing cycles (invoice.paid) update. Payment_Link__c is reused rather than
+ *   invented a second time, exactly the way generateLink already pairs one with every Payment_Request__c -
+ *   here it carries the Stripe Checkout Session URL the payer uses to authorise the subscription, so a
+ *   record page that already knows how to show "the link raised for this request" needs no new branch
+ *   for the recurring case.
+ *
+ * THIS CLASS NEVER CHARGES A CARD ITSELF
+ *   startRecurringPayment only creates the standing records and asks Stripe to open a Checkout Session.
+ *   Nothing is billed until the payer completes that Checkout page, and every billing cycle after the
+ *   first is entirely Stripe's own clock - GatewayForce learns about it from the
+ *   PayForceStripeSubscriptionWebhookController webhook, not by polling or scheduling anything here.
+ *
+ * ONLY STRIPE IS WIRED, LIKE PayForceGatewayService.refund()
+ *   Subscriptions are a Stripe Billing concept with no agreed cross-gateway shape, so a merchant on
+ *   another gateway is told so plainly rather than being handed a silently-broken flow.
+ *
+ * SHARING
+ *   `with sharing`, per UNIVERSAL RULE 8 (see PayForceScheduledPaymentService). Every caller here is an
+ *   authenticated internal user setting up or cancelling a subscription against a record they are
+ *   looking at; there is no guest path into this class. The inbound webhook that reacts to Stripe's own
+ *   billing events lives in PayForceStripeSubscriptionWebhookController instead, `without sharing`, for
+ *   the same reason PayForceWebhookResource is.
+ */
+public with sharing class PayForceRecurringPaymentService {
+    private static final String DEFAULT_CURRENCY = 'USD';
+
+    // ================================================================================
+    // DEPLOYED PICKLIST VALUES
+    // Recurring_Payment__c.Frequency__c and Recurring_Payment__c.Status__c are restricted, so an
+    // unrecognised value is rejected by the platform rather than silently stored.
+    // ================================================================================
+
+    private static final String REQUEST_STATUS_SENT = 'Sent';
+    private static final String RECURRING_STATUS_PENDING = 'Pending Setup';
+    private static final String RECURRING_STATUS_CANCELLED = 'Cancelled';
+    private static final String PAYMENT_TYPE_RECURRING = 'Recurring';
+    private static final String LINK_STATUS_ACTIVE = 'Active';
+
+    private static final Set<String> FREQUENCIES = new Set<String>{ 'Monthly', 'Half-Yearly', 'Yearly' };
+
+    private static final String NO_MERCHANT_MESSAGE = 'No merchant is set up yet. Finish the Configuration Hub first.';
+    private static final String BAD_AMOUNT_MESSAGE = 'Enter an amount greater than zero.';
+    private static final String BAD_FREQUENCY_MESSAGE = 'Choose a billing frequency.';
+    private static final String BAD_EMAIL_MESSAGE = 'Enter a valid email address.';
+    private static final String NOT_FOUND_MESSAGE = 'That recurring payment no longer exists, or you do not have access to it.';
+
+    /** Namespaced when deployed, unprefixed in source - see PayForceLinkService.checkoutUrl. */
+    private static final String INTERNAL_CHECKOUT_PATH = '/lightning/n/GatewayForce__PayForce_Checkout';
+
+    // ================================================================================
+    // WRAPPER
+    // ================================================================================
+
+    public class RecurringPaymentResult {
+        @AuraEnabled public Id recurringPaymentId;
+        @AuraEnabled public Id paymentRequestId;
+        @AuraEnabled public Id paymentLinkId;
+        @AuraEnabled public String checkoutUrl;
+        @AuraEnabled public String frequency;
+        @AuraEnabled public Decimal amount;
+        @AuraEnabled public String currencyCode;
+        @AuraEnabled public String deliveryNote;
+    }
+
+    // ================================================================================
+    // startRecurringPayment
+    // ================================================================================
+
+    /**
+     * @param recordId    the record the subscription is being raised from. Null is allowed - the app
+     *                    page has no record - producing an unattached request, same as generateLink.
+     * @param frequency   Monthly, Half-Yearly or Yearly - Recurring_Payment__c.Frequency__c.
+     * @param email       where the checkout link is emailed, and the address Stripe bills going forward.
+     *
+     * ORDER OF OPERATIONS - CALLOUT BEFORE ANY DML
+     *   The Stripe callout happens first, before a single record is inserted. Apex refuses a callout
+     *   once there is uncommitted DML pending in the same transaction ("You have uncommitted work
+     *   pending"), so creating Payment_Request__c/Recurring_Payment__c first and only then asking
+     *   Stripe to open a Checkout Session - the sequence the correlating metadata would otherwise
+     *   want - is not legal in one transaction. PayForceCheckoutController.authorizePayment already
+     *   settled this the same way: query, then callout, then DML, in that order. Correlating the
+     *   later checkout.session.completed webhook back to this record therefore does not use Stripe
+     *   metadata (which would need an Id that does not exist yet) - it uses the Checkout Session id
+     *   itself, stamped onto Recurring_Payment__c.Stripe_Checkout_Session_Id__c at insert time and
+     *   looked up by PayForceStripeSubscriptionWebhookController.applyCheckoutCompleted.
+     *
+     *   One consequence: if Stripe refuses the session, nothing is written at all - there is no
+     *   half-created record to clean up or retry from, the same way PayForceCheckoutController.startCheckout
+     *   leaves no trace of a session Stripe never opened.
+     */
+    @AuraEnabled
+    public static RecurringPaymentResult startRecurringPayment(
+        Id recordId, Decimal amount, String currencyCode, String frequency, String description, String email
+    ) {
+        if (amount == null || amount <= 0) {
+            throw new AuraHandledException(BAD_AMOUNT_MESSAGE);
+        }
+        if (!FREQUENCIES.contains(frequency)) {
+            throw new AuraHandledException(BAD_FREQUENCY_MESSAGE);
+        }
+        if (String.isBlank(email) || !Pattern.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$', email)) {
+            throw new AuraHandledException(BAD_EMAIL_MESSAGE);
+        }
+
+        Merchant__c merchant = PayForceLinkService.defaultMerchant();
+        if (merchant == null) {
+            throw new AuraHandledException(NO_MERCHANT_MESSAGE);
+        }
+
+        Gateway_Connection__c gateway = resolveStripeGateway(merchant.Id);
+
+        Decimal booked = amount.setScale(2, System.RoundingMode.HALF_UP);
+        String resolvedCurrency = resolveCurrency(currencyCode);
+        String cleanEmail = email.trim();
+
+        String base = URL.getOrgDomainUrl().toExternalForm() + INTERNAL_CHECKOUT_PATH;
+        // Stripe substitutes the real session id into this placeholder on the way back, mirroring
+        // PayForceCheckoutController.startCheckout's success URL.
+        String success = base + '?c__recurringSession={CHECKOUT_SESSION_ID}';
+        String cancel = base + '?c__recurringCancelled=1';
+
+        // No Payment_Request__c/Recurring_Payment__c Id exists yet - see the method header - so
+        // nothing is put in Stripe's metadata here. The description falls back to the merchant name
+        // alone for the same reason: Payment_Request__c.Name is an AutoNumber, assigned only on insert.
+        PayForceStripeSubscriptionAdapter.SubscriptionSessionResult session =
+            PayForceStripeSubscriptionAdapter.createCheckoutSession(
+                gateway.Named_Credential_API_Name__c, booked, resolvedCurrency, frequency,
+                describeFor(merchant, description), success, cancel, cleanEmail, null, null
+            );
+
+        if (!session.success) {
+            throw new AuraHandledException('Could not start the subscription: ' +
+                (String.isBlank(session.errorMessage) ? 'Stripe did not return a checkout link.' : session.errorMessage));
+        }
+
+        Payment_Request__c request = new Payment_Request__c(
+            Merchant__c = merchant.Id,
+            Amount__c = booked,
+            Message__c = description,
+            Status__c = REQUEST_STATUS_SENT,
+            Delivery_Channel__c = 'Email',
+            Recipient_Email__c = cleanEmail,
+            Payment_Type__c = PAYMENT_TYPE_RECURRING,
+            Sent_Date__c = System.now()
+        );
+        if (recordId != null) {
+            request.Related_Record_Id__c = String.valueOf(recordId);
+        }
+        insert request;
+
+        Recurring_Payment__c recurring = new Recurring_Payment__c(
+            Merchant__c = merchant.Id,
+            Payment_Request__c = request.Id,
+            Frequency__c = frequency,
+            Status__c = RECURRING_STATUS_PENDING,
+            Amount__c = booked,
+            Currency__c = resolvedCurrency,
+            Recipient_Email__c = cleanEmail,
+            Description__c = description,
+            Stripe_Checkout_Session_Id__c = session.sessionId
+        );
+        if (recordId != null) {
+            recurring.Related_Record_Id__c = String.valueOf(recordId);
+        }
+        insert recurring;
+
+        /*
+         * Payment_Link__c reused as the record of "the link raised for this request", the way
+         * generateLink always pairs one with its Payment_Request__c. Link_Token__c is stamped with
+         * the Stripe Checkout Session id rather than a fresh platform token: nothing routes back
+         * through PayForceCheckoutController.findLinkByToken for a subscription checkout - the payer
+         * goes straight to Stripe's own hosted page at Link_Token_URL__c - so this token exists for
+         * record-keeping and cross-reference, not as a bearer credential PayForceCheckoutController
+         * will ever look up.
+         */
+        Payment_Link__c link = new Payment_Link__c(
+            Merchant__c = merchant.Id,
+            Payment_Request__c = request.Id,
+            Link_Token__c = session.sessionId,
+            Link_Token_URL__c = session.url,
+            Status__c = LINK_STATUS_ACTIVE,
+            Delivery_Channel__c = 'Email',
+            Recipient_User_Type__c = 'Guest',
+            Use_Count__c = 0,
+            Max_Allowed_Uses__c = 1
+        );
+        insert link;
+
+        RecurringPaymentResult out = new RecurringPaymentResult();
+        out.recurringPaymentId = recurring.Id;
+        out.paymentRequestId = request.Id;
+        out.paymentLinkId = link.Id;
+        out.checkoutUrl = session.url;
+        out.frequency = frequency;
+        out.amount = booked;
+        out.currencyCode = resolvedCurrency;
+        out.deliveryNote = sendCheckoutEmail(merchant, cleanEmail, session.url, booked, resolvedCurrency, frequency, description);
+
+        PayForceAuditLogger.log(
+            'Create',
+            recurring.Id,
+            'Recurring_Payment__c',
+            'Recurring payment of ' + resolvedCurrency + ' ' + booked.format() + ' (' + frequency +
+                ') set up and a Stripe checkout link sent to start it. ' + out.deliveryNote
+        );
+
+        return out;
+    }
+
+    // ================================================================================
+    // cancelRecurringPayment
+    // ================================================================================
+
+    /** Cancels the Stripe subscription, if one was ever created, and moves the record to Cancelled. */
+    @AuraEnabled
+    public static void cancelRecurringPayment(Id recurringPaymentId) {
+        if (recurringPaymentId == null) {
+            throw new AuraHandledException('Select a recurring payment first.');
+        }
+
+        List<Recurring_Payment__c> found = [
+            SELECT Id, Status__c, Stripe_Subscription_Id__c, Merchant__c
+            FROM Recurring_Payment__c
+            WHERE Id = :recurringPaymentId
+            LIMIT 1
+        ];
+        if (found.isEmpty()) {
+            throw new AuraHandledException(NOT_FOUND_MESSAGE);
+        }
+        Recurring_Payment__c recurring = found[0];
+
+        // A subscription that never finished Checkout has no Stripe subscription id yet - there is
+        // nothing on Stripe's side to cancel, only the local record to close out.
+        if (String.isNotBlank(recurring.Stripe_Subscription_Id__c)) {
+            Gateway_Connection__c gateway = resolveStripeGateway(recurring.Merchant__c);
+            PayForceStripeSubscriptionAdapter.SubscriptionResult result = PayForceStripeSubscriptionAdapter.cancelSubscription(
+                gateway.Named_Credential_API_Name__c, recurring.Stripe_Subscription_Id__c
+            );
+            if (!result.success) {
+                throw new AuraHandledException('Could not cancel the subscription with Stripe: ' +
+                    (String.isBlank(result.errorMessage) ? 'unknown error.' : result.errorMessage));
+            }
+        }
+
+        update new Recurring_Payment__c(
+            Id = recurringPaymentId, Status__c = RECURRING_STATUS_CANCELLED, Cancelled_Date__c = Date.today()
+        );
+        PayForceAuditLogger.log('Update', recurringPaymentId, 'Recurring_Payment__c', 'Recurring payment cancelled.');
+    }
+
+    // ================================================================================
+    // HELPERS
+    // ================================================================================
+
+    /** As PayForceGatewayService.refund() requires Stripe - subscriptions are a Stripe Billing concept. */
+    private static Gateway_Connection__c resolveStripeGateway(Id merchantId) {
+        Gateway_Connection__c gateway;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(merchantId);
+        } catch (PayForceGatewayService.GatewayException e) {
+            throw new AuraHandledException(e.getMessage());
+        }
+        if (!PayForceStripeAdapter.GATEWAY_NAME.equalsIgnoreCase(gateway.Gateway_Name__c)) {
+            throw new AuraHandledException(
+                'Recurring payments through GatewayForce are only wired for Stripe. This merchant is on ' +
+                    gateway.Gateway_Name__c + '.'
+            );
+        }
+        return gateway;
+    }
+
+    /**
+     * What the payer sees as the line item on the Stripe Checkout page. Mirrors
+     * PayForceCheckoutController.describeFor, but pairs the merchant with the caller's own
+     * description rather than a Payment_Request__c Name - see the method header on startRecurringPayment
+     * for why the request does not exist yet at the point this is built.
+     */
+    private static String describeFor(Merchant__c merchant, String description) {
+        if (String.isNotBlank(merchant?.Name) && String.isNotBlank(description)) {
+            return merchant.Name + ' - ' + description;
+        }
+        return String.isNotBlank(merchant?.Name) ? merchant.Name : 'Recurring payment';
+    }
+
+    private static String resolveCurrency(String currencyCode) {
+        return String.isBlank(currencyCode) ? DEFAULT_CURRENCY : currencyCode.trim().toUpperCase();
+    }
+
+    /**
+     * Emails the Stripe checkout link that starts the subscription. Styled the same way
+     * PayForceLinkService.deliver() emails a one-off link - plain text, sent after every record has
+     * already committed - but kept as its own method rather than calling into that private helper,
+     * since deliver() also stamps Payment_Request__c.Status__c/Sent_Date__c in a way tuned for the
+     * one-off flow (this request is stamped Sent up front, at insert, instead).
+     */
+    private static String sendCheckoutEmail(
+        Merchant__c merchant, String recipient, String checkoutUrl,
+        Decimal amount, String currencyCode, String frequency, String description
+    ) {
+        String subject = 'Set up your recurring payment to ' + merchant.Name;
+        String body =
+            'Hello,\n\n' +
+            merchant.Name + ' has requested a recurring payment of ' +
+            currencyCode + ' ' + amount.setScale(2).format() + ', billed ' + frequency.toLowerCase() + '.\n\n' +
+            (String.isBlank(description) ? '' : description + '\n\n') +
+            'Set it up securely here:\n' + checkoutUrl + '\n\n' +
+            'You will be charged automatically each billing period until this is cancelled. If you were ' +
+            'not expecting this, you can ignore it. No card details are ever stored by ' + merchant.Name + '.\n';
+
+        Messaging.SingleEmailMessage mail = new Messaging.SingleEmailMessage();
+        mail.setToAddresses(new List<String>{ recipient });
+        mail.setSubject(subject);
+        mail.setPlainTextBody(body);
+        mail.setSaveAsActivity(false);
+
+        try {
+            List<Messaging.SendEmailResult> results =
+                Messaging.sendEmail(new List<Messaging.SingleEmailMessage>{ mail }, false);
+            if (!results.isEmpty() && results[0].isSuccess()) {
+                return 'Sent to ' + recipient + '.';
+            }
+            String reason = (results.isEmpty() || results[0].getErrors().isEmpty())
+                ? 'the platform rejected it'
+                : results[0].getErrors()[0].getMessage();
+            return 'The checkout link was created but the email did not go out: ' + reason +
+                ' Copy the link and send it yourself.';
+        } catch (Exception e) {
+            return 'The checkout link was created but the email did not go out: ' + e.getMessage() +
+                ' Copy the link and send it yourself.';
+        }
+    }
+}

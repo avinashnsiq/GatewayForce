@@ -1,0 +1,162 @@
+@import 'c/payforceStyles';
+
+/* Panel head, matching the prototype: no rule beneath it, 16px of air, action pinned right. */
+.pf-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+.pf-panel-head h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--pf-ink);
+}
+.pf-panel-head .pf-sub {
+    margin: 4px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--pf-ink-3);
+}
+
+/* ---------------- area chart ---------------- */
+
+.pf-area {
+    width: 100%;
+    height: 250px;
+}
+.pf-grid-line {
+    stroke: var(--pf-line-2);
+    stroke-width: 1;
+}
+.pf-axis-label {
+    fill: var(--pf-ink-3);
+    font-size: 10px;
+    font-weight: 500;
+}
+.pf-area-fill {
+    fill: url(#pfAreaFill);
+}
+.pf-area-line {
+    fill: none;
+    stroke: var(--pf-accent);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+.pf-sw-blue {
+    background: var(--pf-accent);
+}
+
+/* ---------------- donut ---------------- */
+
+.pf-donut-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 4px 0 14px;
+}
+.pf-donut {
+    width: 170px;
+    height: 170px;
+    /* Start the first slice at twelve o'clock rather than three. */
+    transform: rotate(-90deg);
+}
+.pf-donut circle {
+    transition: stroke-dasharray 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+    .pf-donut circle {
+        transition: none;
+    }
+}
+
+/* ---------------- activity ---------------- */
+
+.pf-activity-body {
+    min-width: 0;
+    flex: 1;
+}
+.pf-activity-row .pf-a-when {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--pf-ink-3);
+    font-weight: 600;
+    white-space: nowrap;
+    padding-left: 10px;
+}
+
+/* ---------------- quick actions ---------------- */
+
+/*
+ * Sit at the top of the grid row instead of stretching to it.
+ *
+ * pf-split-8-4 is a grid, and a grid item stretches to the tallest in its row by default. Recent
+ * Activity is six rows tall, so this card inherited that height and drew 260px of empty white
+ * under four tiles. Scoped to this card rather than the shared container, which the Roles page
+ * and the chart row above also use.
+ */
+.pf-card-fit {
+    align-self: start;
+}
+
+/* ---------------- create link dialog ---------------- */
+
+.pf-modal-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(16, 18, 24, 0.42);
+}
+
+.pf-modal {
+    position: fixed;
+    z-index: 91;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 64px);
+    display: flex;
+    flex-direction: column;
+    background: var(--pf-surface);
+    border: 1px solid var(--pf-line);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px -12px rgba(16, 18, 24, 0.45);
+}
+
+.pf-modal-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--pf-line);
+}
+.pf-modal-head h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+.pf-modal-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--pf-ink-3); }
+
+.pf-modal-x {
+    margin-left: auto;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--pf-ink-3);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+.pf-modal-x:hover { background: var(--pf-sunk); color: var(--pf-ink); }
+.pf-modal-x:focus-visible { outline: 2px solid var(--pf-accent); outline-offset: 2px; }
+
+/* The form inside can run long, so the body scrolls rather than the dialog growing off-screen. */
+.pf-modal-body {
+    padding: 16px 18px 18px;
+    overflow-y: auto;
+}

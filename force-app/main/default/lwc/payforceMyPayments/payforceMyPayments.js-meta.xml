@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>true</isExposed>
+    <masterLabel>GatewayForce My Payments</masterLabel>
+    <description>A signed-in payer's own payments, and a way to ask for a refund on one.</description>
+    <targets>
+        <!--
+            Experience Cloud only. This component is for the payer, and the payer only exists on
+            the site; the merchant has payforceTransactions, which shows the whole org.
+        -->
+        <target>lightningCommunity__Page</target>
+        <target>lightningCommunity__Default</target>
+    </targets>
+</LightningComponentBundle>

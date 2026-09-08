@@ -1,0 +1,151 @@
+<template>
+    <div class="pf-page">
+        <div class="pf-head">
+            <div>
+                <h1>Settlements</h1>
+                <p class="pf-sub">What the gateway said it would pay, against what actually landed.</p>
+            </div>
+            <div class="pf-head-actions">
+                <template if:true={mismatchCount}>
+                    <span class="pf-badge pf-danger">{mismatchCount} mismatched</span>
+                </template>
+            </div>
+        </div>
+
+        <template if:true={error}>
+            <p class="pf-error">{error}</p>
+        </template>
+        <template if:true={notice}>
+            <p class="pf-note">{notice}</p>
+        </template>
+
+        <div class="pf-card" style="margin-bottom: 18px">
+            <div class="pf-card-head">
+                <div>
+                    <h2>Expected against deposited</h2>
+                    <p class="pf-sub">Last 14 days</p>
+                </div>
+                <div class="pf-chart-key">
+                    <span><i class="pf-key-exp"></i>Expected</span>
+                    <span><i class="pf-key-dep"></i>Deposited</span>
+                </div>
+            </div>
+            <div class="pf-card-pad">
+                <template if:true={hasChart}>
+                    <svg
+                        class="pf-chart"
+                        viewBox={chart.viewBox}
+                        role="img"
+                        aria-label="Expected against deposited settlement amounts for the last fourteen days"
+                    >
+                        <line class="pf-axis" x1="0" y1={chart.axisY} x2={chart.axisX2} y2={chart.axisY}></line>
+                        <template for:each={chart.groups} for:item="g">
+                            <g key={g.key}>
+                                <rect class="pf-bar" x={g.expX} y={g.expY} width={g.width} height={g.expH} rx="2">
+                                    <title>{g.expTitle}</title>
+                                </rect>
+                                <rect class="pf-bar-2" x={g.depX} y={g.depY} width={g.width} height={g.depH} rx="2">
+                                    <title>{g.depTitle}</title>
+                                </rect>
+                                <template if:true={g.showLabel}>
+                                    <text class="pf-tick" x={g.labelX} y={chart.labelY} text-anchor="middle">
+                                        {g.label}
+                                    </text>
+                                </template>
+                            </g>
+                        </template>
+                    </svg>
+                </template>
+                <template if:false={hasChart}>
+                    <div class="pf-empty">
+                        <strong>No settlement data yet</strong>
+                        Batches appear once the gateway starts paying out.
+                    </div>
+                </template>
+            </div>
+        </div>
+
+        <div class="pf-card">
+            <div class="pf-filters">
+                <div class="pf-field">
+                    <label for="set-status">Reconciliation status</label>
+                    <select id="set-status" onchange={handleStatus}>
+                        <template for:each={statusOptions} for:item="opt">
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        </template>
+                    </select>
+                </div>
+            </div>
+
+            <template if:true={isLoading}>
+                <div class="pf-loading"><span class="pf-spinner"></span>Loading batches…</div>
+            </template>
+
+            <template if:false={isLoading}>
+                <template if:true={hasRows}>
+                    <div class="pf-table-wrap">
+                        <table class="pf-table">
+                            <thead>
+                                <tr>
+                                    <th>Batch</th>
+                                    <th>Merchant</th>
+                                    <th>Date</th>
+                                    <th>Gateway</th>
+                                    <th class="pf-num">Expected</th>
+                                    <th class="pf-num">Deposited</th>
+                                    <th class="pf-num">Variance</th>
+                                    <th>Status</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={rows} for:item="row">
+                                    <tr key={row.id}>
+                                        <td class="pf-strong">{row.name}</td>
+                                        <td>{row.merchantName}</td>
+                                        <td>{row.batchText}</td>
+                                        <td>{row.gateway}</td>
+                                        <td class="pf-num">{row.expectedText}</td>
+                                        <td class="pf-num">{row.depositedText}</td>
+                                        <td class={row.varianceClass}>{row.varianceText}</td>
+                                        <td><span class={row.tone}>{row.status}</span></td>
+                                        <td>
+                                            <button
+                                                class="pf-btn pf-btn-ghost pf-btn-sm"
+                                                data-id={row.id}
+                                                onclick={handleReconcile}
+                                                disabled={row.busy}
+                                            >
+                                                <template if:true={row.busy}>Checking…</template>
+                                                <template if:false={row.busy}>Reconcile</template>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pf-pager">
+                        <span>{rangeText}</span>
+                        <div class="pf-pager-btns">
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handlePrevious} disabled={noPrevious}>
+                                Previous
+                            </button>
+                            <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleNext} disabled={noNext}>
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                </template>
+
+                <template if:false={hasRows}>
+                    <div class="pf-empty">
+                        <strong>No settlement batches</strong>
+                        A batch is created for each merchant and payout date once payments are captured.
+                    </div>
+                </template>
+            </template>
+        </div>
+    </div>
+</template>
