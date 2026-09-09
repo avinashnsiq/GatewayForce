@@ -1332,7 +1332,8 @@
    .pf-preview-full class) is untouched by every rule below. */
 .pf-preview.pf-preview-full {
     justify-content: center;
-    padding: 48px 24px;
+    /* Top padding clears the absolutely-positioned .pf-preview-modal-head bar above. */
+    padding: 76px 24px 32px;
 }
 .pf-preview-full .pf-pv-section {
     width: 100%;
@@ -1340,27 +1341,37 @@
 }
 @media (max-width: 640px) {
     .pf-preview.pf-preview-full {
-        padding: 24px 14px;
+        padding: 68px 14px 24px;
     }
     .pf-preview-full .pf-pv-section {
         max-width: 100%;
     }
 }
+/*
+ * Absolute, not sticky: it only ever renders inside .pf-preview-full (see the if:true guard in
+ * the template), whose content below is now vertically centered rather than stacked from the top
+ * - sticky's "stick to the scrollport" only kicks in once flow position scrolls past it, and a
+ * centered, shorter-than-viewport stack never does, leaving both this bar and its close button
+ * unreachable. Pinned to the popup's own top edge instead, it stays in the same place regardless
+ * of how tall the centered content is or whether it scrolls.
+ */
 .pf-preview-modal-head {
-    position: sticky;
+    position: absolute;
     top: 0;
+    left: 0;
+    right: 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    width: 100%;
-    padding: 4px 4px 10px;
+    padding: 14px 20px;
     font-size: 11.5px;
     font-weight: 800;
     color: var(--pv-card, #355872);
-    z-index: 2;
+    z-index: 3;
     cursor: move;
     user-select: none;
-    background: inherit;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(6px);
 }
 .pf-preview-close {
     background: rgba(0, 0, 0, 0.12);
