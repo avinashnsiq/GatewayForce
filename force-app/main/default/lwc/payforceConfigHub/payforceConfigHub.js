@@ -962,15 +962,8 @@ export default class PayforceConfigHub extends LightningElement {
         return !!(this.design && this.design.logoUrl);
     }
 
-    /* Full-screen preview modal */
+    /* Full-screen preview modal - a native <dialog>, see payforceConfigHub.css on why. */
     showFullPreview = false;
-    previewOffsetX = 0;
-    previewOffsetY = 0;
-    _dragging = false;
-    _dragStartX = 0;
-    _dragStartY = 0;
-    _dragOriginX = 0;
-    _dragOriginY = 0;
     _bodyOverflow = null;
 
     /* Order of the top-level blocks and the rows inside the payment card, both user-arrangeable. */
@@ -981,26 +974,23 @@ export default class PayforceConfigHub extends LightningElement {
     dragOverSectionId = null;
     dragOverRowId = null;
 
-    get previewClass() {
-        return this.showFullPreview ? 'pf-preview pf-preview-full' : 'pf-preview';
-    }
-
-    /* Theme vars from previewStyle plus the live drag offset, so one style attribute covers both. */
-    get combinedPreviewStyle() {
-        const base = this.previewStyle;
-        return this.showFullPreview
-            ? `${base};transform:translate(calc(-50% + ${this.previewOffsetX}px), calc(-50% + ${this.previewOffsetY}px))`
-            : base;
-    }
-
+    /**
+     * Opens the popup by calling showModal() on the <dialog> itself - the browser call that
+     * promotes it into the top layer, above everything in the document including whatever
+     * Lightning Experience's own transformed container would otherwise trap it inside. The
+     * dialog is always present in the template (see payforceConfigHub.html); .showModal() is
+     * what actually makes it visible, not an if:true.
+     */
     handleOpenFullPreview() {
         this.showFullPreview = true;
-        this.previewOffsetX = 0;
-        this.previewOffsetY = 0;
         /* Lock page scroll so the overlay reads as a true full-page layer, not just a viewport-sized box. */
         if (typeof document !== 'undefined' && document.body) {
             this._bodyOverflow = document.body.style.overflow;
             document.body.style.overflow = 'hidden';
+        }
+        const dialog = this.template.querySelector('.pf-preview-dialog');
+        if (dialog && typeof dialog.showModal === 'function' && !dialog.open) {
+            dialog.showModal();
         }
     }
 
@@ -1013,31 +1003,23 @@ export default class PayforceConfigHub extends LightningElement {
         if (typeof document !== 'undefined' && document.body) {
             document.body.style.overflow = this._bodyOverflow || '';
         }
+        const dialog = this.template.querySelector('.pf-preview-dialog');
+        if (dialog && dialog.open) {
+            dialog.close();
+        }
     }
 
-    /* Drag the popup anywhere on screen from its header bar. */
-    handlePreviewDragStart = (event) => {
-        this._dragging = true;
-        this._dragStartX = event.clientX;
-        this._dragStartY = event.clientY;
-        this._dragOriginX = this.previewOffsetX;
-        this._dragOriginY = this.previewOffsetY;
-        window.addEventListener('mousemove', this.handlePreviewDragMove);
-        window.addEventListener('mouseup', this.handlePreviewDragEnd);
-    };
-
-    handlePreviewDragMove = (event) => {
-        if (!this._dragging) {
-            return;
+    /**
+     * The dialog's own native close event - fires for the x button (handleCloseFullPreview
+     * calls dialog.close() directly, which raises this too) but also for the Escape key, which
+     * the browser handles entirely on its own without ever calling handleCloseFullPreview. The
+     * guard keeps the two paths from fighting: if state is already closed, there is nothing left
+     * to reconcile.
+     */
+    handlePreviewDialogClosed = () => {
+        if (this.showFullPreview) {
+            this.handleCloseFullPreview();
         }
-        this.previewOffsetX = this._dragOriginX + (event.clientX - this._dragStartX);
-        this.previewOffsetY = this._dragOriginY + (event.clientY - this._dragStartY);
-    };
-
-    handlePreviewDragEnd = () => {
-        this._dragging = false;
-        window.removeEventListener('mousemove', this.handlePreviewDragMove);
-        window.removeEventListener('mouseup', this.handlePreviewDragEnd);
     };
 
     /** Moves draggedId to sit at targetId's position within order, returning a new array. */

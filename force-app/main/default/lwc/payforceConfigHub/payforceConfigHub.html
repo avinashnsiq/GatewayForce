@@ -775,15 +775,9 @@
                                         <c-payforce-icon name="chartLine" size="12"></c-payforce-icon>Preview
                                     </button>
                                 </p>
-                                <div class="pf-preview-scrim" if:true={showFullPreview} onclick={handleCloseFullPreview}></div>
-                                <div class={previewClass} style={combinedPreviewStyle}>
-                                    <template if:true={showFullPreview}>
-                                        <div class="pf-preview-modal-head" onmousedown={handlePreviewDragStart}>
-                                            <span>Live preview &middot; drag header to move &middot; drag elements to reorder</span>
-                                            <button class="pf-preview-close" type="button" onclick={handleCloseFullPreview} aria-label="Close preview">&times;</button>
-                                        </div>
-                                    </template>
-
+                                <!-- The full-page popup lives in its own <dialog> below, not here - see the CSS
+                                     for why an ordinary div can't cover the whole screen inside Lightning. -->
+                                <div class="pf-preview" style={previewStyle}>
                                     <template for:each={previewSections} for:item="sec">
                                         <div key={sec.key} data-id={sec.id} class={sec.wrapCls}
                                              draggable={showFullPreview}
@@ -902,6 +896,132 @@
                                 </div>
                                 <p class="pf-preview-foot">Preview only &mdash; nothing here is live until you save.</p>
                             </div>
+
+                            <!--
+                                A native <dialog>, not a styled div - see the CSS for why. Renders the same
+                                previewSections/cardRows as the embedded preview above, from the same getters and
+                                the same drag handlers, so what shows and what can be reordered here is identical
+                                to it - just full-page instead of a small sidebar card.
+                            -->
+                            <dialog class="pf-preview-dialog" onclose={handlePreviewDialogClosed}>
+                                <div class="pf-preview pf-preview-full" style={previewStyle}>
+                                    <div class="pf-preview-modal-head">
+                                        <span>Live preview &middot; drag elements to reorder</span>
+                                        <button class="pf-preview-close" type="button" onclick={handleCloseFullPreview} aria-label="Close preview">&times;</button>
+                                    </div>
+
+                                    <template for:each={previewSections} for:item="sec">
+                                        <div key={sec.key} data-id={sec.id} class={sec.wrapCls}
+                                             draggable={showFullPreview}
+                                             ondragstart={handleSectionDragStart} ondragover={handleSectionDragOver}
+                                             ondrop={handleSectionDrop} ondragend={handleSectionDragEnd}>
+
+                                            <template if:true={sec.isHeader}>
+                                                <template if:true={design.showPortalBranding}>
+                                                    <div class="pf-pv-header" style={headerStyle}>
+                                                        <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
+                                                        <template if:true={hasLogo}>
+                                                            <img class="pf-pv-logo" src={design.logoUrl} alt="" />
+                                                        </template>
+                                                        <template if:false={hasLogo}>
+                                                            <span class="pf-pv-word">&#9670; GATEWAYFORCE</span>
+                                                        </template>
+                                                        <template if:true={design.headerText}>
+                                                            <span class="pf-pv-headertext">{design.headerText}</span>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            </template>
+
+                                            <template if:true={sec.isCard}>
+                                                <div class="pf-pv-card" style={cardStyle}>
+                                                    <template for:each={cardRows} for:item="row">
+                                                        <div key={row.key} data-id={row.id} class={row.wrapCls}
+                                                             draggable={showFullPreview}
+                                                             ondragstart={handleRowDragStart} ondragover={handleRowDragOver}
+                                                             ondrop={handleRowDrop} ondragend={handleRowDragEnd}>
+                                                            <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
+                                                            <div class="pf-pv-row-body">
+                                                                <template if:true={row.isMerchant}>
+                                                                    <template if:true={hasLogo}>
+                                                                        <img class="pf-pv-card-logo" src={design.logoUrl} alt="" />
+                                                                    </template>
+                                                                    <span class="pf-pv-merchant">{previewMerchantName}</span>
+                                                                </template>
+                                                                <template if:true={row.isAmount}>
+                                                                    <span class="pf-pv-amount">$1,250.00</span>
+                                                                </template>
+                                                                <template if:true={row.isCustomer}>
+                                                                    <span class="pf-pv-label">Customer</span>
+                                                                    <span class="pf-pv-input">John Smith</span>
+                                                                </template>
+                                                                <template if:true={row.isMethods}>
+                                                                    <div class="pf-pv-methods">
+                                                                        <span class="pf-pv-method pf-pv-method-on">Card</span>
+                                                                        <span class="pf-pv-method">ACH</span>
+                                                                        <span class="pf-pv-method">Apple Pay</span>
+                                                                    </div>
+                                                                </template>
+                                                                <template if:true={row.isCardNumber}>
+                                                                    <span class="pf-pv-label">Card Number</span>
+                                                                    <span class="pf-pv-input">4242 4242 4242 4242</span>
+                                                                </template>
+                                                                <template if:true={row.isExpiry}>
+                                                                    <div class="pf-pv-pair">
+                                                                        <div>
+                                                                            <span class="pf-pv-label">MM / YY</span>
+                                                                            <span class="pf-pv-input">12 / 28</span>
+                                                                        </div>
+                                                                        <div>
+                                                                            <span class="pf-pv-label">CVV</span>
+                                                                            <span class="pf-pv-input">123</span>
+                                                                        </div>
+                                                                    </div>
+                                                                </template>
+                                                                <template if:true={row.isName}>
+                                                                    <span class="pf-pv-label">Name on Card</span>
+                                                                    <span class="pf-pv-input">John Smith</span>
+                                                                </template>
+                                                                <template if:true={row.isButton}>
+                                                                    <span class="pf-pv-btn">Pay $1,250.00</span>
+                                                                </template>
+                                                                <template if:true={row.isDisclaimer}>
+                                                                    <span class="pf-pv-disclaimer">Preview only. No card data is collected here.</span>
+                                                                </template>
+                                                            </div>
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </template>
+
+                                            <template if:true={sec.isFooter}>
+                                                <template if:true={design.showFooter}>
+                                                    <div class="pf-pv-footer" style={footerStyle}>
+                                                        <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
+                                                        <template if:true={design.showLogoInFooter}>
+                                                            <template if:true={hasLogo}>
+                                                                <img class="pf-pv-logo pf-pv-logo-sm" src={design.logoUrl} alt="" />
+                                                            </template>
+                                                            <template if:false={hasLogo}>
+                                                                <span class="pf-pv-word pf-pv-word-sm">&#9670; GATEWAYFORCE</span>
+                                                            </template>
+                                                        </template>
+                                                        <template if:true={design.footerText}>
+                                                            <span>{design.footerText}</span>
+                                                        </template>
+                                                        <template if:true={design.copyrightText}>
+                                                            <span class="pf-pv-copy">{design.copyrightText}</span>
+                                                        </template>
+                                                        <template if:true={design.socialLinks}>
+                                                            <span class="pf-pv-copy">{design.socialLinks}</span>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </dialog>
                         </div>
                     </template>
                 </div>
