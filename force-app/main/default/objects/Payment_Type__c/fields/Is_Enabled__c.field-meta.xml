@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Is_Enabled__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>On shows the matching button on the Request a Payment card; off hides it. Seeded per merchant by PayForcePaymentTypeController.</description>
+    <externalId>false</externalId>
+    <label>Is Enabled</label>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

@@ -6,7 +6,7 @@
             way forward. Nothing is locked - any segment can be jumped to at any point.
         -->
         <header class="pf-hub-bar">
-            <span class="pf-hub-who">GatewayForce configuration Setting</span>
+            <span class="pf-hub-who">GatewayForce Configuration Setting</span>
             <!-- <span class="pf-hub-sep">/</span>
             <span class={environmentClass}>{environmentLabel}</span>
             <span class="pf-hub-state">{readinessLabel}</span> -->
@@ -274,6 +274,48 @@
                     </button>
                     <button class="pf-btn pf-btn-primary" onclick={handleSaveAndNext} disabled={cannotSaveSite}>
                         Save &amp; Continue &rarr;
+                    </button>
+                </footer>
+            </section>
+
+            <!-- ---------- Payment Type ---------- -->
+            <section if:true={paymentTypeSection.open} class={paymentTypeSection.cls}>
+                <div class="pf-sec-head">
+                    <span class="pf-sec-n">{paymentTypeSection.number}</span>
+                    <span class="pf-sec-name">Payment Type Setup</span>
+                    <span class="pf-sec-sum">{paymentTypeSection.summary}</span>
+                    <span class={paymentTypeSection.pillCls}>{paymentTypeSection.pillText}</span>
+                </div>
+                <div class="pf-sec-body">
+                    <!--
+                        Generate Link, Cash, Schedule and Recurring already work; EMI has no
+                        feature behind it yet, so enabling it here does not add a button to the
+                        Request a Payment card until that is built.
+                    -->
+                    <p class="pf-method-count">{paymentTypeCountLabel}</p>
+
+                    <template if:true={hasPaymentTypes}>
+                        <div class="pf-method-list">
+                            <template for:each={paymentTypes} for:item="t">
+                                <div class="pf-method-row" key={t.key}>
+                                    <span class="pf-method-icon"><c-payforce-icon name="wallet" size="15"></c-payforce-icon></span>
+                                    <span class="pf-method-name">{t.requestType}</span>
+                                    <span class="pf-method-sub">{t.description}</span>
+                                    <button class={t.toggleCls} data-type={t.requestType} data-next={t.nextState}
+                                            onclick={handleTogglePaymentType} disabled={busy}
+                                            aria-pressed={t.isEnabled} title={t.toggleLabel}><i></i></button>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+                <footer class="pf-sec-foot">
+                    <button class="pf-btn pf-btn-ghost" onclick={handleBack} disabled={backDisabled}>
+                        &larr; Back
+                    </button>
+                    <span class="pf-foot-gap"></span>
+                    <button class="pf-btn pf-btn-primary" onclick={handleNext} disabled={nextDisabled}>
+                        Continue &rarr;
                     </button>
                 </footer>
             </section>

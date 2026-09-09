@@ -5,6 +5,8 @@ import getSetupState from '@salesforce/apex/PayForceConfigController.getSetupSta
 import getGateways from '@salesforce/apex/PayForceConfigController.getGateways';
 import getSiteConfigurations from '@salesforce/apex/PayForceConfigController.getSiteConfigurations';
 import getPaymentMethods from '@salesforce/apex/PayForceConfigController.getPaymentMethods';
+import getPaymentTypes from '@salesforce/apex/PayForcePaymentTypeController.getPaymentTypes';
+import setPaymentTypeEnabled from '@salesforce/apex/PayForcePaymentTypeController.setPaymentTypeEnabled';
 import getObjectMappings from '@salesforce/apex/PayForceConfigController.getObjectMappings';
 import activateGateway from '@salesforce/apex/PayForceConfigController.activateGateway';
 import testConnection from '@salesforce/apex/PayForceConfigController.testConnection';
@@ -118,6 +120,7 @@ export default class PayforceConfigHub extends LightningElement {
     _adoptedFor;
     _wiredSites;
     _wiredMethods;
+    _wiredPaymentTypes;
     _wiredMappings;
     _wiredDesign;
     _wiredPermSets;
@@ -220,6 +223,11 @@ export default class PayforceConfigHub extends LightningElement {
         this._wiredMethods = result;
     }
 
+    @wire(getPaymentTypes, { merchantId: '$merchantId' })
+    wiredPaymentTypes(result) {
+        this._wiredPaymentTypes = result;
+    }
+
     @wire(getObjectMappings)
     wiredMappings(result) {
         this._wiredMappings = result;
@@ -280,7 +288,7 @@ export default class PayforceConfigHub extends LightningElement {
     /* True once the user has opened something themselves, so auto-focus stops second-guessing them. */
     userChoseSection = false;
 
-    SECTION_ORDER = ['gateway', 'site', 'permissions', 'methods', 'component', 'portal'];
+    SECTION_ORDER = ['gateway', 'site', 'paymenttype', 'permissions', 'methods', 'component', 'portal'];
 
 
     /**
@@ -341,6 +349,18 @@ export default class PayforceConfigHub extends LightningElement {
         return this.section('site', this.state?.siteConfigured === true, summary);
     }
 
+    /*
+     * "Done" here is purely local (at least one type enabled) - there is no SetupState flag for
+     * this section, since it does not exist in PayForceConfigController.getSetupState. Adding one
+     * there would mean editing that method's existing computation; this stays self-contained
+     * instead.
+     */
+    get paymentTypeSection() {
+        const on = this.paymentTypes.filter((t) => t.isEnabled).map((t) => t.requestType);
+        const summary = on.length ? on.join(', ') : 'Nothing enabled';
+        return this.section('paymenttype', on.length > 0, summary);
+    }
+
     get permissionsSection() {
         const done = this.state?.permissionsConfigured === true;
         /*
@@ -386,6 +406,7 @@ export default class PayforceConfigHub extends LightningElement {
     STEP_LABELS = {
         gateway: 'Gateway',
         site: 'Site',
+        paymenttype: 'Payment Type',
         permissions: 'Profiles',
         methods: 'Methods',
         component: 'Mapping',
@@ -396,6 +417,7 @@ export default class PayforceConfigHub extends LightningElement {
         const sections = [
             this.gatewaySection,
             this.siteSection,
+            this.paymentTypeSection,
             this.permissionsSection,
             this.methodsSection,
             this.componentSection,
@@ -742,6 +764,20 @@ export default class PayforceConfigHub extends LightningElement {
 
     get hasMethods() {
         return this.methods.length > 0;
+    }
+
+    get paymentTypes() {
+        return (this._wiredPaymentTypes?.data || []).map((t) => ({
+            ...t,
+            key: t.requestType,
+            toggleCls: t.isEnabled ? 'pf-toggle pf-toggle-on' : 'pf-toggle',
+            toggleLabel: t.isEnabled ? `Turn ${t.requestType} off` : `Turn ${t.requestType} on`,
+            nextState: t.isEnabled ? 'false' : 'true'
+        }));
+    }
+
+    get hasPaymentTypes() {
+        return this.paymentTypes.length > 0;
     }
 
     get mappings() {
@@ -2007,6 +2043,14 @@ export default class PayforceConfigHub extends LightningElement {
         return on.length ? on.join(', ') : 'nothing yet';
     }
 
+    // ---------------------------------------------------------------- payment type
+
+    get paymentTypeCountLabel() {
+        const rows = this.paymentTypes;
+        const on = rows.filter((t) => t.isEnabled).length;
+        return `${rows.length} payment type${rows.length === 1 ? '' : 's'} · ${on} on`;
+    }
+
 
     // ------------------------------------------------------------------ handlers
 
@@ -2068,6 +2112,22 @@ export default class PayforceConfigHub extends LightningElement {
             setMethodEnabled({ merchantId: this.merchantId, methodType: type, enabled: on }),
             `${type} ${on ? 'enabled' : 'disabled'}.`,
             [this._wiredMethods, this._wiredState]
+        );
+    }
+
+    /*
+     * Keyed on the request type rather than a record id, the same reasoning as
+     * handleToggleMethod: the list comes from a fixed catalogue, so a type nobody has touched yet
+     * has no row to point at until this first toggle creates one.
+     */
+    async handleTogglePaymentType(event) {
+        const el = event.currentTarget;
+        const type = el.dataset.type;
+        const on = el.dataset.next === 'true';
+        await this.run(
+            setPaymentTypeEnabled({ merchantId: this.merchantId, requestType: type, enabled: on }),
+            `${type} ${on ? 'enabled' : 'disabled'}.`,
+            [this._wiredPaymentTypes]
         );
     }
 
