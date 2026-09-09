@@ -92,6 +92,10 @@ const REFUND_REASONS = [
 /* Mirrors PayForceLinkService.MAX_RELATED_REQUESTS. Only used to say so when the cap is reached. */
 const ROW_CAP = 50;
 
+/* All rows are already in memory (ROW_CAP above), so paging and search both run client-side - no
+ * server round trip, no debounce needed. */
+const TXN_PAGE_SIZE = 10;
+
 export default class PayforceGenerateLink extends LightningElement {
     @api recordId;
 
@@ -124,6 +128,8 @@ export default class PayforceGenerateLink extends LightningElement {
     transactionsError;
     refreshing = false;
     expandedRowId;
+    transactionSearch = '';
+    transactionPage = 1;
 
     refundRow;
     refundAmount = '';
@@ -587,6 +593,90 @@ export default class PayforceGenerateLink extends LightningElement {
                 details: this.rowDetails(r, paid, status, remaining)
             };
         });
+    }
+
+    /**
+     * transactionRows, narrowed by transactionSearch. Matched against every field a person
+     * actually scans a row for - transaction number, payment ID, status and the amount, both
+     * formatted ("$99.00") and bare ("99") since a search typed without the currency symbol is the
+     * more likely one - rather than only the one or two fields a stricter filter might pick.
+     */
+    get filteredTransactionRows() {
+        const term = this.transactionSearch.trim().toLowerCase();
+        const rows = this.transactionRows;
+        if (!term) {
+            return rows;
+        }
+        return rows.filter((row) => {
+            const haystack = [row.name, row.status, row.paymentId, row.amountText, row.originalAmount, row.note]
+                .filter((v) => v !== undefined && v !== null)
+                .join(' ')
+                .toLowerCase();
+            return haystack.includes(term);
+        });
+    }
+
+    get hasFilteredTransactions() {
+        return this.filteredTransactionRows.length > 0;
+    }
+
+    /** True once a search is narrowing an otherwise non-empty list down to nothing. */
+    get showsNoSearchMatches() {
+        return this.hasTransactions && !this.hasFilteredTransactions;
+    }
+
+    get transactionPageCount() {
+        return Math.max(1, Math.ceil(this.filteredTransactionRows.length / TXN_PAGE_SIZE));
+    }
+
+    /*
+     * Clamped here rather than reset everywhere the underlying list can change (a refresh, a new
+     * search) - a page number a shorter list no longer has just falls back to the last real page
+     * instead of rendering blank.
+     */
+    get currentTransactionPage() {
+        return Math.min(this.transactionPage, this.transactionPageCount);
+    }
+
+    get pagedTransactionRows() {
+        const start = (this.currentTransactionPage - 1) * TXN_PAGE_SIZE;
+        return this.filteredTransactionRows.slice(start, start + TXN_PAGE_SIZE);
+    }
+
+    get showTransactionPager() {
+        return this.filteredTransactionRows.length > TXN_PAGE_SIZE;
+    }
+
+    get transactionRangeText() {
+        const total = this.filteredTransactionRows.length;
+        const start = (this.currentTransactionPage - 1) * TXN_PAGE_SIZE + 1;
+        const end = Math.min(this.currentTransactionPage * TXN_PAGE_SIZE, total);
+        return `${start}–${end} of ${total}`;
+    }
+
+    get noPrevTransactionPage() {
+        return this.currentTransactionPage <= 1;
+    }
+
+    get noNextTransactionPage() {
+        return this.currentTransactionPage >= this.transactionPageCount;
+    }
+
+    handleTransactionSearch(event) {
+        this.transactionSearch = event.target.value || '';
+        this.transactionPage = 1;
+    }
+
+    handlePrevTransactionPage() {
+        if (!this.noPrevTransactionPage) {
+            this.transactionPage = this.currentTransactionPage - 1;
+        }
+    }
+
+    handleNextTransactionPage() {
+        if (!this.noNextTransactionPage) {
+            this.transactionPage = this.currentTransactionPage + 1;
+        }
     }
 
     /** Everything known about one row, shown when it is expanded. Omits fields the wrapper never sends. */

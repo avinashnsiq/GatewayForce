@@ -298,8 +298,21 @@
                 </template>
 
                 <template if:true={hasTransactions}>
+                    <div class="pf-field pf-field-grow pf-gl-txn-search">
+                        <label for="gl-txn-search">Search</label>
+                        <input
+                            id="gl-txn-search"
+                            type="search"
+                            placeholder="Transaction no., payment ID, status or amount"
+                            value={transactionSearch}
+                            onkeyup={handleTransactionSearch}
+                        />
+                    </div>
+                </template>
+
+                <template if:true={hasFilteredTransactions}>
                     <ul class="pf-gl-list">
-                        <template for:each={transactionRows} for:item="row">
+                        <template for:each={pagedTransactionRows} for:item="row">
                             <li key={row.id} class="pf-gl-row-wrap">
                                 <div class="pf-gl-row" data-id={row.id} onclick={handleToggleRow}>
                                     <span class={row.dotClass} title={row.status}></span>
@@ -330,6 +343,29 @@
                             </li>
                         </template>
                     </ul>
+
+                    <template if:true={showTransactionPager}>
+                        <div class="pf-pager">
+                            <span>{transactionRangeText}</span>
+                            <div class="pf-pager-btns">
+                                <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handlePrevTransactionPage}
+                                        disabled={noPrevTransactionPage}>
+                                    Previous
+                                </button>
+                                <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleNextTransactionPage}
+                                        disabled={noNextTransactionPage}>
+                                    Next
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </template>
+
+                <template if:true={showsNoSearchMatches}>
+                    <div class="pf-empty">
+                        <strong>No transactions match "{transactionSearch}"</strong>
+                        Try a transaction number, payment ID, status or amount.
+                    </div>
                 </template>
 
                 <template if:false={hasTransactions}>
