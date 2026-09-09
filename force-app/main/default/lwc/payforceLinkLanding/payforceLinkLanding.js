@@ -30,14 +30,41 @@ const TOKEN_KEYS = ['t', 'linkToken', 'c__linkToken', 'token'];
 const RECORD_KEYS = ['id', 'c__id', 'recordId'];
 const AUDIENCE_KEYS = ['audience', 'c__audience'];
 
+/** The one audience this page can currently forward. Compared lower-cased. */
+const COMMUNITY_AUDIENCE = 'community';
+
 export default class PayforceLinkLanding extends LightningElement {
     /** Where to send the payer once the token is stashed. Bound in Experience Builder. */
     @api checkoutPath = '/';
+
+    /**
+     * True when the link was raised for a Guest rather than a Community payer.
+     *
+     * Decided by the absence of audience=community, which is exactly how the link was minted: the
+     * Community flow adds it and the Guest flow does not. Absence rather than any positive Guest
+     * marker, so a link from an older build - or one an admin trimmed - is treated as Guest rather
+     * than being sent somewhere it cannot go.
+     */
+    isGuest = false;
 
     connectedCallback() {
         let target = (this.checkoutPath || '').trim() || '/';
         try {
             const params = new URLSearchParams(window.location.search);
+            const audience = firstMatch(params, AUDIENCE_KEYS);
+            if (String(audience || '').toLowerCase() !== COMMUNITY_AUDIENCE) {
+                /*
+                 * Guest stops here, and is told so.
+                 *
+                 * This page is public, so nothing has to be signed in to read this message. The
+                 * alternative - forwarding a Guest to Checkout - would put them in front of a login
+                 * they have no account for, which says nothing true about why they cannot pay.
+                 * No token is stashed and no redirect happens: there is nowhere yet to send them.
+                 */
+                this.isGuest = true;
+                return;
+            }
+
             const token = firstMatch(params, TOKEN_KEYS);
             if (token) {
                 const recordId = firstMatch(params, RECORD_KEYS);

@@ -4,7 +4,20 @@
         the payer sees the brand's own loading state rather than a blank flash while the browser
         processes window.location.replace().
     -->
-    <div class="pf-landing">
-        <c-payforce-orbit size="52" label="Taking you to checkout…"></c-payforce-orbit>
-    </div>
+    <template if:true={isGuest}>
+        <!--
+            A Guest link stops here. Nothing is stashed and nothing is redirected, so this is the
+            whole of what a Guest sees - and it renders without a sign-in, because this page is
+            public and reads only the query string.
+        -->
+        <div class="pf-landing pf-landing-msg" role="status">
+            <p>Guest User implementation is currently in progress.</p>
+        </div>
+    </template>
+
+    <template if:false={isGuest}>
+        <div class="pf-landing">
+            <c-payforce-orbit size="52" label="Taking you to checkout…"></c-payforce-orbit>
+        </div>
+    </template>
 </template>

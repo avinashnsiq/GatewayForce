@@ -28,22 +28,16 @@ public with sharing class PayForceLinkService {
     private static final Integer MAX_RELATED_REQUESTS = 50;
 
     /**
-     * The public, data-free page a Community link routes through on its way to Checkout - see
-     * payforceLinkLanding. Must match the URL of the Experience Builder page carrying that
-     * component exactly, including the leading slash.
-     */
-    private static final String COMMUNITY_LANDING_PATH = '/link';
-
-    /**
-     * The Experience Builder page carrying payforceCheckout. Must match its URL exactly, including
-     * the leading slash.
+     * The public, data-free page every payment link routes through - see payforceLinkLanding. Must
+     * match the URL of the Experience Builder page carrying that component exactly, including the
+     * leading slash.
      *
      * Both audiences are addressed relative to the site root, so Site_URL__c means one thing only -
-     * the root of the Experience site - rather than meaning the root for Community and the checkout
-     * page for Guest. Those two readings cannot both hold at once, and while they did, one audience
+     * the root of the Experience site - rather than meaning the root for one audience and a page
+     * for the other. Those two readings cannot both hold at once, and while they did, one audience
      * was always pointed at the wrong page.
      */
-    private static final String CHECKOUT_PATH = '/checkout';
+    private static final String LANDING_PATH = '/link';
 
     /** Payment_Request__c.Payment_Type__c - added for the Recurring Payment feature. */
     private static final String PAYMENT_TYPE_GENERATE_LINK = 'Generate Link';
@@ -697,25 +691,23 @@ public with sharing class PayForceLinkService {
                 base = 'https://' + base;
             }
             /*
-             * Community never lands on Checkout directly. Checkout requires authentication by
-             * deliberate decision - no Guest sharing, no Guest Apex access - so an unauthenticated
-             * Community payer would hit the platform's own login gate before Checkout's component
-             * ever loaded, and that gate's own post-login redirect does not reliably restore a
-             * query string (confirmed by inspecting the actual network requests, not assumed).
-             * COMMUNITY_LANDING_PATH is public and touches no Salesforce data - it only stashes
-             * the token (payforceLinkStash) and sends the payer on to Checkout with a bare URL, so
-             * there is nothing left in the query string for the platform to lose. See
-             * payforceLinkLanding.
+             * Both audiences land on the same public page, and the query string is what tells them
+             * apart: audience=community is present for one and absent for the other.
+             *
+             * Neither can be sent straight to Checkout, for opposite reasons. Checkout requires
+             * authentication by deliberate decision, so an unauthenticated Community payer would
+             * hit the platform's own login gate before Checkout's component ever loaded, and that
+             * gate's post-login redirect does not reliably restore a query string (confirmed by
+             * inspecting the actual network requests, not assumed) - the landing page stashes the
+             * token first so there is nothing left for the round trip to lose. A Guest would hit
+             * the same gate and simply be stuck at a login they have no account for, which is a
+             * worse answer than telling them plainly where the feature stands.
+             *
+             * LANDING_PATH is public and touches no Salesforce data - it reads the query string and
+             * nothing else - so it needs no Guest sharing and no Guest Apex access to render either
+             * outcome. See payforceLinkLanding.
              */
-            if (isCommunity) {
-                return base + COMMUNITY_LANDING_PATH + '?' + linkQuery(token, recordId, isCommunity);
-            }
-            /*
-             * Guest goes straight to Checkout. There is no login round trip to protect the query
-             * string from, so the token travels in the URL and payforceCheckout reads it there -
-             * the landing hop exists only to survive that round trip, and a Guest never makes one.
-             */
-            return base + CHECKOUT_PATH + '?' + linkQuery(token, recordId, isCommunity);
+            return base + LANDING_PATH + '?' + linkQuery(token, recordId, isCommunity);
         }
         /*
          * No site configured. The internal tab still works for staff testing the flow, and being
