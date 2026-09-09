@@ -9,6 +9,7 @@ import recordCashPayment from '@salesforce/apex/PayForceCashPaymentService.recor
 import refundPayment from '@salesforce/apex/PayForceRefundController.refundPayment';
 import schedulePayment from '@salesforce/apex/PayForceScheduledPaymentService.schedulePayment';
 import startRecurringPayment from '@salesforce/apex/PayForceRecurringPaymentService.startRecurringPayment';
+import getEnabledPaymentTypes from '@salesforce/apex/PayForcePaymentTypeController.getEnabledPaymentTypes';
 
 /**
  * payforceGenerateLink
@@ -156,7 +157,27 @@ export default class PayforceGenerateLink extends LightningElement {
     recurringBusy = false;
     recurringError;
 
+    /*
+     * Defaults every button on until the Payment Type wire actually answers, rather than hiding
+     * all four the instant this component loads: a slow or failed wire must never read as "every
+     * type disabled" to a merchant who has configured nothing, and the buttons already worked
+     * before this flag existed.
+     */
+    paymentTypeFlags = {
+        'Generate Link': true,
+        Cash: true,
+        'Schedule Payment': true,
+        'Recurring Payment': true
+    };
+
     _wiredRequests;
+
+    @wire(getEnabledPaymentTypes)
+    wiredPaymentTypeFlags({ data }) {
+        if (data) {
+            this.paymentTypeFlags = data;
+        }
+    }
 
     @wire(getLinkContext, { recordId: '$recordId' })
     wiredContext({ data, error }) {
@@ -500,6 +521,24 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     // ---------------------------------------------------------------- buttons
+
+    /*
+     * Whether a button appears at all - the Payment Type step in the Configuration Hub, not
+     * anything about this specific request. Separate from the cannotX getters below, which gate
+     * whether an already-visible button can be pressed right now.
+     */
+    get showGenerateLink() {
+        return this.paymentTypeFlags['Generate Link'] !== false;
+    }
+    get showCash() {
+        return this.paymentTypeFlags.Cash !== false;
+    }
+    get showSchedule() {
+        return this.paymentTypeFlags['Schedule Payment'] !== false;
+    }
+    get showRecurring() {
+        return this.paymentTypeFlags['Recurring Payment'] !== false;
+    }
 
     get cannotGenerate() {
         return this.busy || !this.hasAmount || !this.gatewayReady || (this.isCommunityType && !this.hasRecipients);

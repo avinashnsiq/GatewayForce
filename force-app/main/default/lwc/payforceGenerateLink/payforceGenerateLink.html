@@ -189,33 +189,41 @@
                         (a standing job, or a recorded payment) and neither should read as minor.
                     -->
                     <div class="pf-gl-actions-grid">
-                        <button class="pf-gl-action-btn" onclick={handleGenerate} disabled={cannotGenerate}>
-                            <span class="pf-gl-action-icon pf-gl-action-icon-link">
-                                <c-payforce-icon name="link" size="16"></c-payforce-icon>
-                            </span>
-                            <span class="pf-gl-action-label">{generateLabel}</span>
-                        </button>
+                        <template if:true={showGenerateLink}>
+                            <button class="pf-gl-action-btn" onclick={handleGenerate} disabled={cannotGenerate}>
+                                <span class="pf-gl-action-icon pf-gl-action-icon-link">
+                                    <c-payforce-icon name="link" size="16"></c-payforce-icon>
+                                </span>
+                                <span class="pf-gl-action-label">{generateLabel}</span>
+                            </button>
+                        </template>
 
-                        <button class="pf-gl-action-btn" onclick={handleOpenCashConfirm} disabled={cannotPayCash}>
-                            <span class="pf-gl-action-icon pf-gl-action-icon-cash">
-                                <c-payforce-icon name="wallet" size="16"></c-payforce-icon>
-                            </span>
-                            <span class="pf-gl-action-label">{cashLabel}</span>
-                        </button>
+                        <template if:true={showCash}>
+                            <button class="pf-gl-action-btn" onclick={handleOpenCashConfirm} disabled={cannotPayCash}>
+                                <span class="pf-gl-action-icon pf-gl-action-icon-cash">
+                                    <c-payforce-icon name="wallet" size="16"></c-payforce-icon>
+                                </span>
+                                <span class="pf-gl-action-label">{cashLabel}</span>
+                            </button>
+                        </template>
 
-                        <button class="pf-gl-action-btn" onclick={handleOpenSchedule} disabled={cannotSchedule}>
-                            <span class="pf-gl-action-icon pf-gl-action-icon-schedule">
-                                <c-payforce-icon name="bell" size="16"></c-payforce-icon>
-                            </span>
-                            <span class="pf-gl-action-label">Schedule</span>
-                        </button>
+                        <template if:true={showSchedule}>
+                            <button class="pf-gl-action-btn" onclick={handleOpenSchedule} disabled={cannotSchedule}>
+                                <span class="pf-gl-action-icon pf-gl-action-icon-schedule">
+                                    <c-payforce-icon name="bell" size="16"></c-payforce-icon>
+                                </span>
+                                <span class="pf-gl-action-label">Schedule</span>
+                            </button>
+                        </template>
 
-                        <button class="pf-gl-action-btn" onclick={handleRecurring} disabled={cannotRecurring}>
-                            <span class="pf-gl-action-icon pf-gl-action-icon-recurring">
-                                <c-payforce-icon name="refresh" size="16"></c-payforce-icon>
-                            </span>
-                            <span class="pf-gl-action-label">Recurring</span>
-                        </button>
+                        <template if:true={showRecurring}>
+                            <button class="pf-gl-action-btn" onclick={handleRecurring} disabled={cannotRecurring}>
+                                <span class="pf-gl-action-icon pf-gl-action-icon-recurring">
+                                    <c-payforce-icon name="refresh" size="16"></c-payforce-icon>
+                                </span>
+                                <span class="pf-gl-action-label">Recurring</span>
+                            </button>
+                        </template>
                     </div>
 
                     <template if:true={linkBlockedNote}>
