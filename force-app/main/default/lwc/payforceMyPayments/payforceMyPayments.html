@@ -13,9 +13,6 @@
             </div>
         </template>
 
-        <template if:true={notice}>
-            <p class="pf-mp-note" role="status">{notice}</p>
-        </template>
         <template if:true={error}>
             <p class="pf-mp-error" role="alert">{error}</p>
         </template>
@@ -86,25 +83,12 @@
                     <li class="pf-mp-row" key={row.key}>
                         <div class="pf-mp-main">
                             <span class="pf-mp-ref">{row.reference}</span>
-                            <span class="pf-mp-meta">{row.merchantName}</span>
+                            <span class="pf-mp-meta">{row.metaText}</span>
                         </div>
 
-                        <div class="pf-mp-facts">
-                            <span class="pf-mp-amount">{row.amountText}</span>
-                            <span class="pf-mp-date">{row.paidOnText}</span>
-                        </div>
+                        <span class="pf-mp-amount">{row.amountText}</span>
 
                         <span class={row.statusClass}>{row.status}</span>
-
-                        <div class="pf-mp-act">
-                            <template if:true={row.canRequestRefund}>
-                                <button class="pf-mp-btn" data-id={row.paymentId}
-                                        onclick={handleRefund} disabled={row.busy}>
-                                    <template if:true={row.busy}>Requesting…</template>
-                                    <template if:false={row.busy}>Request refund</template>
-                                </button>
-                            </template>
-                        </div>
                     </li>
                 </template>
             </ul>

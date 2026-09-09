@@ -1,7 +1,5 @@
 import { LightningElement, wire } from 'lwc';
-import { refreshApex } from '@salesforce/apex';
 import getMyPayments from '@salesforce/apex/PayForceMyPaymentsController.getMyPayments';
-import requestRefund from '@salesforce/apex/PayForceMyPaymentsController.requestRefund';
 
 /**
  * payforceMyPayments
@@ -29,8 +27,6 @@ export default class PayforceMyPayments extends LightningElement {
     rows = [];
     loaded = false;
     error;
-    notice;
-    busyPaymentId;
 
     /**
      * Which of the three views is showing.
@@ -45,8 +41,6 @@ export default class PayforceMyPayments extends LightningElement {
     /** The reference from the redirect, if the payer has just come back from paying. */
     justPaid;
 
-    _wired;
-
     connectedCallback() {
         try {
             const paid = new URLSearchParams(window.location.search).get('paid');
@@ -60,9 +54,7 @@ export default class PayforceMyPayments extends LightningElement {
     }
 
     @wire(getMyPayments)
-    wiredPayments(result) {
-        this._wired = result;
-        const { data, error } = result;
+    wiredPayments({ data, error }) {
         if (data) {
             this.rows = data.map((r) => this.decorate(r));
             this.loaded = true;
@@ -74,13 +66,19 @@ export default class PayforceMyPayments extends LightningElement {
     }
 
     decorate(row) {
+        const paidOnText = this.when(row.paidOn);
         return {
             ...row,
             key: row.paymentId,
             amountText: this.money(row.amount, row.currencyCode),
-            paidOnText: this.when(row.paidOn),
-            statusClass: this.toneFor(row.status),
-            busy: row.paymentId === this.busyPaymentId
+            paidOnText,
+            /*
+             * Merchant and date on one line under the reference. They are both context for the same
+             * payment and neither earns a column of its own; giving the amount that space instead
+             * is what lets it be read down the list without hunting.
+             */
+            metaText: [row.merchantName, paidOnText].filter((p) => p).join(' · '),
+            statusClass: this.toneFor(row.status)
         };
     }
 
@@ -239,26 +237,14 @@ export default class PayforceMyPayments extends LightningElement {
         return this.justPaid !== undefined;
     }
 
-    async handleRefund(event) {
-        const paymentId = event.currentTarget.dataset.id;
-        this.busyPaymentId = paymentId;
-        this.rows = this.rows.map((r) => ({ ...r, busy: r.paymentId === paymentId }));
-        this.error = undefined;
-        this.notice = undefined;
-        try {
-            const reference = await requestRefund({ paymentId, reasonCode: 'Customer Request' });
-            this.notice = reference
-                ? `Refund ${reference} requested. The merchant will review it.`
-                : 'Refund requested. The merchant will review it.';
-            // The row's status and its button both change, so the list is re-read rather than patched.
-            await refreshApex(this._wired);
-        } catch (e) {
-            this.error = this.readError(e);
-        } finally {
-            this.busyPaymentId = undefined;
-            this.rows = this.rows.map((r) => ({ ...r, busy: false }));
-        }
-    }
+    /*
+     * There is no Request refund button any more, so the handler that drove it, its busy plumbing
+     * and the notice it wrote are gone with it rather than left behind unreachable. The payer reads
+     * refund status on the Refunds tab; asking for one is the merchant's to offer.
+     *
+     * PayForceMyPaymentsController.requestRefund is untouched and still enforces its own ownership
+     * check, so putting the button back is a template change and nothing more.
+     */
 
     handleDismiss() {
         this.justPaid = undefined;
