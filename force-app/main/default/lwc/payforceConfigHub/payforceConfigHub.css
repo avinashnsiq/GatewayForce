@@ -1309,15 +1309,42 @@
     bottom: auto;
     margin: 0;
     z-index: 2147483001;
-    width: 420px;
-    max-width: 92vw;
-    max-height: 88vh;
+    /*
+     * A true full-page modal, not the small floating card the same class list rendered before:
+     * the background image (already painted by .pf-preview below) now covers the whole viewport,
+     * the same header/card/footer stack from the embedded preview centers over it - see
+     * ".pf-preview-full .pf-pv-section" - and section drag-reorder keeps working unchanged, since
+     * only sizing changed here, nothing in the markup or the drag handlers.
+     */
+    width: 100vw;
+    height: 100vh;
+    max-width: 100vw;
+    max-height: 100vh;
     overflow-y: auto;
     overflow-x: hidden;
-    border-radius: 16px;
-    box-shadow: 0 24px 60px rgba(3, 45, 96, 0.45);
+    border-radius: 0;
+    box-shadow: none;
     animation: pf-pop-in 0.18s ease;
     will-change: transform;
+}
+/* Only in the full-page popup: the header/card/footer stack floats centered over the now
+   full-bleed background instead of stretching edge to edge. The small embedded preview (no
+   .pf-preview-full class) is untouched by every rule below. */
+.pf-preview.pf-preview-full {
+    justify-content: center;
+    padding: 48px 24px;
+}
+.pf-preview-full .pf-pv-section {
+    width: 100%;
+    max-width: 440px;
+}
+@media (max-width: 640px) {
+    .pf-preview.pf-preview-full {
+        padding: 24px 14px;
+    }
+    .pf-preview-full .pf-pv-section {
+        max-width: 100%;
+    }
 }
 .pf-preview-modal-head {
     position: sticky;
