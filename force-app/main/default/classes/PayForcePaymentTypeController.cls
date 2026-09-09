@@ -22,11 +22,17 @@ public with sharing class PayForcePaymentTypeController {
         @AuraEnabled public String description;
         @AuraEnabled public Boolean isEnabled;
 
-        /** A catalogue entry the merchant has never switched on, so there is no row behind it. */
+        /*
+         * A catalogue entry the merchant has never touched, so there is no row behind it yet.
+         * Defaults to on for every type except EMI - see DEFAULT_ON_TYPES. Generate Link, Cash,
+         * Schedule and Recurring already work today with no config anywhere; a merchant who has
+         * never opened this step must keep seeing exactly those buttons, not lose all four the
+         * moment this step exists. EMI has no feature behind it yet, so it alone starts off.
+         */
         private PaymentTypeRow(String type) {
             this.requestType = type;
             this.label = type;
-            this.isEnabled = false;
+            this.isEnabled = DEFAULT_ON_TYPES.contains(type);
         }
 
         private PaymentTypeRow(Payment_Type__c row) {
@@ -43,6 +49,11 @@ public with sharing class PayForcePaymentTypeController {
         'Generate Link', 'Cash', 'Schedule Payment', 'Recurring Payment', 'EMI'
     };
 
+    /** The types with a real feature behind them today - see PaymentTypeRow(String). */
+    private static final Set<String> DEFAULT_ON_TYPES = new Set<String>{
+        'Generate Link', 'Cash', 'Schedule Payment', 'Recurring Payment'
+    };
+
     private static final Map<String, String> BLURB = new Map<String, String>{
         'Generate Link' => 'Send a payer a one-time link to pay online.',
         'Cash' => 'Record a payment already collected in person.',
@@ -56,8 +67,8 @@ public with sharing class PayForcePaymentTypeController {
      *
      * Built from CATALOGUE rather than from the stored rows, the same reasoning
      * PayForceConfigController.getPaymentMethods uses: the list cannot show a type twice however
-     * many rows accumulated, and a merchant who has configured nothing yet still sees all five,
-     * off, rather than an empty step.
+     * many rows accumulated, and a merchant who has configured nothing yet still sees all five -
+     * the four working ones on, EMI off - rather than an empty step or, worse, every button gone.
      */
     @AuraEnabled(cacheable=true)
     public static List<PaymentTypeRow> getPaymentTypes(Id merchantId) {
@@ -84,6 +95,23 @@ public with sharing class PayForcePaymentTypeController {
             rows.add(r);
         }
         return rows;
+    }
+
+    /**
+     * Which of the five types are switched on for the merchant payforceGenerateLink is raising a
+     * request against - what its Generate Link / Cash / Schedule / Recurring buttons each read to
+     * decide whether to show themselves. Reuses getPaymentTypes rather than its own query, so the
+     * Configuration Hub's list and the record page's buttons can never disagree about a type's
+     * state.
+     */
+    @AuraEnabled(cacheable=true)
+    public static Map<String, Boolean> getEnabledPaymentTypes() {
+        Merchant__c merchant = PayForceLinkService.defaultMerchant();
+        Map<String, Boolean> enabled = new Map<String, Boolean>();
+        for (PaymentTypeRow row : getPaymentTypes(merchant == null ? null : merchant.Id)) {
+            enabled.put(row.requestType, row.isEnabled);
+        }
+        return enabled;
     }
 
     /**

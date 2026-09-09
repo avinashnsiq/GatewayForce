@@ -23,8 +23,14 @@ private class PayForcePaymentTypeControllerTest {
         return null;
     }
 
+    /*
+     * Generate Link, Cash, Schedule and Recurring already work today with nothing configured
+     * anywhere; a merchant who has never opened this step must keep seeing exactly those four
+     * buttons, not lose all of them the moment this step exists. Only EMI, which has no feature
+     * behind it, starts off.
+     */
     @IsTest
-    static void catalogueListsAllFiveTypesInOrderEvenWithNothingConfigured() {
+    static void theFourWorkingTypesDefaultOnAndOnlyEmiDefaultsOff() {
         Merchant__c m = PayForceTestDataFactory.merchant();
 
         Test.startTest();
@@ -37,8 +43,12 @@ private class PayForcePaymentTypeControllerTest {
             'All five catalogue entries show up, in order, even before any is ever toggled.'
         );
         for (PayForcePaymentTypeController.PaymentTypeRow r : rows) {
-            Assert.isFalse(r.isEnabled, r.requestType + ' must start off until explicitly enabled.');
             Assert.isNull(r.id, r.requestType + ' has no row yet, so no id to write back to.');
+            if (r.requestType == 'EMI') {
+                Assert.isFalse(r.isEnabled, 'EMI has no feature behind it yet, so it starts off.');
+            } else {
+                Assert.isTrue(r.isEnabled, r.requestType + ' already works today and must default on.');
+            }
         }
     }
 
@@ -113,16 +123,46 @@ private class PayForcePaymentTypeControllerTest {
         Assert.areEqual('Choose a merchant and a payment type.', refused);
     }
 
-    /** With no merchant to filter by, the catalogue still returns - every type off. */
+    /** With no merchant to filter by, the catalogue still returns - same defaults as ever. */
     @IsTest
-    static void aNullMerchantStillReturnsTheWholeCatalogueOff() {
+    static void aNullMerchantStillReturnsTheWholeCatalogueWithDefaults() {
         Test.startTest();
         List<PayForcePaymentTypeController.PaymentTypeRow> rows = PayForcePaymentTypeController.getPaymentTypes(null);
         Test.stopTest();
 
         Assert.areEqual(5, rows.size());
-        for (PayForcePaymentTypeController.PaymentTypeRow r : rows) {
-            Assert.isFalse(r.isEnabled);
-        }
+        Assert.isFalse(stateOf(rows, 'EMI'));
+        Assert.isTrue(stateOf(rows, 'Generate Link'));
+    }
+
+    /**
+     * getEnabledPaymentTypes has no merchantId parameter - it resolves the same defaultMerchant()
+     * PayForceRecurringPaymentService and PayForceLinkService.generateLink already use, so a
+     * payforceGenerateLink card asking "is Cash on" never needs to know a merchant id itself.
+     */
+    @IsTest
+    static void enabledPaymentTypesReadsTheDefaultMerchantAndReflectsAToggle() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForcePaymentTypeController.setPaymentTypeEnabled(m.Id, 'Recurring Payment', false);
+
+        Test.startTest();
+        Map<String, Boolean> enabled = PayForcePaymentTypeController.getEnabledPaymentTypes();
+        Test.stopTest();
+
+        Assert.areEqual(5, enabled.size());
+        Assert.isFalse(enabled.get('Recurring Payment'), 'The explicit toggle-off must be reflected.');
+        Assert.isTrue(enabled.get('Cash'), 'Untouched types still default on for the same merchant.');
+        Assert.isFalse(enabled.get('EMI'));
+    }
+
+    /** No merchant at all - defaultMerchant() finds none - still returns the full catalogue. */
+    @IsTest
+    static void enabledPaymentTypesIsSafeWithNoMerchantInTheOrg() {
+        Test.startTest();
+        Map<String, Boolean> enabled = PayForcePaymentTypeController.getEnabledPaymentTypes();
+        Test.stopTest();
+
+        Assert.areEqual(5, enabled.size());
+        Assert.isFalse(enabled.get('EMI'));
     }
 }
