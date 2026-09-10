@@ -210,11 +210,15 @@ export default class PayforceGenerateLink extends LightningElement {
     showEmiModal = false;
     emiAmount = '';
     emiRate = '';
-    emiNoCost = false;
+    /**
+     * Which kind of plan: 'interest' or 'nocost'. Undefined until one is chosen, and nothing below
+     * it is shown until then - the two ask for different things, so asking before the choice is
+     * made means showing a field one of them does not have.
+     */
+    emiMode;
     emiMonths;
     emiDescription = '';
     emiEmail = '';
-    emiSendToType = 'Guest';
     emiCommunityUserId;
     emiDropdownOpen = false;
     emiBusy = false;
@@ -1061,11 +1065,31 @@ export default class PayforceGenerateLink extends LightningElement {
 
     /**
      * THE ORDER THE MODAL REVEALS ITSELF IN
-     *   Rate first, then months, then the breakdown. Not decoration: the months are what the rate
-     *   is applied to, and offering a tenure before there is anything to apply invites picking one
-     *   and reading a figure that is about to change. No-Cost is the other way into the same place -
-     *   it answers the rate question by saying there is no rate - so it unlocks the months too.
+     *   The kind of plan first, then what that kind needs, then the breakdown. With Interest needs
+     *   a rate and a tenure and shows them together, because they are one decision - a rate means
+     *   nothing without the term it runs over. No Cost has no rate to ask for and asks for the
+     *   tenure alone.
      */
+    get emiModeOptions() {
+        return [
+            { value: 'interest', label: 'With Interest' },
+            { value: 'nocost', label: 'No Cost' }
+        ].map((o) => ({ ...o, css: this.chipClass(o.value === this.emiMode) }));
+    }
+
+    get isEmiWithInterest() {
+        return this.emiMode === 'interest';
+    }
+
+    get isEmiNoCost() {
+        return this.emiMode === 'nocost';
+    }
+
+    /** Derived rather than stored: the mode is the single statement of what kind of plan this is. */
+    get emiNoCost() {
+        return this.emiMode === 'nocost';
+    }
+
     get emiRateNumber() {
         const raw = String(this.emiRate || '').trim();
         if (raw === '') {
@@ -1079,33 +1103,37 @@ export default class PayforceGenerateLink extends LightningElement {
         return Number.isFinite(rate) && rate >= 0 && rate <= EMI_MAX_RATE;
     }
 
-    /** Months appear once the interest question is settled, either way. */
+    /** True once the modal has everything the chosen kind of plan needs to be quoted. */
     get showEmiMonths() {
-        return this.emiNoCost || this.hasEmiRate;
+        return this.isEmiNoCost || this.isEmiWithInterest;
     }
 
     get emiRateHint() {
-        if (this.emiNoCost) {
-            return 'No-Cost EMI: the payer repays the amount and nothing more.';
-        }
         const raw = String(this.emiRate || '').trim();
         if (raw === '') {
-            return `Annual rate, in percent. Enter it to choose a tenure, or pick No-Cost EMI.`;
+            return 'Annual rate, in percent. Charged monthly at a twelfth of it.';
         }
         return this.hasEmiRate
             ? 'Annual rate. Charged monthly at a twelfth of it.'
             : `Enter a rate between 0 and ${EMI_MAX_RATE}%.`;
     }
 
-    get emiNoCostClass() {
-        return this.emiNoCost ? 'pf-gl-chip pf-is-on' : 'pf-gl-chip';
+    /**
+     * The select's own value, as a string.
+     *
+     * emiMonths is a number because everything downstream does arithmetic with it, and an <option>
+     * value is always a string - bound directly they never match, and the select falls back to
+     * showing its placeholder while a tenure is genuinely chosen.
+     */
+    get emiMonthsValue() {
+        return this.emiMonths ? String(this.emiMonths) : '';
     }
 
     get emiMonthOptions() {
         return EMI_TENURES.map((m) => ({
-            value: m,
+            value: String(m),
             label: `${m} months`,
-            css: this.chipClass(m === this.emiMonths)
+            selected: m === this.emiMonths
         }));
     }
 
@@ -1124,7 +1152,11 @@ export default class PayforceGenerateLink extends LightningElement {
     get emiPlan() {
         const principal = this.emiAmountNumber;
         const months = this.emiMonths;
-        if (!(principal > 0) || !months || !this.showEmiMonths) {
+        if (!(principal > 0) || !months || !this.emiMode) {
+            return undefined;
+        }
+        // With Interest cannot be quoted until the rate is one; No Cost has none to wait for.
+        if (this.isEmiWithInterest && !this.hasEmiRate) {
             return undefined;
         }
         const rate = this.emiNoCost ? 0 : this.emiRateNumber;
@@ -1207,22 +1239,11 @@ export default class PayforceGenerateLink extends LightningElement {
         return `The link is raised for the total payable, ${this.money(plan.total)}. The payer settles it in one payment and sees this plan at checkout.`;
     }
 
-    // ------------------------------------------------ EMI audience
-
-    get isEmiCommunity() {
-        return this.emiSendToType === 'Community';
-    }
-
-    get isEmiGuest() {
-        return this.emiSendToType !== 'Community';
-    }
-
-    get emiSendToTypeOptions() {
-        return [
-            { value: 'Guest', label: 'Guest User' },
-            { value: 'Community', label: 'Community User' }
-        ].map((o) => ({ ...o, css: this.chipClass(o.value === this.emiSendToType) }));
-    }
+    // ------------------------------------------------ EMI recipient
+    //
+    // No audience choice at all: an EMI plan is only ever raised for a Community user. A Guest is
+    // never asked to sign in, so nothing on their side carries a plan from one instalment to the
+    // next, or proves the person paying the third is the one who was quoted the first.
 
     get emiCommunityOptions() {
         return (this.communityUsers || []).map((u) => ({
@@ -1257,21 +1278,15 @@ export default class PayforceGenerateLink extends LightningElement {
         return this.emiDropdownOpen ? 'pf-gl-ms-panel pf-is-open' : 'pf-gl-ms-panel';
     }
 
-    get emiAudienceHint() {
-        return this.isEmiCommunity
-            ? 'The payer signs in to the site before the breakdown and the pay button are shown.'
-            : 'The payer opens the link and pays without signing in.';
-    }
-
     get cannotSubmitEmi() {
         if (this.emiBusy || this.emiResult) {
             return true;
         }
-        if (!(this.emiAmountNumber > 0) || !this.emiMonths || !this.hasEmiPlan) {
+        if (!(this.emiAmountNumber > 0) || !this.emiMode || !this.emiMonths || !this.hasEmiPlan) {
             return true;
         }
-        // Community has to name a real user: the link is only openable by the account behind them.
-        return this.isEmiCommunity && !this.emiCommunityUserId;
+        // The link is only openable by the account behind the payer, so one has to be named.
+        return !this.emiCommunityUserId;
     }
 
     get emiSubmitLabel() {
@@ -1288,21 +1303,33 @@ export default class PayforceGenerateLink extends LightningElement {
 
     // ------------------------------------------------ EMI handlers
 
-    handleOpenEmi() {
+    async handleOpenEmi() {
         this.showEmiModal = true;
         this.emiAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
         this.emiRate = '';
-        this.emiNoCost = false;
+        this.emiMode = undefined;
         this.emiMonths = undefined;
         this.emiDescription = this.message || '';
         this.emiEmail = '';
-        this.emiSendToType = 'Guest';
         this.emiCommunityUserId = undefined;
         this.emiDropdownOpen = false;
         this.emiError = undefined;
         this.emiResult = undefined;
         this.emiCopied = false;
         this.lockBodyScroll();
+
+        // Loaded on open rather than on a toggle: there is no longer a choice that would trigger
+        // one, and the picker is the only way to name a recipient.
+        if (!this.communityUsersLoaded) {
+            try {
+                this.communityUsers = await getCommunityUsers();
+                this.communityUsersError = undefined;
+            } catch (e) {
+                this.communityUsersError = this.readError(e, 'Community users could not be loaded.');
+            } finally {
+                this.communityUsersLoaded = true;
+            }
+        }
     }
 
     handleCloseEmi() {
@@ -1320,60 +1347,33 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleEmiRate(event) {
+        // The tenure is kept: it is still the tenure they want, and the figures recompute under it.
         this.emiRate = event.target.value;
-        /*
-         * A tenure chosen under one rate is still the tenure they want under another - only the
-         * figures change, and they are recomputed. It is cleared only when the rate stops being a
-         * rate at all, because the breakdown below it would otherwise vanish while a month chip
-         * stayed lit, which reads as the selection being the problem.
-         */
-        if (!this.hasEmiRate && !this.emiNoCost) {
-            this.emiMonths = undefined;
-        }
     }
 
-    handleToggleEmiNoCost() {
-        this.emiNoCost = !this.emiNoCost;
-        if (this.emiNoCost) {
-            // The rate is not merely ignored, it is withdrawn: leaving a number visible next to
-            // "no interest" states two different things about the same plan.
+    handleEmiMode(event) {
+        const mode = event.currentTarget.dataset.mode;
+        if (mode === this.emiMode) {
+            return;
+        }
+        this.emiMode = mode;
+        /*
+         * The rate is withdrawn on the way into No Cost rather than ignored: a number left sitting
+         * next to "no interest" states two different things about one plan. Kept on the way back,
+         * because it is the number they had already decided on.
+         */
+        if (mode === 'nocost') {
             this.emiRate = '';
-        } else {
-            this.emiMonths = undefined;
         }
     }
 
     handleEmiMonths(event) {
-        this.emiMonths = Number(event.currentTarget.dataset.months);
+        const chosen = Number(event.target.value);
+        this.emiMonths = chosen > 0 ? chosen : undefined;
     }
 
     handleEmiDescription(event) {
         this.emiDescription = event.target.value;
-    }
-
-    handleEmiEmail(event) {
-        this.emiEmail = event.target.value;
-    }
-
-    async handleEmiSendToType(event) {
-        const type = event.currentTarget.dataset.type;
-        if (type === this.emiSendToType) {
-            return;
-        }
-        this.emiSendToType = type;
-        this.emiEmail = '';
-        this.emiCommunityUserId = undefined;
-        this.emiDropdownOpen = false;
-        if (type === 'Community' && !this.communityUsersLoaded) {
-            try {
-                this.communityUsers = await getCommunityUsers();
-                this.communityUsersError = undefined;
-            } catch (e) {
-                this.communityUsersError = this.readError(e, 'Community users could not be loaded.');
-            } finally {
-                this.communityUsersLoaded = true;
-            }
-        }
     }
 
     handleToggleEmiDropdown() {
@@ -1392,17 +1392,21 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     async handleSubmitEmi() {
+        if (!this.emiMode) {
+            this.emiError = 'Choose With Interest or No Cost.';
+            return;
+        }
         if (!this.emiMonths) {
             this.emiError = 'Choose how many months the payer has to repay.';
             return;
         }
-        if (this.isEmiCommunity && !this.emiCommunityUserId) {
+        if (!this.emiCommunityUserId) {
             this.emiError = 'Choose the Community user this payment is for.';
             return;
         }
 
-        // An address is optional - with none, no email goes out and the link is copied instead,
-        // exactly as the Generate Link form behaves with an empty Send to box.
+        // The picked user's own address, which is also what resolves the account the link is
+        // shared to - see PayForceLinkService.payerAccountFor.
         const recipients = this.isValidEmail(this.emiEmail) ? [this.emiEmail.trim()] : [];
 
         this.emiBusy = true;
@@ -1415,7 +1419,7 @@ export default class PayforceGenerateLink extends LightningElement {
                 validDays: Number(this.days),
                 recipients,
                 message: this.emiDescription,
-                sendToType: this.emiSendToType,
+                sendToType: 'Community',
                 months: this.emiMonths,
                 annualRate: this.emiNoCost ? 0 : this.emiRateNumber,
                 noCost: this.emiNoCost

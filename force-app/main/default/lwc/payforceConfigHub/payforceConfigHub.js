@@ -97,8 +97,22 @@ function remember(key, value) {
 
 /* The permission set the guided setup grants. Guest payers need nothing: the link token is their
    credential, so this is only for the internal team. */
-/* Where the picker starts. Every other set is reachable; this is only the one shown first. */
+/* Where the picker starts. Every other set on the rail is reachable; this is only the one shown
+   first. */
 const DEFAULT_PERM_SET = 'PayForce_Full_Access';
+
+/* The sets the guided setup puts on the rail. The org carries others - Payment Link Creator, Read
+   Only, Read Write, EMI, Payment Type, Recurring Payments - but those are grants an admin makes
+   case by case once the app is running, not decisions this step is asking for. Listing all eleven
+   turned one step of a setup wizard into a directory of things nobody was being asked about. The
+   unfiltered list is still in the Roles view, which reads the same Apex. */
+const HUB_PERM_SETS = new Set([
+    'PayForce_Admin_User',
+    'PayForce_Community_User',
+    'PayForce_Full_Access',
+    'PayForce_Guest_User',
+    'PayForce_Standard_User'
+]);
 
 export default class PayforceConfigHub extends LightningElement {
     merchantId;
@@ -364,13 +378,16 @@ export default class PayforceConfigHub extends LightningElement {
     get permissionsSection() {
         const done = this.state?.permissionsConfigured === true;
         /*
-         * Counted across every set, not just the one on screen: the step asks whether anybody has
-         * access at all, and reading only the visible set made the summary change as the admin
-         * clicked around without anything having been granted or revoked.
+         * Counted across every set on the rail, not just the one on screen: the step asks whether
+         * anybody has access at all, and reading only the selected set made the summary change as
+         * the admin clicked around without anything having been granted or revoked. Read off the
+         * same list the rail renders, so the total and the count of sets beside it always describe
+         * the same sets.
          */
-        const held = (this._wiredPermSets?.data || []).reduce((n, p) => n + (p.assignmentCount || 0), 0);
+        const shown = this.permissionSets;
+        const held = shown.reduce((n, p) => n + (p.assignmentCount || 0), 0);
         const summary = done
-            ? `${held} ${held === 1 ? 'assignment' : 'assignments'} across ${this.permissionSets.length} sets`
+            ? `${held} ${held === 1 ? 'assignment' : 'assignments'} across ${shown.length} sets`
             : 'Nobody has access yet';
         return this.section('permissions', done, summary);
     }
@@ -1958,11 +1975,11 @@ export default class PayforceConfigHub extends LightningElement {
     }
     /*
      * Every set is labelled "GatewayForce something", so the shared half is dropped from the rail.
-     * Eight repetitions of a word that never varies carry nothing and eat the width the part that
-     * does vary needs - which is what was truncating "Payment Link Creator" to "Payment Link C...".
+     * Five repetitions of a word that never varies carry nothing and eat the width the part that
+     * does vary needs - which is what was truncating the longer labels mid-word.
      */
     get permissionSets() {
-        return (this._wiredPermSets?.data || []).map((p) => {
+        return (this._wiredPermSets?.data || []).filter((p) => HUB_PERM_SETS.has(p.name)).map((p) => {
             const on = p.name === this.selectedPermSet;
             const held = p.assignmentCount || 0;
             return {

@@ -983,10 +983,6 @@
 /* ---------------------------------------------------------------- EMI plan breakdown
    A quiet table rather than a card: it sits inside a modal that is already a card, and the
    figures matter more than the frame around them. */
-.pf-gl-emi-nocost {
-    margin-top: 8px;
-}
-
 .pf-gl-emi-plan {
     margin: 4px 0 16px;
     padding: 12px 14px;
@@ -1030,4 +1026,17 @@
     font-size: 11.5px;
     line-height: 1.5;
     color: #706e6b;
+}
+
+/* Rate and tenure side by side: one decision, so one row. Stacks on a narrow modal. */
+.pf-gl-emi-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+@media (max-width: 480px) {
+    .pf-gl-emi-pair {
+        grid-template-columns: 1fr;
+    }
 }
