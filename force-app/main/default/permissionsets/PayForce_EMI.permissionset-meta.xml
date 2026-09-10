@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <label>PayForce EMI</label>
-    <description>Grants the EMI feature to internal staff: write access to the five instalment fields generateEmiLink stamps on Payment_Request__c. Assign alongside the set granting Payment_Request__c access. The payer reads them via PayForce_Community_User.</description>
+    <description>Grants the EMI feature to internal staff: write access to the six instalment fields generateEmiLink stamps on Payment_Request__c. Assign alongside the set granting Payment_Request__c access. The payer reads them via PayForce_Community_User.</description>
     <hasActivationRequired>false</hasActivationRequired>
 
     <!--
@@ -12,6 +12,11 @@
 
         Editable as well as readable: generateEmiLink writes all five at insert.
     -->
+    <fieldPermissions>
+        <field>Payment_Request__c.EMI_Principal_Amount__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <field>Payment_Request__c.EMI_Months__c</field>
         <editable>true</editable>

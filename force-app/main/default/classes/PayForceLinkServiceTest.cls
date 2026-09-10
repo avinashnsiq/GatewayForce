@@ -497,13 +497,16 @@ private class PayForceLinkServiceTest {
         Test.stopTest();
 
         Payment_Request__c request = [
-            SELECT Amount__c, Payment_Type__c, EMI_Months__c, EMI_Interest_Rate__c,
-                   EMI_Monthly_Amount__c, EMI_Total_Payable__c, EMI_No_Cost__c
+            SELECT Amount__c, Payment_Type__c, EMI_Principal_Amount__c, EMI_Months__c,
+                   EMI_Interest_Rate__c, EMI_Monthly_Amount__c, EMI_Total_Payable__c, EMI_No_Cost__c
             FROM Payment_Request__c
             WHERE Id = :out.paymentRequestId
         ];
         Assert.areEqual('EMI', request.Payment_Type__c, 'What separates this from a Generate Link request.');
-        Assert.areEqual(200000.00, request.Amount__c, 'The principal is untouched - the plan does not change what is owed.');
+        Assert.areEqual(215489.08, request.Amount__c,
+            'The link is raised for the total payable - interest included - because that is what it collects.');
+        Assert.areEqual(200000.00, request.EMI_Principal_Amount__c,
+            'And the sum it was quoted on is kept, or the interest could not be stated against anything.');
         Assert.areEqual(12, request.EMI_Months__c);
         Assert.areEqual(14.00, request.EMI_Interest_Rate__c);
         Assert.areEqual(17957.42, request.EMI_Monthly_Amount__c);
@@ -512,7 +515,7 @@ private class PayForceLinkServiceTest {
 
         Assert.isNotNull(out.token, 'Still an ordinary link: same token, same URL, same everything else.');
         Assert.isNotNull(out.url);
-        Assert.areEqual(200000.00, out.amount);
+        Assert.areEqual(215489.08, out.amount, 'What the caller is told was raised is what will be collected.');
     }
 
     @IsTest
@@ -526,12 +529,16 @@ private class PayForceLinkServiceTest {
         Test.stopTest();
 
         Payment_Request__c request = [
-            SELECT Amount__c, EMI_Interest_Rate__c, EMI_Total_Payable__c, EMI_No_Cost__c, EMI_Monthly_Amount__c
+            SELECT Amount__c, EMI_Principal_Amount__c, EMI_Interest_Rate__c, EMI_Total_Payable__c,
+                   EMI_No_Cost__c, EMI_Monthly_Amount__c
             FROM Payment_Request__c WHERE Id = :out.paymentRequestId
         ];
         Assert.isTrue(request.EMI_No_Cost__c);
         Assert.areEqual(0, request.EMI_Interest_Rate__c);
-        Assert.areEqual(request.Amount__c, request.EMI_Total_Payable__c, 'No-Cost means the principal and nothing more.');
+        Assert.areEqual(1200.00, request.Amount__c, 'No interest, so the total collected is the principal.');
+        Assert.areEqual(request.Amount__c, request.EMI_Principal_Amount__c,
+            'The two are the same number for a No-Cost plan, which is what No-Cost means.');
+        Assert.areEqual(request.Amount__c, request.EMI_Total_Payable__c);
         Assert.areEqual(200.00, request.EMI_Monthly_Amount__c);
     }
 
@@ -606,10 +613,13 @@ private class PayForceLinkServiceTest {
         Test.stopTest();
 
         Payment_Request__c request = [
-            SELECT Payment_Type__c, EMI_Months__c, EMI_Total_Payable__c, EMI_No_Cost__c
+            SELECT Amount__c, Payment_Type__c, EMI_Months__c, EMI_Principal_Amount__c,
+                   EMI_Total_Payable__c, EMI_No_Cost__c
             FROM Payment_Request__c WHERE Id = :out.paymentRequestId
         ];
         Assert.areEqual('Generate Link', request.Payment_Type__c);
+        Assert.areEqual(500.00, request.Amount__c, 'An ordinary link still collects exactly what was asked for.');
+        Assert.isNull(request.EMI_Principal_Amount__c);
         Assert.isNull(request.EMI_Months__c, 'Null months is how the checkout knows to show no breakdown.');
         Assert.isNull(request.EMI_Total_Payable__c);
         Assert.isFalse(request.EMI_No_Cost__c);

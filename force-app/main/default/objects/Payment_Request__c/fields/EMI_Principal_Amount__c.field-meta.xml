@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>EMI_Principal_Amount__c</fullName>
+    <description>What was asked for before interest was added. An EMI request carries the total payable in Amount__c, because that is what the link actually collects, so the sum the plan was quoted on would otherwise be lost - and with it the only way to state the interest, which is the difference between the two. Equal to Amount__c for a No-Cost EMI.</description>
+    <inlineHelpText>The amount requested before interest. Amount holds the total payable.</inlineHelpText>
+    <label>EMI Principal Amount</label>
+    <precision>16</precision>
+    <required>false</required>
+    <scale>2</scale>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Currency</type>
+</CustomField>

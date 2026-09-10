@@ -1195,8 +1195,16 @@ export default class PayforceGenerateLink extends LightningElement {
         return plan.months > 1 ? rows : rows.filter((r) => r.key !== 'monthly');
     }
 
-    get emiRowClass() {
-        return 'pf-gl-emi-row';
+    /**
+     * Stated where the figures are, because it is the one thing about them that is not obvious:
+     * the link is raised for the total payable, not for the amount typed at the top.
+     */
+    get emiRaisedForNote() {
+        const plan = this.emiPlan;
+        if (!plan) {
+            return '';
+        }
+        return `The link is raised for the total payable, ${this.money(plan.total)}. The payer settles it in one payment and sees this plan at checkout.`;
     }
 
     // ------------------------------------------------ EMI audience
@@ -1415,7 +1423,7 @@ export default class PayforceGenerateLink extends LightningElement {
             this.dispatchEvent(
                 new ShowToastEvent({
                     title: 'EMI link raised',
-                    message: `${this.emiMonths} monthly instalments of ${this.money(this.emiPlan.monthly)}.` +
+                    message: `Raised for ${this.money(this.emiPlan.total)} - ${this.emiMonths} instalments of ${this.money(this.emiPlan.monthly)}.` +
                         (this.emiResult && this.emiResult.deliveryNote ? ` ${this.emiResult.deliveryNote}` : ''),
                     variant: 'success'
                 })

@@ -635,8 +635,14 @@ export default class PayforceCheckout extends LightningElement {
             css: 'pf-checkout__emi-row'
         });
         rows.push({
+            key: 'principal',
+            label: 'Amount',
+            value: this.formatMoney(c.emiPrincipal),
+            css: 'pf-checkout__emi-row'
+        });
+        rows.push({
             key: 'interest',
-            label: c.emiNoCost ? 'Interest' : 'Interest',
+            label: 'Interest',
             value: c.emiNoCost ? 'None' : this.formatMoney(c.emiTotalInterest),
             css: 'pf-checkout__emi-row'
         });
@@ -650,15 +656,16 @@ export default class PayforceCheckout extends LightningElement {
     }
 
     /**
-     * Said plainly, because the difference matters to the person about to press the button: this
-     * page takes the amount above in one payment. The schedule is the plan the link was quoted
-     * with, not a series of charges this checkout will make.
+     * Said plainly, because the difference matters to the person about to press the button. The
+     * amount on this page is the total payable - interest included - and pressing the button pays
+     * all of it now. The schedule is the plan it was quoted under, not a series of charges this
+     * checkout is going to make.
      */
     get emiNote() {
         if (!this.hasEmiPlan) {
             return '';
         }
-        return `Paying here settles ${this.formatMoney(this.amount)} in one payment. The schedule above is the instalment plan this request was quoted with.`;
+        return `This link collects the total payable, ${this.formatMoney(this.amount)}, in one payment. The instalments above are the plan it was quoted under.`;
     }
 
     /** 14.00 reads as a rate someone measured; 14 reads as a rate someone set. */

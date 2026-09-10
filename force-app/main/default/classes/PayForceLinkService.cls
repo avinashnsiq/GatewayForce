@@ -347,11 +347,18 @@ public with sharing class PayForceLinkService {
      * already has and none of it is reimplemented here. The only differences are the Payment_Type__c
      * it is stamped with and the five EMI_ fields the checkout reads back.
      *
-     * WHAT THE PAYER IS CHARGED IS UNCHANGED
-     *   The link still collects Amount__c - the principal - in one payment, exactly as any other
-     *   link does. The plan is disclosure: it tells the payer what the instalments would come to,
-     *   and it is what the checkout renders. Collecting the instalments themselves is a different
-     *   feature, needing a schedule or a subscription behind it, and nothing here pretends to be it.
+     * THE LINK IS RAISED FOR THE TOTAL PAYABLE, NOT THE PRINCIPAL
+     *   `amount` is what is being asked for before interest; the plan is quoted on it, and the
+     *   Payment_Request__c is then raised for plan.totalPayable, because that - principal plus
+     *   interest - is what the payer owes under the plan and therefore what the link collects. The
+     *   sum the plan was quoted on is kept in EMI_Principal_Amount__c, since it is the only thing
+     *   the interest can be stated against once Amount__c holds the total.
+     *
+     *   For a No-Cost EMI the two are the same number, which is what No-Cost means.
+     *
+     *   Still one payment. The instalments are the plan the payer was quoted and what the checkout
+     *   displays; collecting them month by month needs a schedule or a subscription behind it and
+     *   is a different feature from this one.
      *
      * @param months      one of PayForceEmiCalculator.TENURES.
      * @param annualRate  annual interest in percent. Ignored when noCost is true.
@@ -365,7 +372,10 @@ public with sharing class PayForceLinkService {
     ) {
         // Quoted before anything is written, so a plan that cannot be quoted raises no link at all.
         PayForceEmiCalculator.Plan plan = PayForceEmiCalculator.quote(amount, months, annualRate, noCost);
-        return raiseLink(recordId, amount, currencyCode, validDays, recipients, message, sendToType, plan);
+        // The total, not the principal - see the method header.
+        return raiseLink(
+            recordId, plan.totalPayable, currencyCode, validDays, recipients, message, sendToType, plan
+        );
     }
 
     /**
@@ -424,6 +434,13 @@ public with sharing class PayForceLinkService {
              * breakdown, which is every link raised before this existed and every one raised by
              * generateLink since.
              */
+            /*
+             * Amount__c above is already plan.totalPayable - raiseLink was called with it - so the
+             * principal is recorded here rather than lost. The interest the checkout shows is the
+             * difference between the two, and there is nothing to take the difference from without
+             * this.
+             */
+            request.EMI_Principal_Amount__c = plan.principal;
             request.EMI_Months__c = plan.months;
             request.EMI_Interest_Rate__c = plan.annualInterestRate;
             request.EMI_Monthly_Amount__c = plan.monthlyAmount;

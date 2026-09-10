@@ -88,11 +88,15 @@ public without sharing class PayForceCheckoutController {
          * on the Payment_Request__c when the link was raised, so the payer sees what was quoted to
          * them and not what today's rate would produce.
          *
-         * What is collected is still amount, in one payment. The plan is disclosure - see
-         * PayForceLinkService.generateEmiLink.
+         * amount is the total payable for an EMI link - the link is raised for it, and it is what
+         * the payer is charged, in one payment. emiPrincipal is what was asked for before interest.
+         * See PayForceLinkService.generateEmiLink.
          */
         @AuraEnabled
         public Integer emiMonths;
+        /** What was asked for before interest. Equals amount for a No-Cost EMI. */
+        @AuraEnabled
+        public Decimal emiPrincipal;
         @AuraEnabled
         public Decimal emiMonthlyAmount;
         @AuraEnabled
@@ -673,9 +677,18 @@ public without sharing class PayForceCheckoutController {
         Integer months = Integer.valueOf(request.EMI_Months__c);
         Decimal monthly = (request.EMI_Monthly_Amount__c == null) ? 0 : request.EMI_Monthly_Amount__c;
         Decimal total = (request.EMI_Total_Payable__c == null) ? 0 : request.EMI_Total_Payable__c;
-        Decimal principal = (request.Amount__c == null) ? 0 : request.Amount__c;
+        /*
+         * Amount__c holds the total payable on an EMI request, so the principal comes from its own
+         * field. Falling back to Amount__c covers a request raised before that field existed, where
+         * Amount__c was the principal - such a link then states no interest, which is the truthful
+         * answer when there is nothing to compare against rather than an invented one.
+         */
+        Decimal principal = (request.EMI_Principal_Amount__c != null)
+            ? request.EMI_Principal_Amount__c
+            : ((request.Amount__c == null) ? 0 : request.Amount__c);
 
         context.emiMonths = months;
+        context.emiPrincipal = principal;
         context.emiMonthlyAmount = monthly;
         context.emiTotalPayable = total;
         context.emiFinalAmount = (total - (monthly * (months - 1))).setScale(2, System.RoundingMode.HALF_UP);
@@ -772,6 +785,7 @@ public without sharing class PayForceCheckoutController {
                 Payment_Request__r.Amount__c,
                 Payment_Request__r.Due_Date__c,
                 Payment_Request__r.EMI_Months__c,
+                Payment_Request__r.EMI_Principal_Amount__c,
                 Payment_Request__r.EMI_Interest_Rate__c,
                 Payment_Request__r.EMI_Monthly_Amount__c,
                 Payment_Request__r.EMI_Total_Payable__c,

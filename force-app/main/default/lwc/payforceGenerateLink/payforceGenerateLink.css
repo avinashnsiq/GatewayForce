@@ -1023,3 +1023,11 @@
     font-weight: 600;
     color: #181818;
 }
+
+/* Small, but never hidden: it is the difference between the amount typed and the amount charged. */
+.pf-gl-emi-note {
+    margin: 10px 0 0;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #706e6b;
+}

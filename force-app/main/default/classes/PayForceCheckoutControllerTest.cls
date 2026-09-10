@@ -597,8 +597,9 @@ private class PayForceCheckoutControllerTest {
         Scenario s = scenario(true, true);
         update new Payment_Request__c(
             Id = s.request.Id,
-            Amount__c = 200000,
+            Amount__c = 215489.08,
             Payment_Type__c = 'EMI',
+            EMI_Principal_Amount__c = 200000,
             EMI_Months__c = 12,
             EMI_Interest_Rate__c = 14,
             EMI_Monthly_Amount__c = 17957.42,
@@ -619,8 +620,9 @@ private class PayForceCheckoutControllerTest {
         Assert.isFalse(context.emiNoCost);
         Assert.areEqual(17957.46, context.emiFinalAmount,
             'Eleven instalments at the monthly figure, and the rounding drift owed in the twelfth.');
-        Assert.areEqual(15489.08, context.emiTotalInterest, 'Total payable less the principal, and nothing stored says otherwise.');
-        Assert.areEqual(200000.00, context.amount, 'What is collected is still the principal, in one payment.');
+        Assert.areEqual(15489.08, context.emiTotalInterest, 'The total payable less the principal it was quoted on.');
+        Assert.areEqual(200000.00, context.emiPrincipal, 'What was asked for before interest.');
+        Assert.areEqual(215489.08, context.amount, 'And what the payer is actually charged, in one payment.');
     }
 
     @IsTest
@@ -630,6 +632,7 @@ private class PayForceCheckoutControllerTest {
             Id = s.request.Id,
             Amount__c = 1200,
             Payment_Type__c = 'EMI',
+            EMI_Principal_Amount__c = 1200,
             EMI_Months__c = 6,
             EMI_Interest_Rate__c = 0,
             EMI_Monthly_Amount__c = 200,
@@ -644,6 +647,7 @@ private class PayForceCheckoutControllerTest {
 
         Assert.isTrue(context.emiNoCost);
         Assert.areEqual(0, context.emiTotalInterest);
+        Assert.areEqual(context.amount, context.emiPrincipal, 'No interest, so nothing was added to what was asked for.');
         Assert.areEqual(200.00, context.emiFinalAmount, 'An even split leaves no drift for the last month to carry.');
     }
 
@@ -660,6 +664,7 @@ private class PayForceCheckoutControllerTest {
         Assert.isTrue(context.valid, 'Unchanged in every other respect.');
         Assert.isNull(context.emiMonths, 'Null months is the flag the checkout tests - no breakdown is rendered.');
         Assert.isNull(context.emiTotalPayable);
+        Assert.isNull(context.emiPrincipal);
         Assert.isFalse(context.emiNoCost);
     }
 }
