@@ -1,4 +1,5 @@
 import { LightningElement, api } from 'lwc';
+import visitorIsGuest from '@salesforce/user/isGuest';
 import { stash } from 'c/payforceLinkStash';
 
 /**
@@ -22,6 +23,18 @@ import { stash } from 'c/payforceLinkStash';
  *   bare URL - nothing left in the query string for the platform to lose. Checkout reads the stash
  *   back once the payer is authenticated and has actually arrived.
  *
+ * WHY IT NO LONGER TRUSTS THAT REDIRECT TO HAPPEN
+ *   Route access is a published setting. Checkout__c has been RequiresLogin in this org's metadata
+ *   throughout, and an unauthenticated visitor still rendered Checkout - because the live site
+ *   serves the last published version, and a metadata deploy only updates the draft. What the payer
+ *   then saw was "This payment link is not valid": the Guest user cannot read any Payment_Link__c,
+ *   so a perfectly good link resolves to nothing, and that message is the honest answer to the wrong
+ *   question. It is a dead end - there is no sign-in prompt anywhere on it.
+ *
+ *   So this page now sends a Guest to Login itself, and the platform's own gate becomes a second
+ *   line rather than the only one. Publishing the site is still worth doing; not having done it is
+ *   no longer the difference between a payer paying and a payer stuck.
+ *
  * checkoutPath is a design attribute, not a hardcoded constant, so moving Checkout to a different
  * page is an Experience Builder edit, not a code change.
  */
@@ -41,12 +54,23 @@ export default class PayforceLinkLanding extends LightningElement {
     @api checkoutPath = '/';
 
     /**
+     * Where to send a Guest to sign in, with the checkout address as the startURL. A design
+     * attribute for the same reason checkoutPath is: moving or renaming the Login page is an
+     * Experience Builder edit, not a code change. Defaults to this site's own /login route.
+     */
+    @api loginPath = '/login';
+
+    /**
      * True when the link was raised for a Guest rather than a Community payer.
      *
      * Decided by the absence of audience=community, which is exactly how the link was minted: the
      * Community flow adds it and the Guest flow does not. Absence rather than any positive Guest
      * marker, so a link from an older build - or one an admin trimmed - is treated as Guest rather
      * than being sent somewhere it cannot go.
+     *
+     * Not to be confused with the imported visitorIsGuest, which is about the person in front of
+     * the page rather than the link: who they are signed in as. A Community link opened by somebody
+     * not signed in yet sets this false and that true.
      */
     isGuest = false;
 
@@ -72,7 +96,14 @@ export default class PayforceLinkLanding extends LightningElement {
             if (token) {
                 const recordId = firstMatch(params, RECORD_KEYS);
                 const kind = firstMatch(params, KIND_KEYS);
-                stash(token, recordId, firstMatch(params, AUDIENCE_KEYS), kind);
+                try {
+                    stash(token, recordId, firstMatch(params, AUDIENCE_KEYS), kind);
+                } catch (e) {
+                    // Storage unavailable - a private window, or a browser blocking site data. The
+                    // query string below is the other carrier and does not need it; caught here
+                    // rather than at the outer catch so losing the stash cannot also skip the
+                    // sign-in redirect, which is the one thing a Guest cannot do without.
+                }
                 /*
                  * The token rides to Checkout two ways, because each carrier fails on its own.
                  *
@@ -89,6 +120,25 @@ export default class PayforceLinkLanding extends LightningElement {
                  * emailed link already carried in its URL.
                  */
                 target = withLink(target, token, recordId, kind);
+
+                /*
+                 * Not signed in yet, so send them to sign in - see the header on why this does not
+                 * wait for the platform to do it. isGuest is the same signal
+                 * PayForceCheckoutController.isUnauthenticated() uses server-side (UserType Guest),
+                 * read here from the scoped module so the decision costs no round trip.
+                 *
+                 * startURL is the full checkout address including the token, so the platform returns
+                 * them to the payment they were sent rather than to the site's home page. The stash
+                 * is still written above and still matters: the login is a change of session, and
+                 * the return trip has been observed dropping the query string - each carrier covers
+                 * the other's failure, exactly as the note above describes.
+                 */
+                if (visitorIsGuest) {
+                    const login = (this.loginPath || '/login').trim() || '/login';
+                    this.redirect(login + (login.includes('?') ? '&' : '?') +
+                        'startURL=' + encodeURIComponent(target));
+                    return;
+                }
             }
             // No token at all: nothing to carry. Checkout renders its own "not valid" state for
             // an empty token, so this page does not need a second copy of that message.
