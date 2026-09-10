@@ -496,7 +496,16 @@ public with sharing class PayForceLinkService {
             Link_Token__c = token,
             Link_Token_URL__c = checkoutUrl(merchant.Id, token, recordId, userType),
             Expiry_Date__c = expires,
-            Max_Allowed_Uses__c = DEFAULT_MAX_USES,
+            /*
+             * One use per instalment for a plan, one use full stop for everything else.
+             *
+             * A payer settling instalments one at a time comes back to the same link, and
+             * PayForceCheckoutController.invalidReasonFor spends it once Use_Count__c reaches this
+             * ceiling - at DEFAULT_MAX_USES the second instalment would be refused as an already
+             * used link. The ceiling still closes the link once the plan is fully paid, which is
+             * the same guarantee it gives an ordinary one.
+             */
+            Max_Allowed_Uses__c = (plan == null) ? DEFAULT_MAX_USES : plan.months,
             Use_Count__c = 0,
             Status__c = 'Active',
             Delivery_Channel__c = 'Email',

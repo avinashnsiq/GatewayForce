@@ -48,6 +48,36 @@
                                     <span class="pf-checkout__emi-value">{row.value}</span>
                                 </div>
                             </template>
+
+                            <!--
+                                The instalments, one tickable row each. Checkboxes rather than a
+                                single "pay one / pay all" choice, because a payer settling two of
+                                four is an ordinary thing to want and neither option covers it.
+                            -->
+                            <div class="pf-checkout__emi-picks">
+                                <div class="pf-checkout__emi-picks-head">
+                                    <span class="pf-checkout__emi-title">Pay now</span>
+                                    <button type="button" class="pf-checkout__emi-all"
+                                            onclick={handleToggleAllInstalments} disabled={selectAllDisabled}>
+                                        {selectAllLabel}
+                                    </button>
+                                </div>
+
+                                <template for:each={instalmentRows} for:item="row">
+                                    <label key={row.key} class={row.css}>
+                                        <input type="checkbox" data-number={row.number}
+                                               checked={row.selected} disabled={row.disabled}
+                                               onchange={handleToggleInstalment} />
+                                        <span class="pf-checkout__emi-pick-label">{row.label}</span>
+                                        <template lwc:if={row.paid}>
+                                            <span class="pf-checkout__emi-paid">{row.status}</span>
+                                        </template>
+                                        <span class="pf-checkout__emi-value">{row.amount}</span>
+                                    </label>
+                                </template>
+                            </div>
+
+                            <p class="pf-checkout__emi-note">{selectedSummary}</p>
                             <p class="pf-checkout__emi-note">{emiNote}</p>
                         </div>
                     </template>

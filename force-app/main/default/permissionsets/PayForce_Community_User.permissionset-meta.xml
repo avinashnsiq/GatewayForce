@@ -222,6 +222,18 @@
         on every link, EMI or not, so a payer without these reads "No such column" on an ordinary
         link too - the grant is not optional once the query mentions them.
     -->
+    <!--
+        Editable, unlike every other EMI field: persistOutcome runs as the payer and records which
+        instalments their own payment just settled. Without the write the update fails, and
+        persistOutcome deliberately swallows a persistence failure rather than tell a payer their
+        money did not go through - so the payment would land and the instalment would still look
+        owed.
+    -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment_Request__c.EMI_Instalments_Paid__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>Payment_Request__c.EMI_Months__c</field>

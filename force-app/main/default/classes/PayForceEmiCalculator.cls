@@ -128,6 +128,84 @@ public with sharing class PayForceEmiCalculator {
         return Decimal.valueOf(instalment);
     }
 
+    // ================================================================================
+    // THE SCHEDULE
+    // ================================================================================
+
+    /** One instalment of a stored plan, as the checkout lists it. */
+    public class Instalment {
+        /** 1-based, and the number recorded in EMI_Instalments_Paid__c. `number` is reserved in Apex. */
+        @AuraEnabled public Integer instalmentNumber;
+        @AuraEnabled public Decimal amount;
+        @AuraEnabled public Boolean paid;
+    }
+
+    /**
+     * Expands a stored plan back into the instalments it was quoted as.
+     *
+     * Rebuilt from the two stored figures rather than stored row by row: monthlyAmount for every
+     * month but the last, and whatever is left of totalPayable for the last, which is where the
+     * rounding drift lives (see the class header). Those two numbers are fixed the moment the link
+     * is raised, so the schedule they produce is fixed too - this cannot drift from what the payer
+     * was quoted, because there is nothing here to drift.
+     *
+     * @param paidNumbers instalment numbers already settled. Null is read as none paid.
+     */
+    public static List<Instalment> schedule(
+        Integer months, Decimal monthlyAmount, Decimal totalPayable, Set<Integer> paidNumbers
+    ) {
+        List<Instalment> out = new List<Instalment>();
+        if (months == null || months <= 0 || monthlyAmount == null || totalPayable == null) {
+            return out;
+        }
+        Set<Integer> settled = (paidNumbers == null) ? new Set<Integer>() : paidNumbers;
+
+        for (Integer n = 1; n <= months; n++) {
+            Instalment instalment = new Instalment();
+            instalment.instalmentNumber = n;
+            instalment.amount = (n == months)
+                ? (totalPayable - (monthlyAmount * (months - 1))).setScale(2, System.RoundingMode.HALF_UP)
+                : monthlyAmount;
+            instalment.paid = settled.contains(n);
+            out.add(instalment);
+        }
+        return out;
+    }
+
+    /**
+     * The stored "1,3" turned back into numbers.
+     *
+     * Anything unparseable is dropped rather than throwing: this reads a field, and a checkout that
+     * refused to render because one character in it was wrong would be a worse failure than
+     * treating an unreadable entry as unpaid - which asks the payer to pay again at worst, and is
+     * visible in the payment history either way.
+     */
+    public static Set<Integer> parsePaid(String stored) {
+        Set<Integer> out = new Set<Integer>();
+        if (String.isBlank(stored)) {
+            return out;
+        }
+        for (String part : stored.split(',')) {
+            try {
+                out.add(Integer.valueOf(part.trim()));
+            } catch (Exception e) {
+                continue;
+            }
+        }
+        return out;
+    }
+
+    /** The stored form of a set of instalment numbers: ascending, comma separated, no spaces. */
+    public static String formatPaid(Set<Integer> numbers) {
+        List<Integer> ordered = new List<Integer>(numbers);
+        ordered.sort();
+        List<String> parts = new List<String>();
+        for (Integer n : ordered) {
+            parts.add(String.valueOf(n));
+        }
+        return String.join(parts, ',');
+    }
+
     /** Same pattern as PayForceRecurringPaymentService.userError - see its header. */
     private static AuraHandledException userError(String message) {
         AuraHandledException ex = new AuraHandledException(message);

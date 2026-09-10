@@ -667,4 +667,75 @@ private class PayForceCheckoutControllerTest {
         Assert.isNull(context.emiPrincipal);
         Assert.isFalse(context.emiNoCost);
     }
+
+    // ------------------------------------------------------------------ pickable instalments
+
+    /** Everything the checkout needs to list the instalments and let the payer tick them. */
+    @IsTest
+    static void anEmiLinkReportsEveryInstalmentAndWhatIsStillOwed() {
+        Scenario s = scenario(true, true);
+        update new Payment_Request__c(
+            Id = s.request.Id,
+            Amount__c = 1200,
+            Payment_Type__c = 'EMI',
+            EMI_Principal_Amount__c = 1200,
+            EMI_Months__c = 6,
+            EMI_Interest_Rate__c = 0,
+            EMI_Monthly_Amount__c = 200,
+            EMI_Total_Payable__c = 1200,
+            EMI_No_Cost__c = true
+        );
+
+        Test.startTest();
+        PayForceCheckoutController.CheckoutContext context =
+            PayForceCheckoutController.getCheckoutContext(LIVE_TOKEN);
+        Test.stopTest();
+
+        Assert.areEqual(6, context.emiInstalments.size());
+        Assert.areEqual(1, context.emiInstalments[0].instalmentNumber);
+        Assert.areEqual(200.00, context.emiInstalments[0].amount);
+        Assert.isFalse(context.emiInstalments[0].paid);
+        Assert.areEqual(1200.00, context.emiAmountDue, 'Nothing settled yet, so the whole plan is owed.');
+    }
+
+    /** A settled instalment stops being owed, and stops being offered. */
+    @IsTest
+    static void aSettledInstalmentIsReportedPaidAndDroppedFromWhatIsDue() {
+        Scenario s = scenario(true, true);
+        update new Payment_Request__c(
+            Id = s.request.Id,
+            Amount__c = 1200,
+            Payment_Type__c = 'EMI',
+            EMI_Principal_Amount__c = 1200,
+            EMI_Months__c = 6,
+            EMI_Monthly_Amount__c = 200,
+            EMI_Total_Payable__c = 1200,
+            EMI_No_Cost__c = true,
+            EMI_Instalments_Paid__c = '2,4'
+        );
+
+        Test.startTest();
+        PayForceCheckoutController.CheckoutContext context =
+            PayForceCheckoutController.getCheckoutContext(LIVE_TOKEN);
+        Test.stopTest();
+
+        Assert.isTrue(context.emiInstalments[1].paid, 'Instalment 2 is settled.');
+        Assert.isTrue(context.emiInstalments[3].paid, 'Instalment 4 is settled.');
+        Assert.isFalse(context.emiInstalments[0].paid);
+        Assert.areEqual(800.00, context.emiAmountDue, 'Four of six still owed, at 200 each.');
+    }
+
+    /** An ordinary link has no instalments to list, and must not grow any. */
+    @IsTest
+    static void anOrdinaryLinkListsNoInstalments() {
+        scenario(true, true);
+
+        Test.startTest();
+        PayForceCheckoutController.CheckoutContext context =
+            PayForceCheckoutController.getCheckoutContext(LIVE_TOKEN);
+        Test.stopTest();
+
+        Assert.areEqual(0, context.emiInstalments.size());
+        Assert.isNull(context.emiAmountDue);
+    }
 }

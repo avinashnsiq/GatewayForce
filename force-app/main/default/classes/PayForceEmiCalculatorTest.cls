@@ -162,4 +162,70 @@ private class PayForceEmiCalculatorTest {
             Assert.areEqual(months, PayForceEmiCalculator.quote(1000, months, 10, false).months);
         }
     }
+
+    // ------------------------------------------------------------------ the schedule
+
+    /**
+     * The schedule is rebuilt from the two stored figures, so the thing worth asserting is that it
+     * still adds up to them - the same invariant as the plan itself, one level down.
+     */
+    @IsTest
+    static void theScheduleSumsBackToTheTotalPayable() {
+        PayForceEmiCalculator.Plan plan = PayForceEmiCalculator.quote(200000, 12, 14, false);
+
+        List<PayForceEmiCalculator.Instalment> schedule = PayForceEmiCalculator.schedule(
+            plan.months, plan.monthlyAmount, plan.totalPayable, null
+        );
+
+        Assert.areEqual(12, schedule.size());
+        Decimal summed = 0;
+        for (PayForceEmiCalculator.Instalment instalment : schedule) {
+            summed += instalment.amount;
+            Assert.isFalse(instalment.paid, 'Nothing is settled until something is recorded as settled.');
+        }
+        Assert.areEqual(plan.totalPayable, summed);
+        Assert.areEqual(plan.monthlyAmount, schedule[0].amount);
+        Assert.areEqual(plan.finalAmount, schedule[11].amount, 'The last one carries the drift.');
+        Assert.areEqual(1, schedule[0].instalmentNumber, 'One-based, because that is what the payer counts in.');
+        Assert.areEqual(12, schedule[11].instalmentNumber);
+    }
+
+    @IsTest
+    static void theScheduleMarksTheInstalmentsAlreadySettled() {
+        PayForceEmiCalculator.Plan plan = PayForceEmiCalculator.quote(1200, 6, null, true);
+
+        List<PayForceEmiCalculator.Instalment> schedule = PayForceEmiCalculator.schedule(
+            plan.months, plan.monthlyAmount, plan.totalPayable, new Set<Integer>{ 2, 4 }
+        );
+
+        Assert.isFalse(schedule[0].paid);
+        Assert.isTrue(schedule[1].paid, 'Instalment 2.');
+        Assert.isTrue(schedule[3].paid, 'Instalment 4.');
+        Assert.isFalse(schedule[5].paid);
+    }
+
+    @IsTest
+    static void aScheduleWithNothingToBuildFromIsEmptyRatherThanWrong() {
+        Assert.areEqual(0, PayForceEmiCalculator.schedule(null, 100, 600, null).size());
+        Assert.areEqual(0, PayForceEmiCalculator.schedule(6, null, 600, null).size());
+        Assert.areEqual(0, PayForceEmiCalculator.schedule(6, 100, null, null).size());
+        Assert.areEqual(0, PayForceEmiCalculator.schedule(0, 100, 600, null).size());
+    }
+
+    /**
+     * The stored form has to survive a round trip, because it is read back on every checkout and
+     * written again on every payment - a lossy pass would quietly resurrect a settled instalment.
+     */
+    @IsTest
+    static void paidInstalmentsRoundTripThroughTheStoredForm() {
+        Assert.areEqual('1,3,10', PayForceEmiCalculator.formatPaid(new Set<Integer>{ 10, 1, 3 }),
+            'Ascending and comma separated, whatever order they arrived in.');
+        Assert.areEqual(new Set<Integer>{ 1, 3, 10 }, PayForceEmiCalculator.parsePaid('1,3,10'));
+        Assert.areEqual(new Set<Integer>{ 1, 3 }, PayForceEmiCalculator.parsePaid(' 1 , 3 '),
+            'Spaces are trimmed rather than making the whole field unreadable.');
+        Assert.areEqual(new Set<Integer>{ 2 }, PayForceEmiCalculator.parsePaid('2,oops,'),
+            'One unreadable entry costs that entry, not the field.');
+        Assert.areEqual(0, PayForceEmiCalculator.parsePaid(null).size());
+        Assert.areEqual('', PayForceEmiCalculator.formatPaid(new Set<Integer>()));
+    }
 }

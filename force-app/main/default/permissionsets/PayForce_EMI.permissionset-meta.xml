@@ -13,6 +13,11 @@
         Editable as well as readable: generateEmiLink writes all five at insert.
     -->
     <fieldPermissions>
+        <field>Payment_Request__c.EMI_Instalments_Paid__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Payment_Request__c.EMI_Principal_Amount__c</field>
         <editable>true</editable>
         <readable>true</readable>

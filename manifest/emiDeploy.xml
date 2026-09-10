@@ -12,6 +12,7 @@
         <name>ApexClass</name>
     </types>
     <types>
+        <members>Payment_Request__c.EMI_Instalments_Paid__c</members>
         <members>Payment_Request__c.EMI_Months__c</members>
         <members>Payment_Request__c.EMI_Principal_Amount__c</members>
         <members>Payment_Request__c.EMI_Interest_Rate__c</members>

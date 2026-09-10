@@ -362,6 +362,9 @@ export default class PayforceCheckout extends LightningElement {
             }
             this.context = data;
             this.contextResolved = true;
+            // Everything still owed starts ticked, so a plan opens showing the same total it would
+            // have shown before instalments could be picked at all.
+            this.seedSelection();
             this.applyTheme(data.theme);
             return;
         }
@@ -576,7 +579,14 @@ export default class PayforceCheckout extends LightningElement {
 
     /** @returns {number|undefined} the amount to authorise */
     get amount() {
-        return this.context ? this.context.amount : undefined;
+        if (!this.context) {
+            return undefined;
+        }
+        /*
+         * For a plan, the headline is what the ticked instalments come to - the figure the button
+         * is about to charge. Anything without a plan reports the link's own amount, untouched.
+         */
+        return this.hasEmiPlan ? this.selectedInstalmentTotal : this.context.amount;
     }
 
     /** @returns {string|undefined} the ISO 4217 code the amount is denominated in */
@@ -593,6 +603,33 @@ export default class PayforceCheckout extends LightningElement {
      * the link was raised, and a checkout that recalculated them could show something else after a
      * rate change, which is the one thing a quote must never do.
      * ---------------------------------------------------------------------------------------- */
+
+    /**
+     * Which instalment numbers the payer has ticked.
+     *
+     * Seeded from the plan the first time the context arrives - every unpaid instalment ticked, so
+     * the default is "pay it all" and the page opens showing the same total it would have shown
+     * with no instalment feature at all. Untouched afterwards, because a re-render must never
+     * silently re-tick something the payer has just cleared.
+     */
+    selectedInstalments = [];
+
+    _selectionSeeded = false;
+
+    seedSelection() {
+        if (this._selectionSeeded || !this.hasEmiPlan) {
+            return;
+        }
+        this.selectedInstalments = this.unpaidInstalments.map((i) => i.instalmentNumber);
+        this._selectionSeeded = true;
+    }
+
+    get unpaidInstalments() {
+        if (!this.context || !this.context.emiInstalments) {
+            return [];
+        }
+        return this.context.emiInstalments.filter((i) => i.paid !== true);
+    }
 
     /** @returns {boolean} whether this link carries an instalment plan at all */
     get hasEmiPlan() {
@@ -611,6 +648,94 @@ export default class PayforceCheckout extends LightningElement {
             return '';
         }
         return this.context.emiNoCost ? 'No-Cost EMI' : `${this.trimRate(this.context.emiInterestRate)}% a year`;
+    }
+
+    /**
+     * One row per instalment: its number, what it costs, and whether the payer has it ticked.
+     *
+     * A paid instalment is rendered as paid and cannot be ticked - the checkbox is disabled rather
+     * than absent, so the row still reads as part of the plan rather than vanishing and leaving
+     * the numbering with a hole in it.
+     */
+    get instalmentRows() {
+        if (!this.hasEmiPlan) {
+            return [];
+        }
+        return this.context.emiInstalments.map((i) => {
+            const paid = i.paid === true;
+            const selected = !paid && this.selectedInstalments.includes(i.instalmentNumber);
+            return {
+                key: `emi-${i.instalmentNumber}`,
+                number: i.instalmentNumber,
+                label: `Instalment ${i.instalmentNumber} of ${this.context.emiMonths}`,
+                amount: this.formatMoney(i.amount),
+                paid,
+                selected,
+                disabled: paid || this.isBusy,
+                status: paid ? 'Paid' : '',
+                css: paid
+                    ? 'pf-checkout__emi-pick pf-is-paid'
+                    : (selected ? 'pf-checkout__emi-pick pf-is-selected' : 'pf-checkout__emi-pick')
+            };
+        });
+    }
+
+    get hasUnpaidInstalments() {
+        return this.unpaidInstalments.length > 0;
+    }
+
+    get allInstalmentsSelected() {
+        const unpaid = this.unpaidInstalments;
+        return unpaid.length > 0 && unpaid.every((i) => this.selectedInstalments.includes(i.instalmentNumber));
+    }
+
+    get selectAllDisabled() {
+        return this.isBusy || !this.hasUnpaidInstalments;
+    }
+
+    get selectAllLabel() {
+        return this.allInstalmentsSelected ? 'Clear all' : 'Select all';
+    }
+
+    /** What the ticked instalments come to - and, for an EMI link, what the pay button charges. */
+    get selectedInstalmentTotal() {
+        return this.unpaidInstalments
+            .filter((i) => this.selectedInstalments.includes(i.instalmentNumber))
+            .reduce((sum, i) => sum + Number(i.amount), 0);
+    }
+
+    get hasSelection() {
+        return this.selectedInstalments.length > 0;
+    }
+
+    get selectedSummary() {
+        if (!this.hasUnpaidInstalments) {
+            return 'Every instalment on this plan is paid.';
+        }
+        const count = this.selectedInstalments.length;
+        if (count === 0) {
+            return 'Tick the instalments you want to pay now.';
+        }
+        return `Paying ${count} instalment${count > 1 ? 's' : ''}: ${this.formatMoney(this.selectedInstalmentTotal)}.`;
+    }
+
+    /** The instalment numbers as the Apex side reads them back: "1,3". */
+    get selectionParameter() {
+        return [...this.selectedInstalments].sort((a, b) => a - b).join(',');
+    }
+
+    handleToggleInstalment(event) {
+        const number = Number(event.currentTarget.dataset.number);
+        const already = this.selectedInstalments.includes(number);
+        this.selectedInstalments = already
+            ? this.selectedInstalments.filter((n) => n !== number)
+            : [...this.selectedInstalments, number];
+    }
+
+    handleToggleAllInstalments() {
+        this.selectedInstalments = this.allInstalmentsSelected
+            ? []
+            : this.unpaidInstalments.map((i) => i.instalmentNumber);
     }
 
     /** The breakdown, as rows, so the template stays a list rather than five near-identical blocks. */
@@ -665,7 +790,7 @@ export default class PayforceCheckout extends LightningElement {
         if (!this.hasEmiPlan) {
             return '';
         }
-        return `This link collects the total payable, ${this.formatMoney(this.amount)}, in one payment. The instalments above are the plan it was quoted under.`;
+        return `Tick the instalments to settle now. Each is charged as its own payment, and the rest stay open on this link until they are paid.`;
     }
 
     /** 14.00 reads as a rate someone measured; 14 reads as a rate someone set. */
@@ -797,7 +922,8 @@ export default class PayforceCheckout extends LightningElement {
 
             const session = await startCheckout({
                 linkToken: this.linkToken,
-                returnUrl: this.returnUrl()
+                returnUrl: this.returnUrl(),
+                instalments: this.hasEmiPlan ? this.selectionParameter : null
             });
 
             if (session && session.success === true && session.url) {
@@ -831,7 +957,26 @@ export default class PayforceCheckout extends LightningElement {
         // Strip any previous attempt so a second run cannot confirm against a stale session.
         url.searchParams.delete('c__session');
         url.searchParams.delete('c__cancelled');
+        url.searchParams.delete('c__emi');
+        /*
+         * The ticked instalments ride back on the return URL, because the page that has to record
+         * them is this one loading fresh after Stripe - the selection in memory is long gone by
+         * then. It is a claim, not an instruction: confirmCheckout checks it against the money
+         * Stripe says it actually took before marking anything settled.
+         */
+        if (this.hasEmiPlan && this.selectionParameter) {
+            url.searchParams.set('c__emi', this.selectionParameter);
+        }
         return url.toString();
+    }
+
+    /** The instalments this payer ticked before they left for Stripe - see returnUrl. */
+    instalmentsFromUrl() {
+        try {
+            return new URL(window.location.href).searchParams.get('c__emi');
+        } catch (e) {
+            return null;
+        }
     }
 
     /**
@@ -844,7 +989,11 @@ export default class PayforceCheckout extends LightningElement {
         this.busy = true;
         this.errorMessage = '';
         try {
-            const result = await confirmCheckout({ linkToken: this.linkToken, sessionId });
+            const result = await confirmCheckout({
+                linkToken: this.linkToken,
+                sessionId,
+                instalments: this.instalmentsFromUrl()
+            });
             if (result && result.success === true) {
                 this.authorized = true;
                 const button = this.captureButton;

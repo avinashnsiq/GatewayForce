@@ -110,6 +110,21 @@ public without sharing class PayForceCheckoutController {
         @AuraEnabled
         public Boolean emiNoCost = false;
 
+        /**
+         * The instalments, one row per month, each carrying whether it is already settled.
+         *
+         * The payer ticks the ones they want to pay now, so the checkout needs them individually
+         * rather than as a monthly figure and a count. Rebuilt from the two stored figures by
+         * PayForceEmiCalculator.schedule - see its header on why that cannot drift from the quote.
+         */
+        @AuraEnabled
+        public List<PayForceEmiCalculator.Instalment> emiInstalments =
+            new List<PayForceEmiCalculator.Instalment>();
+
+        /** What is still owed across every unpaid instalment. */
+        @AuraEnabled
+        public Decimal emiAmountDue;
+
         @AuraEnabled
         public String captureType;
         @AuraEnabled
@@ -407,9 +422,13 @@ public without sharing class PayForceCheckoutController {
      *
      * @param returnUrl where Stripe should send the payer back to. Supplied by the page rather than
      *                  built here, because only the page knows how it was reached.
+     * @param instalments for an EMI link, the instalment numbers the payer ticked, as "1,3". Blank
+     *                  - and every non-EMI link - charges the link's own amount exactly as before.
      */
     @AuraEnabled
-    public static PayForceStripeAdapter.SessionResult startCheckout(String linkToken, String returnUrl) {
+    public static PayForceStripeAdapter.SessionResult startCheckout(
+        String linkToken, String returnUrl, String instalments
+    ) {
         PayForceStripeAdapter.SessionResult rejected = new PayForceStripeAdapter.SessionResult();
 
         if (String.isBlank(linkToken)) {
@@ -428,6 +447,16 @@ public without sharing class PayForceCheckoutController {
         }
 
         Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        /*
+         * An instalment selection replaces the amount, and only ever narrows it: amountForInstalments
+         * refuses a number that is not in the plan or is already settled, so the most this can
+         * charge is everything still owed. A link with no plan, or a payer who ticked nothing,
+         * falls through to the link's own amount - the behaviour every other link type has.
+         */
+        Decimal selected = amountForInstalments(link, parseInstalments(instalments));
+        if (selected != null) {
+            amount = selected;
+        }
         if (amount == null || amount <= 0) {
             rejected.errorMessage = 'This link has no amount to charge.';
             return rejected;
@@ -478,7 +507,9 @@ public without sharing class PayForceCheckoutController {
      * that is somebody replaying somebody elses success URL against their own invoice.
      */
     @AuraEnabled
-    public static PayForceGatewayService.AuthResult confirmCheckout(String linkToken, String sessionId) {
+    public static PayForceGatewayService.AuthResult confirmCheckout(
+        String linkToken, String sessionId, String instalments
+    ) {
         if (String.isBlank(linkToken) || String.isBlank(sessionId)) {
             return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
         }
@@ -512,7 +543,41 @@ public without sharing class PayForceCheckoutController {
         result.responseCode = session.paymentStatus;
 
         Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
-        persistOutcome(link, gateway, amount, resolveCurrencyCode(link), result);
+
+        /*
+         * WHICH INSTALMENTS THIS PAYMENT SETTLED
+         *
+         * The selection travels back on the return URL, which means the payer could edit it - so
+         * it is checked against the money Stripe says it actually took, not taken on trust.
+         * amountForInstalments has already refused anything not owed; if what remains does not
+         * match the charge, the payment is still recorded (it happened) but no instalment is
+         * marked settled, because the honest answer to "which ones did this pay" is then unknown.
+         *
+         * amount_total is in the currency's smallest unit, which is what Stripe returns and what
+         * the adapter passes through untouched.
+         */
+        List<Integer> claimed = parseInstalments(instalments);
+        Decimal selected = amountForInstalments(link, claimed);
+        List<Integer> settled = null;
+        if (selected != null) {
+            amount = selected;
+            Decimal charged = (session.amountTotal == null)
+                ? null
+                : (session.amountTotal / 100).setScale(2, System.RoundingMode.HALF_UP);
+            if (charged == null || charged == selected) {
+                settled = claimed;
+            } else {
+                amount = charged;
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'PayForceCheckoutController.confirmCheckout: instalments claimed ' + instalments +
+                        ' are worth ' + selected + ' but Stripe charged ' + charged +
+                        ' - the payment is recorded and no instalment is marked settled.'
+                );
+            }
+        }
+
+        persistOutcome(link, gateway, amount, resolveCurrencyCode(link), result, settled);
         return result;
     }
 
@@ -542,6 +607,22 @@ public without sharing class PayForceCheckoutController {
         Decimal amount,
         String currencyCode,
         PayForceGatewayService.AuthResult result
+    ) {
+        persistOutcome(link, gateway, amount, currencyCode, result, null);
+    }
+
+    /**
+     * @param settledInstalments instalment numbers this payment covers, or null when the payment
+     *        is not part of an instalment plan - in which case the request moves to Paid on the
+     *        first successful payment, exactly as it always has.
+     */
+    private static void persistOutcome(
+        Payment_Link__c link,
+        Gateway_Connection__c gateway,
+        Decimal amount,
+        String currencyCode,
+        PayForceGatewayService.AuthResult result,
+        List<Integer> settledInstalments
     ) {
         Boolean authorized = (result != null && result.success == true);
 
@@ -601,11 +682,33 @@ public without sharing class PayForceCheckoutController {
                 update new Payment_Link__c(Id = link.Id, Use_Count__c = used + 1);
 
                 if (link.Payment_Request__c != null) {
-                    update new Payment_Request__c(
+                    Payment_Request__c settled = new Payment_Request__c(
                         Id = link.Payment_Request__c,
-                        Status__c = REQUEST_STATUS_PAID,
                         Payment__c = payment.Id
                     );
+                    /*
+                     * A plan is only Paid once every instalment is. Marking it Paid after the first
+                     * one would close a request the payer still owes money on, and close the
+                     * transactions row that is their record of owing it.
+                     */
+                    if (settledInstalments == null || settledInstalments.isEmpty()) {
+                        settled.Status__c = REQUEST_STATUS_PAID;
+                    } else {
+                        Set<Integer> paid = PayForceEmiCalculator.parsePaid(
+                            link.Payment_Request__r == null ? null : link.Payment_Request__r.EMI_Instalments_Paid__c
+                        );
+                        paid.addAll(settledInstalments);
+                        settled.EMI_Instalments_Paid__c = PayForceEmiCalculator.formatPaid(paid);
+
+                        Integer months = (link.Payment_Request__r == null ||
+                                link.Payment_Request__r.EMI_Months__c == null)
+                            ? 0
+                            : Integer.valueOf(link.Payment_Request__r.EMI_Months__c);
+                        if (months > 0 && paid.size() >= months) {
+                            settled.Status__c = REQUEST_STATUS_PAID;
+                        }
+                    }
+                    update settled;
                 }
             }
         } catch (DmlException e) {
@@ -695,6 +798,68 @@ public without sharing class PayForceCheckoutController {
         context.emiTotalInterest = (total - principal).setScale(2, System.RoundingMode.HALF_UP);
         context.emiInterestRate = (request.EMI_Interest_Rate__c == null) ? 0 : request.EMI_Interest_Rate__c;
         context.emiNoCost = (request.EMI_No_Cost__c == true);
+
+        context.emiInstalments = PayForceEmiCalculator.schedule(
+            months, monthly, total, PayForceEmiCalculator.parsePaid(request.EMI_Instalments_Paid__c)
+        );
+        Decimal due = 0;
+        for (PayForceEmiCalculator.Instalment instalment : context.emiInstalments) {
+            if (instalment.paid != true) {
+                due += instalment.amount;
+            }
+        }
+        context.emiAmountDue = due.setScale(2, System.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * What the selected instalments come to, or null when this is not an instalment payment.
+     *
+     * Every number is checked against the plan and against what is already settled, so a payer who
+     * edits the list in the URL cannot pay a month twice, invent a thirteenth, or pay nothing and
+     * have it recorded as everything. Null - not zero - when nothing valid is left, so the caller
+     * can tell "not an EMI selection" from "an EMI selection worth nothing".
+     */
+    private static Decimal amountForInstalments(Payment_Link__c link, List<Integer> wanted) {
+        if (wanted == null || wanted.isEmpty() || link.Payment_Request__r == null) {
+            return null;
+        }
+        Payment_Request__c request = link.Payment_Request__r;
+        if (request.EMI_Months__c == null || request.EMI_Months__c <= 0) {
+            return null;
+        }
+        Map<Integer, Decimal> owedByNumber = new Map<Integer, Decimal>();
+        for (PayForceEmiCalculator.Instalment instalment : PayForceEmiCalculator.schedule(
+            Integer.valueOf(request.EMI_Months__c),
+            request.EMI_Monthly_Amount__c,
+            request.EMI_Total_Payable__c,
+            PayForceEmiCalculator.parsePaid(request.EMI_Instalments_Paid__c)
+        )) {
+            if (instalment.paid != true) {
+                owedByNumber.put(instalment.instalmentNumber, instalment.amount);
+            }
+        }
+
+        Decimal total = 0;
+        Set<Integer> counted = new Set<Integer>();
+        for (Integer wantedNumber : wanted) {
+            if (owedByNumber.containsKey(wantedNumber) && !counted.contains(wantedNumber)) {
+                total += owedByNumber.get(wantedNumber);
+                counted.add(wantedNumber);
+            }
+        }
+        return counted.isEmpty() ? null : total.setScale(2, System.RoundingMode.HALF_UP);
+    }
+
+    /** The instalment numbers in "1,3", ignoring anything that is not one. */
+    private static List<Integer> parseInstalments(String selection) {
+        List<Integer> out = new List<Integer>();
+        if (String.isBlank(selection)) {
+            return out;
+        }
+        for (Integer parsed : PayForceEmiCalculator.parsePaid(selection)) {
+            out.add(parsed);
+        }
+        return out;
     }
 
     /** A link raised for a signed-in customer rather than an anonymous payer. */
@@ -786,6 +951,7 @@ public without sharing class PayForceCheckoutController {
                 Payment_Request__r.Due_Date__c,
                 Payment_Request__r.EMI_Months__c,
                 Payment_Request__r.EMI_Principal_Amount__c,
+                Payment_Request__r.EMI_Instalments_Paid__c,
                 Payment_Request__r.EMI_Interest_Rate__c,
                 Payment_Request__r.EMI_Monthly_Amount__c,
                 Payment_Request__r.EMI_Total_Payable__c,
