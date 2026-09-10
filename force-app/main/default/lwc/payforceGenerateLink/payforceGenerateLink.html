@@ -65,12 +65,6 @@
                         </div>
                     </template>
 
-                    <template if:true={amountSource}>
-                        <div class="pf-gl-chips">
-                            <span class="pf-gl-pill-soft">Prefilled from {amountSource}</span>
-                        </div>
-                    </template>
-
                     <!-- ============ expiry ============ -->
                     <!-- <div class="pf-gl-expiry">
                         <span class={expiryBadgeClass}>{expiryBadge}</span>
@@ -500,7 +494,7 @@
                     <span class="pf-modal-icon pf-is-schedule"><c-payforce-icon name="refresh" size="17"></c-payforce-icon></span>
                     <div>
                         <h3>Recurring Payment</h3>
-                        <p>Emails a Stripe checkout link that starts automatic billing on the schedule below.</p>
+                        <!-- <p>Emails a Stripe checkout link that starts automatic billing on the schedule below.</p> -->
                     </div>
                     <button class="pf-modal-x" onclick={handleCloseRecurring} aria-label="Close">&times;</button>
                 </div>
@@ -521,30 +515,13 @@
                             </template>
                         </div>
                     </div>
+                    <!--
+                        No audience choice: a subscription is only ever raised for a Community user.
+                        A Guest is never asked to sign in, so nothing on their side connects the
+                        person who authorised the first billing cycle to the account being billed on
+                        every cycle after it.
+                    -->
                     <div class="pf-field">
-                        <label>Send to</label>
-                        <div class="pf-gl-chips pf-is-left">
-                            <template for:each={recurringSendToTypeOptions} for:item="t">
-                                <button key={t.value} class={t.css} data-type={t.value}
-                                        onclick={handleRecurringSendToType} disabled={recurringBusy}>
-                                    {t.label}
-                                </button>
-                            </template>
-                        </div>
-                    </div>
-                    <!-- ============ recipient: guest (typed address, unchanged) ============ -->
-                    <template if:true={isRecurringGuest}>
-                        <div class="pf-field">
-                            <label for="rec-email">Email</label>
-                            <input id="rec-email" type="email" placeholder="name@example.com" value={recurringEmail}
-                                   oninput={handleRecurringEmail} disabled={recurringBusy} />
-                            <span class="pf-gl-hint">The checkout link is emailed here, and Stripe bills this address going forward.</span>
-                        </div>
-                    </template>
-
-                    <!-- ============ recipient: community user (picked, never typed) ============ -->
-                    <template if:true={isRecurringCommunity}>
-                        <div class="pf-field">
                             <label>Community user</label>
                             <div class="pf-gl-ms">
                                 <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleRecurringDropdown}
@@ -575,8 +552,7 @@
                                     <c-payforce-icon name="alert" size="13"></c-payforce-icon>{communityUsersError}
                                 </p>
                             </template>
-                        </div>
-                    </template>
+                    </div>
                     <div class="pf-field">
                         <label for="rec-desc">Description</label>
                         <textarea id="rec-desc" rows="2" placeholder="Monthly support plan"
