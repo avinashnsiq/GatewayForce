@@ -45,7 +45,7 @@
 
                 <!-- ============ the form ============ -->
                 <template if:true={showForm}>
-                    <p class="pf-gl-amount-label">Amount to request</p>
+                    <p class="pf-gl-amount-label">Amount to request <abbr class="pf-req" title="Required">*</abbr></p>
 
                     <div class="pf-gl-amount-big">
                         <span class="pf-gl-amount-sign">{currencySymbol}</span>
@@ -99,7 +99,7 @@
                     <!-- ============ recipients: guest user (unchanged) ============ -->
                     <template if:true={isGuestType}>
                         <div class="pf-field">
-                            <label>Send to</label>
+                            <label>Send to <abbr class="pf-req" title="Required">*</abbr></label>
                             <div class="pf-gl-tokens pf-is-plain" onclick={handleFocusRecipient}>
                                 <template for:each={recipientPills} for:item="r">
                                     <span key={r.value} class="pf-gl-token">
@@ -109,7 +109,8 @@
                                                 aria-label="Remove recipient">&times;</button>
                                     </span>
                                 </template>
-                                <input id="gl-recipient" class="pf-gl-token-input" type="text" placeholder={recipientPlaceholder}
+                                <input id="gl-recipient" class="pf-gl-token-input" type="text" aria-required="true"
+                                       placeholder={recipientPlaceholder}
                                        value={recipientDraft} oninput={handleRecipientDraft}
                                        onkeydown={handleRecipientKey} onblur={handleRecipientBlur}
                                        disabled={busy} aria-label="Send to" />
@@ -120,7 +121,7 @@
                     <!-- ============ recipients: community user ============ -->
                     <template if:true={isCommunityType}>
                         <div class="pf-field">
-                            <label>Send to</label>
+                            <label>Send to <abbr class="pf-req" title="Required">*</abbr></label>
                             <div class="pf-gl-ms">
                                 <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleCommunityDropdown}
                                         disabled={busy} aria-haspopup="listbox" aria-expanded={communityDropdownOpen}>
@@ -406,7 +407,7 @@
                         <div class="pf-gl-refund-static">{refundOriginalText}</div>
                     </div>
                     <div class="pf-field">
-                        <label for="rf-amt">Refund amount</label>
+                        <label for="rf-amt">Refund amount <abbr class="pf-req" title="Required">*</abbr></label>
                         <input id="rf-amt" type="number" step="0.01" min="0.01" value={refundAmount}
                                oninput={handleRefundAmount} disabled={refundBusy} />
                         <span class="pf-gl-hint">Up to {refundRemainingText} refundable.</span>
@@ -449,18 +450,18 @@
                 </div>
                 <div class="pf-modal-body">
                     <div class="pf-field">
-                        <label for="sch-amt">Amount ({currencyCode})</label>
+                        <label for="sch-amt">Amount ({currencyCode}) <abbr class="pf-req" title="Required">*</abbr></label>
                         <input id="sch-amt" type="number" step="0.01" min="0.01" placeholder="0.00"
                                value={scheduleAmount} oninput={handleScheduleAmount} disabled={scheduleBusy} />
                     </div>
                     <div class="pf-field">
-                        <label for="sch-when">Payment date/time</label>
+                        <label for="sch-when">Payment date/time <abbr class="pf-req" title="Required">*</abbr></label>
                         <input id="sch-when" type="datetime-local" value={scheduleWhen}
                                oninput={handleScheduleWhen} disabled={scheduleBusy} />
                         <span class="pf-gl-hint">At least {scheduleMinLeadMinutes} minutes from now.</span>
                     </div>
                     <div class="pf-field">
-                        <label for="sch-email">Email</label>
+                        <label for="sch-email">Email <abbr class="pf-req" title="Required">*</abbr></label>
                         <input id="sch-email" type="email" placeholder="name@example.com" value={scheduleEmail}
                                oninput={handleScheduleEmail} disabled={scheduleBusy} />
                         <span class="pf-gl-hint">The payment link is emailed here when it's sent.</span>
@@ -500,12 +501,12 @@
                 </div>
                 <div class="pf-modal-body">
                     <div class="pf-field">
-                        <label for="rec-amt">Amount ({currencyCode})</label>
+                        <label for="rec-amt">Amount ({currencyCode}) <abbr class="pf-req" title="Required">*</abbr></label>
                         <input id="rec-amt" type="number" step="0.01" min="0.01" placeholder="0.00"
                                value={recurringAmount} oninput={handleRecurringAmount} disabled={recurringBusy} />
                     </div>
                     <div class="pf-field">
-                        <label>Billing frequency</label>
+                        <label>Billing frequency <abbr class="pf-req" title="Required">*</abbr></label>
                         <div class="pf-gl-chips pf-is-left">
                             <template for:each={recurringFrequencyOptions} for:item="f">
                                 <button key={f.value} class={f.css} data-frequency={f.value}
@@ -522,7 +523,7 @@
                         every cycle after it.
                     -->
                     <div class="pf-field">
-                            <label>Community user</label>
+                            <label>Community user <abbr class="pf-req" title="Required">*</abbr></label>
                             <div class="pf-gl-ms">
                                 <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleRecurringDropdown}
                                         disabled={recurringBusy} aria-haspopup="listbox"
@@ -588,14 +589,14 @@
                 </div>
                 <div class="pf-modal-body">
                     <div class="pf-field">
-                        <label for="emi-amt">Amount ({currencyCode})</label>
+                        <label for="emi-amt">Amount ({currencyCode}) <abbr class="pf-req" title="Required">*</abbr></label>
                         <input id="emi-amt" type="number" step="0.01" min="0.01" placeholder="0.00"
                                value={emiAmount} oninput={handleEmiAmount} disabled={emiBusy} />
                     </div>
 
                     <!-- ============ step 1: which kind of plan ============ -->
                     <div class="pf-field">
-                        <label>EMI type</label>
+                        <label>EMI type <abbr class="pf-req" title="Required">*</abbr></label>
                         <div class="pf-gl-chips pf-is-left">
                             <template for:each={emiModeOptions} for:item="m">
                                 <button key={m.value} class={m.css} data-mode={m.value}
@@ -616,13 +617,13 @@
                     <template if:true={isEmiWithInterest}>
                         <div class="pf-gl-emi-pair">
                             <div class="pf-field">
-                                <label for="emi-rate">Rate of interest (% a year)</label>
+                                <label for="emi-rate">Rate of interest (% a year) <abbr class="pf-req" title="Required">*</abbr></label>
                                 <input id="emi-rate" type="number" step="0.01" min="0" max="100"
                                        placeholder="e.g. 14" value={emiRate} oninput={handleEmiRate}
                                        disabled={emiBusy} />
                             </div>
                             <div class="pf-field">
-                                <label for="emi-months">Number of months</label>
+                                <label for="emi-months">Number of months <abbr class="pf-req" title="Required">*</abbr></label>
                                 <select id="emi-months" value={emiMonthsValue} onchange={handleEmiMonths}
                                         disabled={emiBusy}>
                                     <option value="">Select months</option>
@@ -637,7 +638,7 @@
 
                     <template if:true={isEmiNoCost}>
                         <div class="pf-field">
-                            <label for="emi-months-nc">Number of months</label>
+                            <label for="emi-months-nc">Number of months <abbr class="pf-req" title="Required">*</abbr></label>
                             <select id="emi-months-nc" value={emiMonthsValue} onchange={handleEmiMonths}
                                     disabled={emiBusy}>
                                 <option value="">Select months</option>
@@ -669,7 +670,7 @@
                         is the person who was quoted the first.
                     -->
                     <div class="pf-field">
-                            <label>Community user</label>
+                            <label>Community user <abbr class="pf-req" title="Required">*</abbr></label>
                             <div class="pf-gl-ms">
                                 <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleEmiDropdown}
                                         disabled={emiBusy} aria-haspopup="listbox" aria-expanded={emiDropdownOpen}>

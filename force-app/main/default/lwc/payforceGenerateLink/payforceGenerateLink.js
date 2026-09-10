@@ -582,15 +582,43 @@ export default class PayforceGenerateLink extends LightningElement {
     get showSchedule() {
         return this.paymentTypeFlags['Schedule Payment'] !== false;
     }
+    /*
+     * Both are hidden for a Guest, not merely disabled.
+     *
+     * Neither flow can be raised for one: their modals ask for a Community user and send
+     * sendToType Community, because a Guest never signs in - nothing on their side carries a
+     * subscription from one billing cycle to the next, or an instalment plan from one payment to
+     * the next. A disabled button would be a promise the audience cannot keep; an absent one says
+     * what is actually on offer.
+     *
+     * The merchant's own toggle still wins: a type switched off in the Configuration Hub stays off
+     * for either audience.
+     */
     get showRecurring() {
-        return this.paymentTypeFlags['Recurring Payment'] !== false;
+        return this.paymentTypeFlags['Recurring Payment'] !== false && this.isCommunityType;
     }
     get showEmi() {
-        return this.paymentTypeFlags.EMI !== false;
+        return this.paymentTypeFlags.EMI !== false && this.isCommunityType;
     }
 
+    /**
+     * A recipient is required now, for both audiences.
+     *
+     * Community always needed one - the link is only openable by the account behind the user
+     * picked. Guest did not: an empty box raised a link with nothing to send it to, which is a
+     * usable thing (copy it, send it yourself) and also the commonest way to raise a link nobody
+     * ever receives.
+     *
+     * A typed-but-uncommitted address counts. Guest recipients become pills on Enter or blur, and
+     * gating on the pills alone would leave the button dead under a perfectly good address the
+     * payer can see - handleGenerate commits the draft before it sends anyway.
+     */
     get cannotGenerate() {
-        return this.busy || !this.hasAmount || !this.gatewayReady || (this.isCommunityType && !this.hasRecipients);
+        return this.busy || !this.hasAmount || !this.gatewayReady || !this.hasRecipient;
+    }
+
+    get hasRecipient() {
+        return this.hasRecipients || this.isValidEmail(this.recipientDraft);
     }
 
     /* No gateway term, on purpose: notes changing hands need nothing to be reachable. */

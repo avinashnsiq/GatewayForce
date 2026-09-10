@@ -23,6 +23,7 @@
     gap: 12px;
     background: var(--pf-surface);
     color: var(--pf-ink);
+    border-radius: 1.5rem;
 }
 
 /* ---------------- header ---------------- */
@@ -1039,4 +1040,16 @@
     .pf-gl-emi-pair {
         grid-template-columns: 1fr;
     }
+}
+
+/* ---------------------------------------------------------------- required marker
+   An <abbr> rather than a bare span: it carries its own title, so the mark means something to
+   anyone who hovers it and to a screen reader, instead of being a red character with no referent.
+   The controls themselves carry aria-required, so this is the visual half of the signal. */
+.pf-req {
+    margin-left: 2px;
+    color: #c23934;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: help;
 }
