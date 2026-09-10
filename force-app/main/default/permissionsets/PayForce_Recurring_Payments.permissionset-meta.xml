@@ -14,6 +14,17 @@
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
 
+    <!--
+        Written by startRecurringPayment and read by getRecurringCheckoutUrl. A metadata deploy grants
+        no field permission to anybody, not even the deploying admin, so without this the insert of a
+        recurring link fails with "fields being inaccessible on Sobject Payment_Link__c" and any
+        SELECT of it reports "No such column" - both for an internal user, before a payer is involved.
+    -->
+    <fieldPermissions>
+        <field>Payment_Link__c.Checkout_Url__c</field>
+        <editable>true</editable>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <field>Recurring_Payment__c.Merchant__c</field>
         <editable>true</editable>

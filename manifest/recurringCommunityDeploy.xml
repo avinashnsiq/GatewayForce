@@ -3,7 +3,13 @@
     <types>
         <members>PayForceRecurringPaymentService</members>
         <members>PayForceRecurringPaymentServiceTest</members>
+        <members>PayForceRecurringWebhookController</members>
+        <members>PayForceRecurringWebhookControllerTest</members>
         <name>ApexClass</name>
+    </types>
+    <types>
+        <members>Payment_Link__c.Checkout_Url__c</members>
+        <name>CustomField</name>
     </types>
     <types>
         <members>payforceCheckout</members>
@@ -14,6 +20,7 @@
     </types>
     <types>
         <members>PayForce_Community_User</members>
+        <members>PayForce_Recurring_Payments</members>
         <name>PermissionSet</name>
     </types>
     <version>67.0</version>

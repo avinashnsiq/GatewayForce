@@ -27,10 +27,15 @@
  *   `with sharing`, per UNIVERSAL RULE 8 (see PayForceScheduledPaymentService). startRecurringPayment
  *   and cancelRecurringPayment are only ever called by an authenticated internal user setting up or
  *   cancelling a subscription against a record they are looking at. getRecurringCheckoutUrl is the one
- *   exception: a signed-in Community payer calls it from payforceCheckout, after the platform's own
- *   Requires-Login gate has already authenticated them - it reads a single Recurring_Payment__c by its
- *   unguessable Stripe Checkout Session id, the same trust model PayForceCheckoutController.findLinkByToken
- *   already uses for a Payment_Link__c token. The inbound webhook that reacts to Stripe's own billing
+ *   a signed-in Community payer calls, from payforceCheckout - and it reads only Payment_Link__c,
+ *   which `with sharing` is exactly what makes safe: the Customer Community sharing set shares that
+ *   object on Payer_Account__c, so the query returns the payer's own link and nobody else's.
+ *
+ *   It deliberately does not read Recurring_Payment__c. Nothing shares that object to a Customer
+ *   Community licence - it is externalSharingModel Private with no Account lookup for a sharing set
+ *   to match - and `without sharing` does not rescue it either, which was measured against this org
+ *   rather than assumed. The Stripe URL the payer needs is therefore copied onto the link itself at
+ *   setup, in Payment_Link__c.Checkout_Url__c. The inbound webhook that reacts to Stripe's own billing
  *   events lives in PayForceRecurringWebhookController instead, `without sharing`, for the same reason
  *   PayForceWebhookResource is.
  *
@@ -85,6 +90,10 @@ public with sharing class PayForceRecurringPaymentService {
     private static final String NO_LINK_ACCESS_MESSAGE =
         'This payment is not available to the account you are signed in with. ' +
         'Sign in with the account the payment was sent to, or ask the sender to give that account access.';
+
+    /** Same wording the Recurring_Payment__c status guard used to produce, now raised from the link. */
+    private static final String ALREADY_SET_UP_MESSAGE =
+        'This recurring payment has already been set up, or is no longer active.';
 
     /** Namespaced when deployed, unprefixed in source - see PayForceLinkService.checkoutUrl. */
     private static final String INTERNAL_CHECKOUT_PATH = '/lightning/n/GatewayForce__PayForce_Checkout';
@@ -272,11 +281,13 @@ public with sharing class PayForceRecurringPaymentService {
          * carries this same session id as its t= parameter, and getCheckoutContext resolves it
          * through this row precisely as it would any other Payment_Link__c token.
          *
-         * Link_Token_URL__c is deliberately left unset: it is capped at 255 characters for the much
-         * shorter links the rest of the platform generates, and Stripe's own hosted Checkout URLs
-         * regularly exceed that. Recurring_Payment__c.Checkout_Url__c is the authoritative copy - the
-         * one getRecurringCheckoutUrl and the email both use - so nothing here needs the truncated
-         * field to be usable.
+         * Link_Token_URL__c is deliberately left unset: it is a Url field capped at 255 characters for
+         * the much shorter links the rest of the platform generates, and Stripe's own hosted Checkout
+         * URLs regularly exceed that. Checkout_Url__c - a 4000-character text area added for this -
+         * carries it instead, and that copy is what getRecurringCheckoutUrl hands back: it is the only
+         * one a Community payer can read, since the sharing set reaches Payment_Link__c and nothing
+         * reaches Recurring_Payment__c. Recurring_Payment__c.Checkout_Url__c stays the authoritative
+         * record of what Stripe actually opened.
          */
         Payment_Link__c link = new Payment_Link__c(
             Merchant__c = merchant.Id,
@@ -288,6 +299,7 @@ public with sharing class PayForceRecurringPaymentService {
             // Same account as the request. Both objects carry it because a Sharing Set is declared
             // per object, and the checkout reads both - see PayForceLinkService.generateLink.
             Payer_Account__c = payerAccountId,
+            Checkout_Url__c = session.url,
             Use_Count__c = 0,
             Max_Allowed_Uses__c = 1
         );
@@ -346,21 +358,25 @@ public with sharing class PayForceRecurringPaymentService {
      * Called by payforceCheckout's "Pay Securely" button for a link whose kind is recurring, in
      * place of PayForceCheckoutController.startCheckout: that method mints a fresh one-time
      * PaymentIntent Checkout Session, which is the wrong call entirely for a Stripe Billing
-     * subscription that already has its own session sitting on Recurring_Payment__c.Checkout_Url__c.
+     * subscription that already has its own session.
      *
-     * Keyed on the Stripe Checkout Session id rather than a Salesforce record id, the same reasoning
-     * PayForceCheckoutController.findLinkByToken already applies to a Payment_Link__c token: this
-     * value is Stripe's own opaque session id, unguessable, and is exactly what
-     * PayForceLinkService's audience=community link puts in its own t= parameter for this row (see
-     * startRecurringPayment).
+     * READS THE LINK, NOT THE SUBSCRIPTION
+     *   Everything it needs is on Payment_Link__c, and that is not a convenience - it is the only
+     *   object in this flow a Community payer can reach. The Customer Community sharing set shares
+     *   Payment_Link__c on Payer_Account__c; Recurring_Payment__c is externalSharingModel Private
+     *   with no Account lookup for any sharing set to match, so the payer sees no row there at all,
+     *   and an earlier `without sharing` read of it was measured returning nothing for that licence
+     *   too. The Stripe URL is therefore copied onto the link at setup (see startRecurringPayment).
      *
-     * THE TOKEN IS NOT THE ONLY GATE
-     *   Holding the token proves the payer was sent this link; it does not prove the link is theirs.
-     *   The Payment_Link__c carrying the same token is read first, under this class's own `with
-     *   sharing`, and that read is the access check - the Sharing Set on Payer_Account__c is what
-     *   makes it return a row, and it returns none for somebody else's payment. Only then is the
-     *   subscription itself read, past record-level sharing, by SubscriptionLookup - see its own
-     *   header for why that read needs to be, and safely is, `without sharing`.
+     *   Reading the link is also the access check, and the same one
+     *   PayForceCheckoutController.findLinkByToken makes: holding the token proves the payer was
+     *   sent this link, and the sharing set is what proves it is theirs.
+     *
+     *   The two validity rules below are the link's own, the same ones the checkout page already
+     *   applied before it rendered the button. Spending the link is what now says "already set up":
+     *   PayForceRecurringWebhookController.applyCheckoutCompleted marks it used when Stripe confirms
+     *   the subscription started, because the Recurring_Payment__c.Status__c that used to say so is
+     *   invisible to the payer.
      */
     @AuraEnabled(cacheable=true)
     public static String getRecurringCheckoutUrl(String linkToken) {
@@ -369,50 +385,28 @@ public with sharing class PayForceRecurringPaymentService {
         }
         String token = linkToken.trim();
 
-        List<Payment_Link__c> links = [SELECT Id FROM Payment_Link__c WHERE Link_Token__c = :token LIMIT 1];
+        List<Payment_Link__c> links = [
+            SELECT Status__c, Use_Count__c, Max_Allowed_Uses__c, Checkout_Url__c
+            FROM Payment_Link__c
+            WHERE Link_Token__c = :token
+            LIMIT 1
+        ];
         if (links.isEmpty()) {
             throw userError(NO_LINK_ACCESS_MESSAGE);
         }
 
-        Recurring_Payment__c recurring = new SubscriptionLookup().bySessionId(token);
-        if (recurring == null || String.isBlank(recurring.Checkout_Url__c)) {
+        Payment_Link__c link = links[0];
+        if (link.Status__c != LINK_STATUS_ACTIVE) {
+            throw userError(ALREADY_SET_UP_MESSAGE);
+        }
+        if (link.Max_Allowed_Uses__c != null &&
+            (link.Use_Count__c == null ? 0 : link.Use_Count__c) >= link.Max_Allowed_Uses__c) {
+            throw userError(ALREADY_SET_UP_MESSAGE);
+        }
+        if (String.isBlank(link.Checkout_Url__c)) {
             throw userError(NOT_FOUND_MESSAGE);
         }
-        if (recurring.Status__c != RECURRING_STATUS_PENDING) {
-            throw userError('This recurring payment has already been set up, or is no longer active.');
-        }
-        return recurring.Checkout_Url__c;
-    }
-
-    /**
-     * The subscription behind a Stripe Checkout Session id, read past record-level sharing.
-     *
-     * WHY THIS IS NOT A HOLE
-     *   Nothing reaches this class until getRecurringCheckoutUrl has already resolved the
-     *   Payment_Link__c carrying the same token as the running user, under `with sharing`. That is
-     *   the access check, and it is the same one PayForceCheckoutController.findLinkByToken makes: a
-     *   payer whose account does not own the link never gets this far.
-     *
-     * WHY IT IS NEEDED
-     *   Recurring_Payment__c is externalSharingModel Private and carries no Account lookup, so a
-     *   Community payer sees no row however correct their link is. The alternative was a second
-     *   Payer_Account__c lookup on this object plus a fifth access mapping on the Sharing Set, to
-     *   protect a row the payer never sees anyway: the one field read out of it, Checkout_Url__c, is
-     *   the Stripe address they were emailed in the first place.
-     *
-     *   `without sharing` waives record-level sharing and nothing else - object and field
-     *   permissions still apply, and both are granted on PayForce_Community_User.
-     */
-    private without sharing class SubscriptionLookup {
-        private Recurring_Payment__c bySessionId(String sessionId) {
-            List<Recurring_Payment__c> found = [
-                SELECT Checkout_Url__c, Status__c
-                FROM Recurring_Payment__c
-                WHERE Stripe_Checkout_Session_Id__c = :sessionId
-                LIMIT 1
-            ];
-            return found.isEmpty() ? null : found[0];
-        }
+        return link.Checkout_Url__c;
     }
 
     // ================================================================================

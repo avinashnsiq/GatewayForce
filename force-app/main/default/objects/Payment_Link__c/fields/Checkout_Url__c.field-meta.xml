@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Checkout_Url__c</fullName>
+    <description>The gateway's own hosted checkout page for this link, for a payment the gateway hosts rather than GatewayForce - today, a Stripe Billing subscription raised by PayForceRecurringPaymentService. Distinct from Link_Token_URL__c, which holds the much shorter GatewayForce-hosted link and is a Url field capped at 255 characters that Stripe's own URLs regularly exceed. Recurring_Payment__c.Checkout_Url__c remains the authoritative copy; this one exists because it is the row a Community payer can actually reach - the Customer Community sharing set shares Payment_Link__c on Payer_Account__c, and nothing shares Recurring_Payment__c to that licence.</description>
+    <inlineHelpText>The gateway-hosted checkout page this link opens. Set automatically for recurring payments.</inlineHelpText>
+    <label>Checkout URL</label>
+    <length>4000</length>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>LongTextArea</type>
+    <visibleLines>3</visibleLines>
+</CustomField>

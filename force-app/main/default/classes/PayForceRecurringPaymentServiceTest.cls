@@ -71,6 +71,17 @@ private class PayForceRecurringPaymentServiceTest {
         }
     }
 
+    /**
+     * The Payment_Link__c getRecurringCheckoutUrl actually reads - the one startRecurringPayment
+     * raises alongside the subscription, carrying the Stripe session id as its token and the Stripe
+     * URL in Checkout_Url__c.
+     */
+    private static Payment_Link__c linkCarrying(Merchant__c m, String token, String checkoutUrl) {
+        Payment_Link__c link = PayForceTestDataFactory.link(PayForceTestDataFactory.request(m, 15), token);
+        update new Payment_Link__c(Id = link.Id, Checkout_Url__c = checkoutUrl);
+        return link;
+    }
+
     private static String subscriptionJson(String subscriptionId) {
         return '{"id":"' + subscriptionId + '","object":"subscription","status":"canceled",' +
             '"customer":"cus_test_123","current_period_end":1735689600}';
@@ -381,20 +392,43 @@ private class PayForceRecurringPaymentServiceTest {
         Assert.isNull(link.Site_Configuration__c);
     }
 
+    /**
+     * The copy the payer actually reads. Recurring_Payment__c.Checkout_Url__c stays authoritative,
+     * but nothing shares that object to a Customer Community licence - see getRecurringCheckoutUrl.
+     */
+    @IsTest
+    static void theLinkCarriesTheStripeCheckoutUrlTheRecurringPaymentDoes() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+        Site_Configuration__c site = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = site.Id, Site_URL__c = 'gatewayforce-test.my.site.com');
+        payerAccountFor('carried@example.com');
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, sessionJson('cs_test_carried')));
+
+        Test.startTest();
+        PayForceRecurringPaymentService.RecurringPaymentResult result = PayForceRecurringPaymentService.startRecurringPayment(
+            null, 30, 'USD', 'Monthly', 'desc', 'carried@example.com', 'Community'
+        );
+        Test.stopTest();
+
+        Payment_Link__c link = [SELECT Checkout_Url__c FROM Payment_Link__c WHERE Id = :result.paymentLinkId];
+        Recurring_Payment__c recurring = [SELECT Checkout_Url__c FROM Recurring_Payment__c WHERE Id = :result.recurringPaymentId];
+        Assert.areEqual('https://checkout.stripe.com/pay/cs_test_carried', link.Checkout_Url__c);
+        Assert.areEqual(recurring.Checkout_Url__c, link.Checkout_Url__c, 'Same URL, on the row the payer can read.');
+
+        Assert.areEqual(
+            'https://checkout.stripe.com/pay/cs_test_carried',
+            PayForceRecurringPaymentService.getRecurringCheckoutUrl('cs_test_carried'),
+            'And that is what Pay Securely hands back.'
+        );
+    }
+
     // ------------------------------------------------------------------ getRecurringCheckoutUrl
 
     @IsTest
     static void getRecurringCheckoutUrlReturnsTheStoredUrlForAPendingSubscription() {
         Merchant__c m = PayForceTestDataFactory.merchant();
-        // The link is the access check - see the method header. startRecurringPayment always raises
-        // one alongside the subscription, carrying the same Stripe session id as its token.
-        PayForceTestDataFactory.link(PayForceTestDataFactory.request(m, 15), 'cs_test_pending');
-        Recurring_Payment__c recurring = new Recurring_Payment__c(
-            Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Pending Setup', Amount__c = 15,
-            Currency__c = 'USD', Stripe_Checkout_Session_Id__c = 'cs_test_pending',
-            Checkout_Url__c = 'https://checkout.stripe.com/pay/cs_test_pending'
-        );
-        insert recurring;
+        linkCarrying(m, 'cs_test_pending', 'https://checkout.stripe.com/pay/cs_test_pending');
 
         Test.startTest();
         String url = PayForceRecurringPaymentService.getRecurringCheckoutUrl('cs_test_pending');
@@ -406,13 +440,11 @@ private class PayForceRecurringPaymentServiceTest {
     @IsTest
     static void getRecurringCheckoutUrlRefusesASubscriptionThatIsAlreadyActive() {
         Merchant__c m = PayForceTestDataFactory.merchant();
-        PayForceTestDataFactory.link(PayForceTestDataFactory.request(m, 15), 'cs_test_active');
-        Recurring_Payment__c recurring = new Recurring_Payment__c(
-            Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Active', Amount__c = 15,
-            Currency__c = 'USD', Stripe_Checkout_Session_Id__c = 'cs_test_active',
-            Checkout_Url__c = 'https://checkout.stripe.com/pay/cs_test_active'
-        );
-        insert recurring;
+        // Spent, not Pending: what PayForceRecurringWebhookController.applyCheckoutCompleted does to
+        // the link once Stripe confirms the subscription started. The payer cannot see
+        // Recurring_Payment__c.Status__c, so this is where "already set up" is now recorded.
+        Payment_Link__c link = linkCarrying(m, 'cs_test_active', 'https://checkout.stripe.com/pay/cs_test_active');
+        update new Payment_Link__c(Id = link.Id, Use_Count__c = 1);
 
         Test.startTest();
         String refused;
@@ -451,6 +483,8 @@ private class PayForceRecurringPaymentServiceTest {
     @IsTest
     static void getRecurringCheckoutUrlRefusesATokenWithNoLinkBehindIt() {
         Merchant__c m = PayForceTestDataFactory.merchant();
+        // A subscription with no link at all: nothing for the sharing set to have shared, and
+        // nothing for the payer to be holding.
         insert new Recurring_Payment__c(
             Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Pending Setup', Amount__c = 15,
             Currency__c = 'USD', Stripe_Checkout_Session_Id__c = 'cs_test_unlinked',

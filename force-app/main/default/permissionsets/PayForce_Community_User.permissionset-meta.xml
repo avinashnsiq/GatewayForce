@@ -91,6 +91,16 @@
         <field>Payment_Link__c.Branding_Template__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <!--
+        What getRecurringCheckoutUrl hands back for a recurring link: the gateway's own hosted
+        checkout page, copied onto the link at setup because Payment_Link__c is the only object in
+        that flow the sharing set reaches for this licence.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Link__c.Checkout_Url__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>Payment_Link__c.Delivery_Channel__c</field>
@@ -334,23 +344,6 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>Payment__c.Total_Refunded__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
-    <!--
-        The two fields getRecurringCheckoutUrl touches that need an explicit grant: Checkout_Url__c is
-        what it returns, and Stripe_Checkout_Session_Id__c is what it looks the row up by - a WHERE
-        clause on a field the payer cannot see fails the whole query, and its catch reports that as
-        the payment no longer existing. Status__c is read there too but is a required field: access to
-        one is implicit, and Salesforce rejects an explicit grant for it outright.
-    -->
-    <fieldPermissions>
-        <editable>false</editable>
-        <field>Recurring_Payment__c.Checkout_Url__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
-    <fieldPermissions>
-        <editable>false</editable>
-        <field>Recurring_Payment__c.Stripe_Checkout_Session_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -666,6 +659,14 @@
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>
+    <!--
+        No field on this object is granted, and none is read by anything the payer runs: the Stripe
+        URL they need lives on Payment_Link__c instead, because nothing shares Recurring_Payment__c
+        to a Customer Community licence. The object read stays for the same reason Source_Record__c's
+        does - Payment__c.Recurring_Payment__c is a lookup to it, and a lookup whose target the
+        running user cannot touch is reported by SOQL as "No such column" on Payment__c, which the
+        payer does query.
+    -->
     <objectPermissions>
         <allowCreate>false</allowCreate>
         <allowDelete>false</allowDelete>

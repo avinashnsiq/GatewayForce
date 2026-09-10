@@ -121,6 +121,70 @@ private class PayForceRecurringWebhookControllerTest {
         Assert.isTrue(row.Signature_Valid__c);
     }
 
+    /**
+     * The guard that replaced Recurring_Payment__c.Status__c for the payer.
+     *
+     * getRecurringCheckoutUrl used to refuse anything no longer Pending Setup, but a Community payer
+     * cannot see that field - nothing shares Recurring_Payment__c to that licence - so it now reads
+     * Payment_Link__c, and "already set up" has to be recorded there. Spending the link is what says
+     * it: PayForceCheckoutController then refuses a second visit before the pay button renders.
+     */
+    @IsTest
+    static void checkoutSessionCompletedSpendsThePayersLink() {
+        Merchant__c m = merchantWithStripe();
+        Recurring_Payment__c recurring = new Recurring_Payment__c(
+            Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Pending Setup', Amount__c = 25,
+            Currency__c = 'USD', Stripe_Checkout_Session_Id__c = SESSION_ID
+        );
+        insert recurring;
+        Payment_Link__c link = PayForceTestDataFactory.link(PayForceTestDataFactory.request(m, 25), SESSION_ID);
+
+        String sessionObject = '{"id":"' + SESSION_ID + '","object":"checkout.session","subscription":"' +
+            SUBSCRIPTION_ID + '","customer":"cus_test_Webhook"}';
+        MultiEndpointMock mock = new MultiEndpointMock();
+        mock.eventBody = eventEnvelope(EVENT_ID, 'checkout.session.completed', sessionObject);
+        mock.subscriptionBody = subscriptionJson();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        request(m.Id, '{"id":"' + EVENT_ID + '"}');
+
+        Test.startTest();
+        PayForceRecurringWebhookController.handle();
+        Test.stopTest();
+
+        Payment_Link__c after = [
+            SELECT Use_Count__c, Max_Allowed_Uses__c FROM Payment_Link__c WHERE Id = :link.Id
+        ];
+        Assert.areEqual(after.Max_Allowed_Uses__c, after.Use_Count__c,
+            'Spent, so the checkout refuses a second visit with "already been used".');
+    }
+
+    /** A subscription with no link raised for it must not fail the event - see spendLinkFor. */
+    @IsTest
+    static void checkoutSessionCompletedWithNoLinkStillSucceeds() {
+        Merchant__c m = merchantWithStripe();
+        insert new Recurring_Payment__c(
+            Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Pending Setup', Amount__c = 25,
+            Currency__c = 'USD', Stripe_Checkout_Session_Id__c = SESSION_ID
+        );
+
+        String sessionObject = '{"id":"' + SESSION_ID + '","object":"checkout.session","subscription":"' +
+            SUBSCRIPTION_ID + '","customer":"cus_test_Webhook"}';
+        MultiEndpointMock mock = new MultiEndpointMock();
+        mock.eventBody = eventEnvelope(EVENT_ID, 'checkout.session.completed', sessionObject);
+        mock.subscriptionBody = subscriptionJson();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        request(m.Id, '{"id":"' + EVENT_ID + '"}');
+
+        Test.startTest();
+        PayForceRecurringWebhookController.handle();
+        Test.stopTest();
+
+        Assert.areEqual(200, status());
+        Assert.areEqual('Active', [SELECT Status__c FROM Recurring_Payment__c LIMIT 1].Status__c);
+    }
+
     @IsTest
     static void checkoutSessionCompletedForAnUnknownSessionIsIgnoredNotFailed() {
         Merchant__c m = merchantWithStripe();

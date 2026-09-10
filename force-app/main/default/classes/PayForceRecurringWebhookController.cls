@@ -218,6 +218,47 @@ global without sharing class PayForceRecurringWebhookController {
             recurring.Next_Billing_Date__c = sub.currentPeriodEnd.date();
         }
         update recurring;
+
+        spendLinkFor(sessionId);
+    }
+
+    /**
+     * Marks the Payment_Link__c the payer used as spent, once Stripe confirms the subscription
+     * actually started.
+     *
+     * WHY THE LINK AND NOT JUST THE SUBSCRIPTION
+     *   Moving Recurring_Payment__c to Active above used to be the whole guard: getRecurringCheckoutUrl
+     *   refused to hand back the Checkout URL for anything that was no longer Pending Setup. A
+     *   Community payer cannot see Recurring_Payment__c - nothing shares it to a Customer Community
+     *   licence - so that method now reads Payment_Link__c instead, and the guard has to live where
+     *   the payer can see it. Spending the link puts it there, in the field
+     *   PayForceCheckoutController.invalidReasonFor already checks: a second visit is refused with
+     *   "This payment link has already been used" before the pay button is ever rendered.
+     *
+     *   Swallowed on failure, deliberately. The subscription is live and recorded by this point; a
+     *   link left unspent is a stale button, not a lost payment, and throwing here would fail the
+     *   whole webhook and have Stripe redeliver an event that has already been applied.
+     */
+    private static void spendLinkFor(String sessionId) {
+        try {
+            List<Payment_Link__c> links = [
+                SELECT Id, Use_Count__c, Max_Allowed_Uses__c
+                FROM Payment_Link__c
+                WHERE Link_Token__c = :sessionId
+                LIMIT 1
+            ];
+            if (links.isEmpty()) {
+                return;
+            }
+            Decimal allowed = (links[0].Max_Allowed_Uses__c == null) ? 1 : links[0].Max_Allowed_Uses__c;
+            update new Payment_Link__c(Id = links[0].Id, Use_Count__c = allowed);
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'PayForceRecurringWebhookController.spendLinkFor could not spend the link - ' +
+                    e.getTypeName() + ': ' + e.getMessage()
+            );
+        }
     }
 
     /**
