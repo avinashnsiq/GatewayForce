@@ -41,6 +41,20 @@ export default class PayforceLinkLanding extends LightningElement {
     @api checkoutPath = '/';
 
     /**
+     * Declared but not read, and not removable.
+     *
+     * A previous change sent a Guest here to sign in and was reverted. Removing the property with
+     * it was refused by the platform - "You can't remove the property tag(s) named 'loginPath'" -
+     * because this component is placed on a page in both the development and the published site,
+     * and a placed component's registered properties cannot be withdrawn from under it. Deleting
+     * the component from the Link Landing page in Experience Builder first would release it.
+     *
+     * Left declared rather than orphaned in the meta file alone, which would not deploy: a
+     * targetConfig property has to correspond to a public property here.
+     */
+    @api loginPath = '/login';
+
+    /**
      * True when the link was raised for a Guest rather than a Community payer.
      *
      * Decided by the absence of audience=community, which is exactly how the link was minted: the
