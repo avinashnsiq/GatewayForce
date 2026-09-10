@@ -17,13 +17,6 @@
                 label="Checkout Path"
                 description="Where to send the payer once the link token is stashed - the URL of the Checkout page on this site, with no query string."
             />
-            <property
-                name="loginPath"
-                type="String"
-                default="/login"
-                label="Login Path"
-                description="Where to send a payer who is not signed in yet. The checkout address is passed as startURL, so they come back to the payment after signing in."
-            />
         </targetConfig>
     </targetConfigs>
 </LightningComponentBundle>
