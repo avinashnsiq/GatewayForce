@@ -362,8 +362,7 @@ export default class PayforceCheckout extends LightningElement {
             }
             this.context = data;
             this.contextResolved = true;
-            // Everything still owed starts ticked, so a plan opens showing the same total it would
-            // have shown before instalments could be picked at all.
+            // The next instalment due starts ticked - see seedSelection.
             this.seedSelection();
             this.applyTheme(data.theme);
             return;
@@ -607,10 +606,13 @@ export default class PayforceCheckout extends LightningElement {
     /**
      * Which instalment numbers the payer has ticked.
      *
-     * Seeded from the plan the first time the context arrives - every unpaid instalment ticked, so
-     * the default is "pay it all" and the page opens showing the same total it would have shown
-     * with no instalment feature at all. Untouched afterwards, because a re-render must never
-     * silently re-tick something the payer has just cleared.
+     * Seeded to the earliest unpaid instalment and nothing else: paying the next one due is what a
+     * payer on an instalment plan came here to do, and it is the smaller commitment of the two
+     * defaults - ticking more is one click, noticing that everything was ticked and clearing it is
+     * a mistake waiting to happen. Select all is there for anyone who wants the rest.
+     *
+     * Seeded once. Untouched afterwards, because a re-render must never silently re-tick something
+     * the payer has just cleared.
      */
     selectedInstalments = [];
 
@@ -620,7 +622,8 @@ export default class PayforceCheckout extends LightningElement {
         if (this._selectionSeeded || !this.hasEmiPlan) {
             return;
         }
-        this.selectedInstalments = this.unpaidInstalments.map((i) => i.instalmentNumber);
+        const next = this.unpaidInstalments[0];
+        this.selectedInstalments = next ? [next.instalmentNumber] : [];
         this._selectionSeeded = true;
     }
 
@@ -778,19 +781,6 @@ export default class PayforceCheckout extends LightningElement {
             css: 'pf-checkout__emi-row pf-is-total'
         });
         return rows;
-    }
-
-    /**
-     * Said plainly, because the difference matters to the person about to press the button. The
-     * amount on this page is the total payable - interest included - and pressing the button pays
-     * all of it now. The schedule is the plan it was quoted under, not a series of charges this
-     * checkout is going to make.
-     */
-    get emiNote() {
-        if (!this.hasEmiPlan) {
-            return '';
-        }
-        return `Tick the instalments to settle now. Each is charged as its own payment, and the rest stay open on this link until they are paid.`;
     }
 
     /** 14.00 reads as a rate someone measured; 14 reads as a rate someone set. */
