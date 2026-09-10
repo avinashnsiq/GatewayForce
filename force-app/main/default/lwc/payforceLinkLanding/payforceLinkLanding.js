@@ -1,4 +1,5 @@
 import { LightningElement, api } from 'lwc';
+import visitorIsGuest from '@salesforce/user/isGuest';
 import { stash } from 'c/payforceLinkStash';
 
 /**
@@ -22,8 +23,22 @@ import { stash } from 'c/payforceLinkStash';
  *   bare URL - nothing left in the query string for the platform to lose. Checkout reads the stash
  *   back once the payer is authenticated and has actually arrived.
  *
- * checkoutPath is a design attribute, not a hardcoded constant, so moving Checkout to a different
- * page is an Experience Builder edit, not a code change.
+ * SIGNING IN, FOR A RECURRING LINK
+ *   A recurring link sends its payer to Login before Checkout, and does so from here rather than
+ *   relying on Checkout's own RequiresLogin route. Route access is a published setting: it has been
+ *   RequiresLogin in this org's metadata throughout and an unauthenticated visitor still rendered
+ *   Checkout, because the live site serves the last published version and a metadata deploy only
+ *   updates the draft. What the payer saw then was "This payment link is not valid" - the Guest user
+ *   can read no Payment_Link__c, so a good link resolves to nothing and the checkout says the only
+ *   thing it can. A dead end, with no sign-in prompt anywhere on it.
+ *
+ *   Only recurring. Every other link still behaves exactly as it did, gate and all, because a
+ *   subscription is the case where being signed in is not merely how the payer sees the page: it is
+ *   what ties the person authorising the first billing cycle to the account billed on every one
+ *   after it. The platform's gate stays a second line rather than the only one.
+ *
+ * checkoutPath and loginPath are design attributes, not hardcoded constants, so moving either page
+ * is an Experience Builder edit, not a code change.
  */
 
 const TOKEN_KEYS = ['t', 'linkToken', 'c__linkToken', 'token'];
@@ -36,21 +51,19 @@ const KIND_KEYS = ['kind', 'c__kind'];
 /** The one audience this page can currently forward. Compared lower-cased. */
 const COMMUNITY_AUDIENCE = 'community';
 
+/** The one kind that signs its payer in from here rather than at the Checkout route. */
+const KIND_RECURRING = 'recurring';
+
 export default class PayforceLinkLanding extends LightningElement {
     /** Where to send the payer once the token is stashed. Bound in Experience Builder. */
     @api checkoutPath = '/';
 
     /**
-     * Declared but not read, and not removable.
+     * Where a recurring link's payer is sent to sign in, with the checkout address as the startURL.
      *
-     * A previous change sent a Guest here to sign in and was reverted. Removing the property with
-     * it was refused by the platform - "You can't remove the property tag(s) named 'loginPath'" -
-     * because this component is placed on a page in both the development and the published site,
-     * and a placed component's registered properties cannot be withdrawn from under it. Deleting
-     * the component from the Link Landing page in Experience Builder first would release it.
-     *
-     * Left declared rather than orphaned in the meta file alone, which would not deploy: a
-     * targetConfig property has to correspond to a public property here.
+     * Kept when the earlier all-links version of this redirect was reverted, because the platform
+     * refused to remove a property from a component already placed on a page. It has a reader
+     * again now - see the class header on why recurring alone uses it.
      */
     @api loginPath = '/login';
 
@@ -86,7 +99,14 @@ export default class PayforceLinkLanding extends LightningElement {
             if (token) {
                 const recordId = firstMatch(params, RECORD_KEYS);
                 const kind = firstMatch(params, KIND_KEYS);
-                stash(token, recordId, firstMatch(params, AUDIENCE_KEYS), kind);
+                try {
+                    stash(token, recordId, firstMatch(params, AUDIENCE_KEYS), kind);
+                } catch (e) {
+                    // Storage unavailable - a private window, or a browser blocking site data. The
+                    // query string below is the other carrier and does not need it; caught here
+                    // rather than at the outer catch so losing the stash cannot also skip the
+                    // sign-in redirect, which is the one thing a Guest cannot do without.
+                }
                 /*
                  * The token rides to Checkout two ways, because each carrier fails on its own.
                  *
@@ -103,6 +123,26 @@ export default class PayforceLinkLanding extends LightningElement {
                  * emailed link already carried in its URL.
                  */
                 target = withLink(target, token, recordId, kind);
+
+                /*
+                 * Not signed in yet, and this is a subscription: send them to sign in rather than
+                 * to a Checkout that will turn them away. isGuest is the same UserType signal
+                 * PayForceCheckoutController.isUnauthenticated() reads server-side, available here
+                 * from the scoped module without a round trip.
+                 *
+                 * startURL is the full checkout address including the token, so the platform returns
+                 * them to the payment they were sent rather than to the site's home page. The stash
+                 * written above still matters and is not redundant: the login is a change of
+                 * session, and the return trip has been observed dropping the query string - each
+                 * carrier covers the other's failure, exactly as the note above describes.
+                 */
+                if (visitorIsGuest && String(kind || '').toLowerCase() === KIND_RECURRING) {
+                    const login = (this.loginPath || '/login').trim() || '/login';
+                    this.redirect(
+                        login + (login.includes('?') ? '&' : '?') + 'startURL=' + encodeURIComponent(target)
+                    );
+                    return;
+                }
             }
             // No token at all: nothing to carry. Checkout renders its own "not valid" state for
             // an empty token, so this page does not need a second copy of that message.
