@@ -337,17 +337,13 @@
         <readable>true</readable>
     </fieldPermissions>
     <!--
-        The two fields getRecurringCheckoutUrl reads: which subscription the token belongs to has
-        already been resolved by the query itself, so nothing else on this object needs to be here.
+        Checkout_Url__c is the one field getRecurringCheckoutUrl actually reads that needs an
+        explicit grant. Status__c is also read there, but it is a required field - access to a
+        required field is implicit, and Salesforce rejects an explicit grant for one outright.
     -->
     <fieldPermissions>
         <editable>false</editable>
         <field>Recurring_Payment__c.Checkout_Url__c</field>
-        <readable>true</readable>
-    </fieldPermissions>
-    <fieldPermissions>
-        <editable>false</editable>
-        <field>Recurring_Payment__c.Status__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
