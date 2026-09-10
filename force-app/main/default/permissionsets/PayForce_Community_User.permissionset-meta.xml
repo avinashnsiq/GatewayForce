@@ -337,13 +337,20 @@
         <readable>true</readable>
     </fieldPermissions>
     <!--
-        Checkout_Url__c is the one field getRecurringCheckoutUrl actually reads that needs an
-        explicit grant. Status__c is also read there, but it is a required field - access to a
-        required field is implicit, and Salesforce rejects an explicit grant for one outright.
+        The two fields getRecurringCheckoutUrl touches that need an explicit grant: Checkout_Url__c is
+        what it returns, and Stripe_Checkout_Session_Id__c is what it looks the row up by - a WHERE
+        clause on a field the payer cannot see fails the whole query, and its catch reports that as
+        the payment no longer existing. Status__c is read there too but is a required field: access to
+        one is implicit, and Salesforce rejects an explicit grant for it outright.
     -->
     <fieldPermissions>
         <editable>false</editable>
         <field>Recurring_Payment__c.Checkout_Url__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Recurring_Payment__c.Stripe_Checkout_Session_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>

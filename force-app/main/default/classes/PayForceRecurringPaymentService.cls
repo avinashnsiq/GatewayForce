@@ -65,6 +65,27 @@ public with sharing class PayForceRecurringPaymentService {
     private static final String BAD_EMAIL_MESSAGE = 'Enter a valid email address.';
     private static final String NOT_FOUND_MESSAGE = 'That recurring payment no longer exists, or you do not have access to it.';
 
+    /**
+     * Refused up front rather than emailed as a link that cannot work.
+     *
+     * A Community link is only openable by the Experience Cloud user whose account owns it - see
+     * payerAccountFor - so an address belonging to no such user produces a link its recipient is told
+     * they may not open, minted after Stripe has already opened a live Checkout Session for it. The
+     * point of setup is the only place the merchant can still do something about that.
+     */
+    private static final String NO_COMMUNITY_ACCOUNT_MESSAGE =
+        'That address does not belong to a Community user in this org, so nobody could sign in to pay it. ' +
+        'Pick a Community user from the list, or send this one as a Guest link instead.';
+
+    /**
+     * Word for word PayForceCheckoutController.NO_ACCESS_MESSAGE. The payer meets the same wall for
+     * the same reason - their account does not own this link - and nothing about a subscription makes
+     * it a different problem to them, so it must not read as a different one.
+     */
+    private static final String NO_LINK_ACCESS_MESSAGE =
+        'This payment is not available to the account you are signed in with. ' +
+        'Sign in with the account the payment was sent to, or ask the sender to give that account access.';
+
     /** Namespaced when deployed, unprefixed in source - see PayForceLinkService.checkoutUrl. */
     private static final String INTERNAL_CHECKOUT_PATH = '/lightning/n/GatewayForce__PayForce_Checkout';
 
@@ -153,6 +174,31 @@ public with sharing class PayForceRecurringPaymentService {
         // Guest never looks this up at all: it has nowhere to use it (see the class header).
         Site_Configuration__c communitySite = isCommunity ? activeSiteConfiguration(merchant.Id) : null;
 
+        /*
+         * WHO THE PAYMENT BELONGS TO, AS AN ACCOUNT RATHER THAN AN ADDRESS
+         *
+         * The one thing this flow was missing. A Customer Community licence reaches no
+         * Payment_Link__c and no Payment_Request__c on its own - not through sharing rules, not
+         * through Apex - and the supported route for that licence is a Sharing Set, which matches on
+         * a lookup to the payer's own account. Both objects carry Payer_Account__c for exactly that,
+         * and PayForceLinkService.generateLink has always stamped it. This method never did, so a
+         * Community payer who signed in as instructed was met with "This payment is not available to
+         * the account you are signed in with" from PayForceCheckoutController - correctly, since
+         * nothing had ever put the payment on their account.
+         *
+         * Resolved and refused before the Stripe callout, not after: the callout is the first
+         * irreversible thing this method does (see ORDER OF OPERATIONS), and a Checkout Session
+         * opened for a link nobody can open is left behind on Stripe with nothing here pointing at it.
+         *
+         * Only fatal when the link actually goes through the site. With no Site_Configuration__c a
+         * Community recipient falls back to Stripe's own hosted URL below exactly as Guest does, and
+         * that link never touches the checkout page, so no account has to own it.
+         */
+        Id payerAccountId = isCommunity ? payerAccountFor(cleanEmail) : null;
+        if (communitySite != null && payerAccountId == null) {
+            throw userError(NO_COMMUNITY_ACCOUNT_MESSAGE);
+        }
+
         String base = URL.getOrgDomainUrl().toExternalForm() + INTERNAL_CHECKOUT_PATH;
         // Stripe substitutes the real session id into this placeholder on the way back, mirroring
         // PayForceCheckoutController.startCheckout's success URL.
@@ -193,6 +239,9 @@ public with sharing class PayForceRecurringPaymentService {
         if (recordId != null) {
             request.Related_Record_Id__c = String.valueOf(recordId);
         }
+        // Null for Guest, and for a Community recipient with no site to send them to - neither has an
+        // account that needs to reach this row.
+        request.Payer_Account__c = payerAccountId;
         insert request;
 
         Recurring_Payment__c recurring = new Recurring_Payment__c(
@@ -236,6 +285,9 @@ public with sharing class PayForceRecurringPaymentService {
             Status__c = LINK_STATUS_ACTIVE,
             Delivery_Channel__c = 'Email',
             Recipient_User_Type__c = isCommunity ? 'Community' : 'Guest',
+            // Same account as the request. Both objects carry it because a Sharing Set is declared
+            // per object, and the checkout reads both - see PayForceLinkService.generateLink.
+            Payer_Account__c = payerAccountId,
             Use_Count__c = 0,
             Max_Allowed_Uses__c = 1
         );
@@ -301,25 +353,66 @@ public with sharing class PayForceRecurringPaymentService {
      * value is Stripe's own opaque session id, unguessable, and is exactly what
      * PayForceLinkService's audience=community link puts in its own t= parameter for this row (see
      * startRecurringPayment).
+     *
+     * THE TOKEN IS NOT THE ONLY GATE
+     *   Holding the token proves the payer was sent this link; it does not prove the link is theirs.
+     *   The Payment_Link__c carrying the same token is read first, under this class's own `with
+     *   sharing`, and that read is the access check - the Sharing Set on Payer_Account__c is what
+     *   makes it return a row, and it returns none for somebody else's payment. Only then is the
+     *   subscription itself read, past record-level sharing, by SubscriptionLookup - see its own
+     *   header for why that read needs to be, and safely is, `without sharing`.
      */
     @AuraEnabled(cacheable=true)
     public static String getRecurringCheckoutUrl(String linkToken) {
         if (String.isBlank(linkToken)) {
             throw userError(NOT_FOUND_MESSAGE);
         }
-        List<Recurring_Payment__c> found = [
-            SELECT Checkout_Url__c, Status__c
-            FROM Recurring_Payment__c
-            WHERE Stripe_Checkout_Session_Id__c = :linkToken.trim()
-            LIMIT 1
-        ];
-        if (found.isEmpty() || String.isBlank(found[0].Checkout_Url__c)) {
+        String token = linkToken.trim();
+
+        List<Payment_Link__c> links = [SELECT Id FROM Payment_Link__c WHERE Link_Token__c = :token LIMIT 1];
+        if (links.isEmpty()) {
+            throw userError(NO_LINK_ACCESS_MESSAGE);
+        }
+
+        Recurring_Payment__c recurring = new SubscriptionLookup().bySessionId(token);
+        if (recurring == null || String.isBlank(recurring.Checkout_Url__c)) {
             throw userError(NOT_FOUND_MESSAGE);
         }
-        if (found[0].Status__c != RECURRING_STATUS_PENDING) {
+        if (recurring.Status__c != RECURRING_STATUS_PENDING) {
             throw userError('This recurring payment has already been set up, or is no longer active.');
         }
-        return found[0].Checkout_Url__c;
+        return recurring.Checkout_Url__c;
+    }
+
+    /**
+     * The subscription behind a Stripe Checkout Session id, read past record-level sharing.
+     *
+     * WHY THIS IS NOT A HOLE
+     *   Nothing reaches this class until getRecurringCheckoutUrl has already resolved the
+     *   Payment_Link__c carrying the same token as the running user, under `with sharing`. That is
+     *   the access check, and it is the same one PayForceCheckoutController.findLinkByToken makes: a
+     *   payer whose account does not own the link never gets this far.
+     *
+     * WHY IT IS NEEDED
+     *   Recurring_Payment__c is externalSharingModel Private and carries no Account lookup, so a
+     *   Community payer sees no row however correct their link is. The alternative was a second
+     *   Payer_Account__c lookup on this object plus a fifth access mapping on the Sharing Set, to
+     *   protect a row the payer never sees anyway: the one field read out of it, Checkout_Url__c, is
+     *   the Stripe address they were emailed in the first place.
+     *
+     *   `without sharing` waives record-level sharing and nothing else - object and field
+     *   permissions still apply, and both are granted on PayForce_Community_User.
+     */
+    private without sharing class SubscriptionLookup {
+        private Recurring_Payment__c bySessionId(String sessionId) {
+            List<Recurring_Payment__c> found = [
+                SELECT Checkout_Url__c, Status__c
+                FROM Recurring_Payment__c
+                WHERE Stripe_Checkout_Session_Id__c = :sessionId
+                LIMIT 1
+            ];
+            return found.isEmpty() ? null : found[0];
+        }
     }
 
     // ================================================================================
@@ -382,6 +475,44 @@ public with sharing class PayForceRecurringPaymentService {
             LIMIT 1
         ];
         return sites.isEmpty() ? null : sites[0];
+    }
+
+    /**
+     * The account behind a Community recipient, so a Sharing Set has something to match.
+     *
+     * PayForceLinkService.payerAccountFor answers the same question for a one-time link and is
+     * deliberately not called - it is private, and this class does not reach into that one's private
+     * surface (see the class header). The lookup is widened in one way that matters here. That flow
+     * takes its addresses from a picker of Community users, so the address is always a Contact's own;
+     * this one also accepts a typed address, and the address a merchant reaches for is often the
+     * Experience Cloud username, which is frequently not an email address at all and matches no
+     * Contact. Both are tried before giving up, so a link is refused only when there is genuinely no
+     * user behind the address.
+     *
+     * Returns null when nothing resolves. The caller decides what that means: fatal for a link going
+     * through the site, irrelevant for one falling back to Stripe's own URL.
+     */
+    private static Id payerAccountFor(String email) {
+        if (String.isBlank(email)) {
+            return null;
+        }
+        String address = email.trim();
+        for (Contact contact : [
+            SELECT AccountId FROM Contact WHERE Email = :address AND AccountId != NULL LIMIT 1
+        ]) {
+            return contact.AccountId;
+        }
+        for (User portalUser : [
+            SELECT Contact.AccountId
+            FROM User
+            WHERE (Username = :address OR Email = :address)
+              AND ContactId != NULL
+              AND IsActive = TRUE
+            LIMIT 1
+        ]) {
+            return portalUser.Contact.AccountId;
+        }
+        return null;
     }
 
     /** Same normalisation PayForceLinkService.checkoutUrl applies to the same field. */

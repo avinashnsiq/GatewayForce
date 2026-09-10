@@ -9,6 +9,68 @@ private class PayForceRecurringPaymentServiceTest {
             sessionId + '"}';
     }
 
+    /**
+     * An Account with a Contact on it at the supplied address - what a Community recipient has to be
+     * for startRecurringPayment to find an account to hang the link on. Mirrors what
+     * PayForceLinkService.payerAccountFor resolves for a one-time link, and what the Sharing Set on
+     * Payer_Account__c matches at checkout.
+     */
+    private static Account payerAccountFor(String email) {
+        Account account = new Account(Name = 'Payer ' + email);
+        insert account;
+
+        /*
+         * Assembled through the describe rather than written as new Contact(LastName = ..., ...).
+         *
+         * This org carries a required custom field on Contact that this repo does not define, so a
+         * literal insert fails here with REQUIRED_FIELD_MISSING for a reason that has nothing to do
+         * with what is under test - and naming that field in source would fail in every org that
+         * does not have it. Filling whatever required custom fields the running org actually has
+         * keeps this fixture working in both directions.
+         */
+        Contact payer = new Contact(LastName = 'Payer', AccountId = account.Id, Email = email);
+        for (Schema.SObjectField field : Schema.SObjectType.Contact.fields.getMap().values()) {
+            Schema.DescribeFieldResult described = field.getDescribe();
+            if (!described.isCustom() || described.isNillable() || !described.isCreateable()) {
+                continue;
+            }
+            Object placeholder = placeholderFor(described);
+            if (placeholder != null) {
+                payer.put(field, placeholder);
+            }
+        }
+        insert payer;
+        return account;
+    }
+
+    /** Something harmless of the right type, or null when nothing can be fabricated for it. */
+    private static Object placeholderFor(Schema.DescribeFieldResult described) {
+        switch on described.getType() {
+            when CURRENCY, DOUBLE, INTEGER, LONG, PERCENT {
+                return 0;
+            }
+            when DATE {
+                return Date.today();
+            }
+            when DATETIME {
+                return System.now();
+            }
+            when BOOLEAN {
+                return false;
+            }
+            when PICKLIST {
+                List<Schema.PicklistEntry> entries = described.getPicklistValues();
+                return entries.isEmpty() ? null : (Object) entries[0].getValue();
+            }
+            when STRING, TEXTAREA, EMAIL, PHONE, URL {
+                return 'x';
+            }
+            when else {
+                return null;
+            }
+        }
+    }
+
     private static String subscriptionJson(String subscriptionId) {
         return '{"id":"' + subscriptionId + '","object":"subscription","status":"canceled",' +
             '"customer":"cus_test_123","current_period_end":1735689600}';
@@ -177,6 +239,7 @@ private class PayForceRecurringPaymentServiceTest {
         PayForceTestDataFactory.gateway(m, true, 'Stripe');
         Site_Configuration__c site = PayForceTestDataFactory.siteConfig(m);
         update new Site_Configuration__c(Id = site.Id, Site_URL__c = 'gatewayforce-test.my.site.com');
+        payerAccountFor('payer@example.com');
         Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, sessionJson('cs_test_community')));
 
         Test.startTest();
@@ -202,6 +265,80 @@ private class PayForceRecurringPaymentServiceTest {
         // emailed copy differs for Community, not the subscription actually started.
         Recurring_Payment__c recurring = [SELECT Checkout_Url__c FROM Recurring_Payment__c WHERE Id = :result.recurringPaymentId];
         Assert.areEqual('https://checkout.stripe.com/pay/cs_test_community', recurring.Checkout_Url__c);
+    }
+
+    /**
+     * The Sharing Set has nothing to match without this, which is the whole reason a Community payer
+     * who signed in exactly as instructed was told the payment was not available to their account.
+     */
+    @IsTest
+    static void aCommunityRecipientStampsThePayerAccountOnBothTheRequestAndTheLink() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+        Site_Configuration__c site = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = site.Id, Site_URL__c = 'gatewayforce-test.my.site.com');
+        Account payer = payerAccountFor('community.payer@example.com');
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, sessionJson('cs_test_stamped')));
+
+        Test.startTest();
+        PayForceRecurringPaymentService.RecurringPaymentResult result = PayForceRecurringPaymentService.startRecurringPayment(
+            null, 20, 'USD', 'Monthly', 'desc', 'community.payer@example.com', 'Community'
+        );
+        Test.stopTest();
+
+        Payment_Request__c request = [SELECT Payer_Account__c FROM Payment_Request__c WHERE Id = :result.paymentRequestId];
+        Payment_Link__c link = [SELECT Payer_Account__c FROM Payment_Link__c WHERE Id = :result.paymentLinkId];
+        Assert.areEqual(payer.Id, request.Payer_Account__c, 'The Sharing Set is declared per object - the request carries it too.');
+        Assert.areEqual(payer.Id, link.Payer_Account__c, 'Without this the payer reaches no Payment_Link__c and the checkout refuses them.');
+    }
+
+    /** Guest has no account to reach anything with, and must not be given one. */
+    @IsTest
+    static void aGuestRecipientNeverStampsAPayerAccountEvenWhenTheAddressIsAContact() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+        payerAccountFor('known.contact@example.com');
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, sessionJson('cs_test_guest_acct')));
+
+        Test.startTest();
+        PayForceRecurringPaymentService.RecurringPaymentResult result = PayForceRecurringPaymentService.startRecurringPayment(
+            null, 20, 'USD', 'Monthly', 'desc', 'known.contact@example.com', 'Guest'
+        );
+        Test.stopTest();
+
+        Payment_Link__c link = [SELECT Payer_Account__c FROM Payment_Link__c WHERE Id = :result.paymentLinkId];
+        Assert.isNull(link.Payer_Account__c, 'A Guest link is opened without signing in - there is no account behind it to match.');
+    }
+
+    /**
+     * Refused before the callout, so nothing is left behind on Stripe either - the same guarantee
+     * aFailedCheckoutSessionCreatesNoRecordsAndThrows makes from the other direction.
+     */
+    @IsTest
+    static void aCommunityRecipientWhoIsNobodyInThisOrgIsRefusedBeforeStripeIsCalled() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+        Site_Configuration__c site = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = site.Id, Site_URL__c = 'gatewayforce-test.my.site.com');
+        PayForceGatewayMock mock = new PayForceGatewayMock(200, sessionJson('cs_test_never'));
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        String refused;
+        try {
+            PayForceRecurringPaymentService.startRecurringPayment(
+                null, 20, 'USD', 'Monthly', 'desc', 'nobody@example.com', 'Community'
+            );
+            Assert.fail('A Community link nobody can open must be refused, not emailed.');
+        } catch (AuraHandledException e) {
+            refused = e.getMessage();
+        }
+        Test.stopTest();
+
+        Assert.isTrue(refused.contains('Community user'), 'The merchant is told what to do about it: ' + refused);
+        Assert.areEqual(0, mock.callCount, 'Refused before the callout - no orphaned Stripe Checkout Session.');
+        Assert.areEqual(0, [SELECT COUNT() FROM Recurring_Payment__c]);
+        Assert.areEqual(0, [SELECT COUNT() FROM Payment_Request__c]);
     }
 
     /** With no Experience Cloud site configured, Community falls back to exactly the Guest delivery. */
@@ -249,6 +386,9 @@ private class PayForceRecurringPaymentServiceTest {
     @IsTest
     static void getRecurringCheckoutUrlReturnsTheStoredUrlForAPendingSubscription() {
         Merchant__c m = PayForceTestDataFactory.merchant();
+        // The link is the access check - see the method header. startRecurringPayment always raises
+        // one alongside the subscription, carrying the same Stripe session id as its token.
+        PayForceTestDataFactory.link(PayForceTestDataFactory.request(m, 15), 'cs_test_pending');
         Recurring_Payment__c recurring = new Recurring_Payment__c(
             Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Pending Setup', Amount__c = 15,
             Currency__c = 'USD', Stripe_Checkout_Session_Id__c = 'cs_test_pending',
@@ -266,6 +406,7 @@ private class PayForceRecurringPaymentServiceTest {
     @IsTest
     static void getRecurringCheckoutUrlRefusesASubscriptionThatIsAlreadyActive() {
         Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.link(PayForceTestDataFactory.request(m, 15), 'cs_test_active');
         Recurring_Payment__c recurring = new Recurring_Payment__c(
             Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Active', Amount__c = 15,
             Currency__c = 'USD', Stripe_Checkout_Session_Id__c = 'cs_test_active',
@@ -292,13 +433,44 @@ private class PayForceRecurringPaymentServiceTest {
         String refused;
         try {
             PayForceRecurringPaymentService.getRecurringCheckoutUrl('cs_does_not_exist');
-            Assert.fail('Expected an AuraHandledException for a token matching no Recurring_Payment__c.');
+            Assert.fail('Expected an AuraHandledException for a token matching no Payment_Link__c.');
         } catch (AuraHandledException e) {
             refused = e.getMessage();
         }
         Test.stopTest();
 
         Assert.isNotNull(refused);
+    }
+
+    /**
+     * A token whose subscription exists but whose link the caller cannot reach is refused in the
+     * payer's own words, not with "no longer exists": to them it is an access problem, and telling
+     * them otherwise sends them to the wrong person for help. Same reasoning, same wording, as
+     * PayForceCheckoutController.NO_ACCESS_MESSAGE.
+     */
+    @IsTest
+    static void getRecurringCheckoutUrlRefusesATokenWithNoLinkBehindIt() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        insert new Recurring_Payment__c(
+            Merchant__c = m.Id, Frequency__c = 'Monthly', Status__c = 'Pending Setup', Amount__c = 15,
+            Currency__c = 'USD', Stripe_Checkout_Session_Id__c = 'cs_test_unlinked',
+            Checkout_Url__c = 'https://checkout.stripe.com/pay/cs_test_unlinked'
+        );
+
+        Test.startTest();
+        String refused;
+        try {
+            PayForceRecurringPaymentService.getRecurringCheckoutUrl('cs_test_unlinked');
+            Assert.fail('The link is the access check - a subscription alone must not hand back its URL.');
+        } catch (AuraHandledException e) {
+            refused = e.getMessage();
+        }
+        Test.stopTest();
+
+        Assert.isTrue(
+            refused.contains('not available to the account you are signed in with'),
+            'Expected the payer-facing no-access wording, got: ' + refused
+        );
     }
 
     @IsTest

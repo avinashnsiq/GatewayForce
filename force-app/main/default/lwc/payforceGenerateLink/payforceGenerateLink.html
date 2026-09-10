@@ -523,12 +523,51 @@
                             </template>
                         </div>
                     </div>
-                    <div class="pf-field">
-                        <label for="rec-email">Email</label>
-                        <input id="rec-email" type="email" placeholder="name@example.com" value={recurringEmail}
-                               oninput={handleRecurringEmail} disabled={recurringBusy} />
-                        <span class="pf-gl-hint">The checkout link is emailed here, and Stripe bills this address going forward.</span>
-                    </div>
+                    <!-- ============ recipient: guest (typed address, unchanged) ============ -->
+                    <template if:true={isRecurringGuest}>
+                        <div class="pf-field">
+                            <label for="rec-email">Email</label>
+                            <input id="rec-email" type="email" placeholder="name@example.com" value={recurringEmail}
+                                   oninput={handleRecurringEmail} disabled={recurringBusy} />
+                            <span class="pf-gl-hint">The checkout link is emailed here, and Stripe bills this address going forward.</span>
+                        </div>
+                    </template>
+
+                    <!-- ============ recipient: community user (picked, never typed) ============ -->
+                    <template if:true={isRecurringCommunity}>
+                        <div class="pf-field">
+                            <label>Community user</label>
+                            <div class="pf-gl-ms">
+                                <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleRecurringDropdown}
+                                        disabled={recurringBusy} aria-haspopup="listbox"
+                                        aria-expanded={recurringDropdownOpen}>
+                                    <span class="pf-gl-token-input">{recurringDropdownLabel}</span>
+                                    <span class="pf-gl-ms-caret">&#9662;</span>
+                                </button>
+
+                                <div class={recurringDropdownClass} role="listbox">
+                                    <template if:true={hasRecurringCommunityUsers}>
+                                        <template for:each={recurringDropdownOptions} for:item="u">
+                                            <button key={u.id} type="button" class={u.css} data-id={u.id}
+                                                    onclick={handleSelectRecurringCommunityUser} role="option"
+                                                    aria-selected={u.selected}>
+                                                {u.label}
+                                            </button>
+                                        </template>
+                                    </template>
+                                    <template if:true={noRecurringCommunityUsers}>
+                                        <p class="pf-gl-hint">No Community Users found for the permission set configured in the Configuration Hub.</p>
+                                    </template>
+                                </div>
+                            </div>
+                            <span class="pf-gl-hint">The checkout link is emailed to this user, who signs in to the site before paying.</span>
+                            <template if:true={communityUsersError}>
+                                <p class="pf-gl-error">
+                                    <c-payforce-icon name="alert" size="13"></c-payforce-icon>{communityUsersError}
+                                </p>
+                            </template>
+                        </div>
+                    </template>
                     <div class="pf-field">
                         <label for="rec-desc">Description</label>
                         <textarea id="rec-desc" rows="2" placeholder="Monthly support plan"

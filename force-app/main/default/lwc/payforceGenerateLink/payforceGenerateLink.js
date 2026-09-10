@@ -164,6 +164,19 @@ export default class PayforceGenerateLink extends LightningElement {
      * sendToType is omitted, so a merchant who never touches this toggle sees no change at all.
      */
     recurringSendToType = 'Guest';
+    /*
+     * Which Community user the link is raised for - picked, never typed.
+     *
+     * A Community link is only openable by the Experience Cloud user whose account owns it, and
+     * startRecurringPayment finds that account from the address. A typed address is where that goes
+     * wrong: an Experience Cloud username reads exactly like an email address and is routinely not
+     * one (the user signed in as name.community@example.com may well have name@example.com on their
+     * Contact), so a plausible-looking address resolves to nobody and the payer is told the payment
+     * is not available to their account. Picking from the same list Generate Link offers removes the
+     * guess - and its own selection state stays untouched, for the reason recurringSendToType exists.
+     */
+    recurringCommunityUserId;
+    recurringDropdownOpen = false;
 
     /*
      * Defaults every button on until the Payment Type wire actually answers, rather than hiding
@@ -942,8 +955,57 @@ export default class PayforceGenerateLink extends LightningElement {
         ].map((o) => ({ ...o, css: this.chipClass(o.value === this.recurringSendToType) }));
     }
 
+    get isRecurringCommunity() {
+        return this.recurringSendToType === 'Community';
+    }
+
+    get isRecurringGuest() {
+        return this.recurringSendToType !== 'Community';
+    }
+
+    /** The same users Generate Link offers, single-select: one subscription bills one payer. */
+    get recurringCommunityOptions() {
+        return (this.communityUsers || []).map((u) => ({
+            id: u.id,
+            label: u.name ? `${u.name} (${u.email})` : u.email,
+            css:
+                u.id === this.recurringCommunityUserId
+                    ? 'pf-gl-ms-option pf-is-selected'
+                    : 'pf-gl-ms-option',
+            selected: u.id === this.recurringCommunityUserId
+        }));
+    }
+
+    get recurringDropdownOptions() {
+        return this.recurringCommunityOptions.filter((u) => !u.selected);
+    }
+
+    get hasRecurringCommunityUsers() {
+        return this.recurringDropdownOptions.length > 0;
+    }
+
+    get noRecurringCommunityUsers() {
+        return this.communityUsersLoaded && (this.communityUsers || []).length === 0;
+    }
+
+    get recurringDropdownLabel() {
+        const chosen = (this.communityUsers || []).find((u) => u.id === this.recurringCommunityUserId);
+        if (!chosen) {
+            return 'Select a community user';
+        }
+        return chosen.name ? `${chosen.name} (${chosen.email})` : chosen.email;
+    }
+
+    get recurringDropdownClass() {
+        return this.recurringDropdownOpen ? 'pf-gl-ms-panel pf-is-open' : 'pf-gl-ms-panel';
+    }
+
     get cannotSubmitRecurring() {
         if (this.recurringBusy) {
+            return true;
+        }
+        // Community has no free-text address to validate: the picker either named a user or it did not.
+        if (this.isRecurringCommunity && !this.recurringCommunityUserId) {
             return true;
         }
         return !(Number(this.recurringAmount) > 0) || !this.recurringFrequency || !this.isValidEmail(this.recurringEmail);
@@ -1082,6 +1144,8 @@ export default class PayforceGenerateLink extends LightningElement {
         this.recurringDescription = this.message || '';
         this.recurringEmail = '';
         this.recurringSendToType = 'Guest';
+        this.recurringCommunityUserId = undefined;
+        this.recurringDropdownOpen = false;
         this.recurringError = undefined;
         this.lockBodyScroll();
     }
@@ -1096,6 +1160,8 @@ export default class PayforceGenerateLink extends LightningElement {
         this.recurringDescription = '';
         this.recurringEmail = '';
         this.recurringSendToType = 'Guest';
+        this.recurringCommunityUserId = undefined;
+        this.recurringDropdownOpen = false;
         this.recurringError = undefined;
         this.unlockBodyScroll();
     }
@@ -1108,8 +1174,49 @@ export default class PayforceGenerateLink extends LightningElement {
         this.recurringFrequency = event.currentTarget.dataset.frequency;
     }
 
-    handleRecurringSendToType(event) {
-        this.recurringSendToType = event.currentTarget.dataset.type;
+    /**
+     * Lazily loads the Community user list the first time it is needed, exactly as handleSendToType
+     * does for the Generate Link form - and shares the cached list with it, which is only the list,
+     * never the selection.
+     */
+    async handleRecurringSendToType(event) {
+        const type = event.currentTarget.dataset.type;
+        if (type === this.recurringSendToType) {
+            return;
+        }
+        this.recurringSendToType = type;
+        // The two audiences never share a recipient: a typed address is not a Community user, and a
+        // picked user's address has no meaning once the link is going out as Guest.
+        this.recurringEmail = '';
+        this.recurringCommunityUserId = undefined;
+        this.recurringDropdownOpen = false;
+        if (type === 'Community' && !this.communityUsersLoaded) {
+            try {
+                this.communityUsers = await getCommunityUsers();
+                this.communityUsersError = undefined;
+            } catch (e) {
+                this.communityUsersError = this.readError(e, 'Community users could not be loaded.');
+            } finally {
+                this.communityUsersLoaded = true;
+            }
+        }
+    }
+
+    handleToggleRecurringDropdown() {
+        this.recurringDropdownOpen = !this.recurringDropdownOpen;
+    }
+
+    handleSelectRecurringCommunityUser(event) {
+        const id = event.currentTarget.dataset.id;
+        const user = (this.communityUsers || []).find((u) => u.id === id);
+        if (!user) {
+            return;
+        }
+        this.recurringCommunityUserId = id;
+        // Their own address, not the username they sign in with: this is what the checkout link is
+        // emailed to, what Stripe bills, and what startRecurringPayment resolves the account from.
+        this.recurringEmail = user.email;
+        this.recurringDropdownOpen = false;
     }
 
     handleRecurringDescription(event) {
@@ -1123,6 +1230,10 @@ export default class PayforceGenerateLink extends LightningElement {
     async handleSubmitRecurring() {
         if (!this.recurringFrequency) {
             this.recurringError = 'Choose a billing frequency.';
+            return;
+        }
+        if (this.isRecurringCommunity && !this.recurringCommunityUserId) {
+            this.recurringError = 'Choose the Community user this payment is for.';
             return;
         }
         if (!this.isValidEmail(this.recurringEmail)) {
