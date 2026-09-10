@@ -584,4 +584,82 @@ private class PayForceCheckoutControllerTest {
         System.assertEquals(0, mock.callCount, 'No callout is attempted without an instrument token.');
         System.assertEquals(0, allPayments().size(), 'A refused attempt writes no Payment__c.');
     }
+
+    // ------------------------------------------------------------------ the instalment plan
+
+    /**
+     * The breakdown the payer sees, read straight off the stored figures. The final instalment and
+     * the interest are the two the controller derives - see applyEmiPlan - so they are what these
+     * assertions are really about.
+     */
+    @IsTest
+    static void anEmiLinkReportsTheStoredPlanToTheCheckout() {
+        Scenario s = scenario(true, true);
+        update new Payment_Request__c(
+            Id = s.request.Id,
+            Amount__c = 200000,
+            Payment_Type__c = 'EMI',
+            EMI_Months__c = 12,
+            EMI_Interest_Rate__c = 14,
+            EMI_Monthly_Amount__c = 17957.42,
+            EMI_Total_Payable__c = 215489.08,
+            EMI_No_Cost__c = false
+        );
+
+        Test.startTest();
+        PayForceCheckoutController.CheckoutContext context =
+            PayForceCheckoutController.getCheckoutContext(LIVE_TOKEN);
+        Test.stopTest();
+
+        Assert.isTrue(context.valid);
+        Assert.areEqual(12, context.emiMonths);
+        Assert.areEqual(17957.42, context.emiMonthlyAmount);
+        Assert.areEqual(215489.08, context.emiTotalPayable);
+        Assert.areEqual(14, context.emiInterestRate);
+        Assert.isFalse(context.emiNoCost);
+        Assert.areEqual(17957.46, context.emiFinalAmount,
+            'Eleven instalments at the monthly figure, and the rounding drift owed in the twelfth.');
+        Assert.areEqual(15489.08, context.emiTotalInterest, 'Total payable less the principal, and nothing stored says otherwise.');
+        Assert.areEqual(200000.00, context.amount, 'What is collected is still the principal, in one payment.');
+    }
+
+    @IsTest
+    static void aNoCostEmiLinkReportsNoInterest() {
+        Scenario s = scenario(true, true);
+        update new Payment_Request__c(
+            Id = s.request.Id,
+            Amount__c = 1200,
+            Payment_Type__c = 'EMI',
+            EMI_Months__c = 6,
+            EMI_Interest_Rate__c = 0,
+            EMI_Monthly_Amount__c = 200,
+            EMI_Total_Payable__c = 1200,
+            EMI_No_Cost__c = true
+        );
+
+        Test.startTest();
+        PayForceCheckoutController.CheckoutContext context =
+            PayForceCheckoutController.getCheckoutContext(LIVE_TOKEN);
+        Test.stopTest();
+
+        Assert.isTrue(context.emiNoCost);
+        Assert.areEqual(0, context.emiTotalInterest);
+        Assert.areEqual(200.00, context.emiFinalAmount, 'An even split leaves no drift for the last month to carry.');
+    }
+
+    /** Every link raised before EMI existed, and every one generateLink raises since. */
+    @IsTest
+    static void anOrdinaryLinkReportsNoPlanAndTheCheckoutShowsNone() {
+        scenario(true, true);
+
+        Test.startTest();
+        PayForceCheckoutController.CheckoutContext context =
+            PayForceCheckoutController.getCheckoutContext(LIVE_TOKEN);
+        Test.stopTest();
+
+        Assert.isTrue(context.valid, 'Unchanged in every other respect.');
+        Assert.isNull(context.emiMonths, 'Null months is the flag the checkout tests - no breakdown is rendered.');
+        Assert.isNull(context.emiTotalPayable);
+        Assert.isFalse(context.emiNoCost);
+    }
 }

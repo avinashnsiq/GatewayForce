@@ -298,3 +298,72 @@
         align-self: center;
     }
 }
+/* -------------------------------------------------------------------------------------------
+ * The instalment plan
+ *
+ * Same dashed frame as the hosted-field placeholder, for the same reason: both are regions that
+ * describe rather than collect, and giving them one visual language keeps the panel reading as a
+ * single card instead of a stack of unrelated boxes. Every colour is a theme variable with a
+ * literal fallback, so a merchant's palette carries here as it does everywhere else.
+ * ----------------------------------------------------------------------------------------- */
+
+.pf-checkout__emi {
+    box-sizing: border-box;
+    padding: 0.9rem 1rem 0.85rem;
+    border: 1px dashed var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 0.85rem;
+}
+
+.pf-checkout__emi-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.6rem;
+}
+
+.pf-checkout__emi-title {
+    font-weight: 600;
+    color: var(--pf-ink, #f7f8f0);
+}
+
+.pf-checkout__emi-badge {
+    font-size: 0.75rem;
+    letter-spacing: 0.02em;
+    color: var(--pf-muted, #7aacce);
+    white-space: nowrap;
+}
+
+.pf-checkout__emi-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.2rem 0;
+    font-size: 0.85rem;
+    color: var(--pf-muted, #7aacce);
+}
+
+.pf-checkout__emi-value {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--pf-ink, #f7f8f0);
+}
+
+/* The figure the plan adds up to, so it carries the weight and a rule above it. */
+.pf-checkout__emi-row.pf-is-total {
+    margin-top: 0.35rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--pf-ink, #f7f8f0);
+}
+
+/* Small, but never hidden: it is the difference between a schedule and a charge. */
+.pf-checkout__emi-note {
+    margin: 0.65rem 0 0;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    color: var(--pf-muted, #7aacce);
+}

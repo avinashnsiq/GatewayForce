@@ -584,6 +584,108 @@ export default class PayforceCheckout extends LightningElement {
         return this.context ? this.context.currencyCode : undefined;
     }
 
+    /*
+     * ----------------------------------------------------------------------------------------
+     * The instalment plan, when this link was quoted as one.
+     *
+     * Every figure is read from the context exactly as Apex resolved it from the stored
+     * Payment_Request__c - nothing is recomputed here. A payer was quoted particular numbers when
+     * the link was raised, and a checkout that recalculated them could show something else after a
+     * rate change, which is the one thing a quote must never do.
+     * ---------------------------------------------------------------------------------------- */
+
+    /** @returns {boolean} whether this link carries an instalment plan at all */
+    get hasEmiPlan() {
+        return Boolean(this.context && this.context.emiMonths > 0);
+    }
+
+    get emiHeading() {
+        if (!this.hasEmiPlan) {
+            return '';
+        }
+        return `${this.context.emiMonths} monthly instalments`;
+    }
+
+    get emiBadge() {
+        if (!this.hasEmiPlan) {
+            return '';
+        }
+        return this.context.emiNoCost ? 'No-Cost EMI' : `${this.trimRate(this.context.emiInterestRate)}% a year`;
+    }
+
+    /** The breakdown, as rows, so the template stays a list rather than five near-identical blocks. */
+    get emiRows() {
+        if (!this.hasEmiPlan) {
+            return [];
+        }
+        const c = this.context;
+        const rows = [];
+        if (c.emiMonths > 1) {
+            rows.push({
+                key: 'monthly',
+                label: `Monthly instalment \u00d7 ${c.emiMonths - 1}`,
+                value: this.formatMoney(c.emiMonthlyAmount),
+                css: 'pf-checkout__emi-row'
+            });
+        }
+        rows.push({
+            key: 'final',
+            label: 'Final instalment',
+            value: this.formatMoney(c.emiFinalAmount),
+            css: 'pf-checkout__emi-row'
+        });
+        rows.push({
+            key: 'interest',
+            label: c.emiNoCost ? 'Interest' : 'Interest',
+            value: c.emiNoCost ? 'None' : this.formatMoney(c.emiTotalInterest),
+            css: 'pf-checkout__emi-row'
+        });
+        rows.push({
+            key: 'total',
+            label: 'Total payable',
+            value: this.formatMoney(c.emiTotalPayable),
+            css: 'pf-checkout__emi-row pf-is-total'
+        });
+        return rows;
+    }
+
+    /**
+     * Said plainly, because the difference matters to the person about to press the button: this
+     * page takes the amount above in one payment. The schedule is the plan the link was quoted
+     * with, not a series of charges this checkout will make.
+     */
+    get emiNote() {
+        if (!this.hasEmiPlan) {
+            return '';
+        }
+        return `Paying here settles ${this.formatMoney(this.amount)} in one payment. The schedule above is the instalment plan this request was quoted with.`;
+    }
+
+    /** 14.00 reads as a rate someone measured; 14 reads as a rate someone set. */
+    trimRate(rate) {
+        const value = Number(rate);
+        if (!Number.isFinite(value)) {
+            return '0';
+        }
+        return String(Number(value.toFixed(2)));
+    }
+
+    formatMoney(value) {
+        if (value === null || value === undefined || value === '') {
+            return '';
+        }
+        try {
+            return new Intl.NumberFormat(undefined, {
+                style: 'currency',
+                currency: this.currencyCode || 'USD',
+                maximumFractionDigits: 2
+            }).format(Number(value));
+        } catch (e) {
+            // An unknown currency code should cost the payer the symbol, not the figure.
+            return `${this.currencyCode || ''} ${Number(value).toFixed(2)}`.trim();
+        }
+    }
+
     /** @returns {string|undefined} the merchant's reference for this request */
     get invoiceReference() {
         return this.context ? this.context.invoiceReference : undefined;

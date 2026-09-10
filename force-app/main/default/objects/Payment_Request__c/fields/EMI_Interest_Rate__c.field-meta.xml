@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>EMI_Interest_Rate__c</fullName>
+    <description>The annual interest rate the instalments were quoted at, as a percentage - 14 means 14% a year, applied monthly at a twelfth of that. Zero for a No-Cost EMI, where the payer repays the principal and nothing more.</description>
+    <inlineHelpText>Annual interest rate quoted, in percent. Zero for a No-Cost EMI.</inlineHelpText>
+    <label>EMI Interest Rate</label>
+    <precision>5</precision>
+    <required>false</required>
+    <scale>2</scale>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Percent</type>
+</CustomField>

@@ -534,6 +534,7 @@
 .pf-gl-action-icon-cash { background: #e6f6ec; color: #2e844a; }
 .pf-gl-action-icon-schedule { background: #fdf1e3; color: #b26b1a; }
 .pf-gl-action-icon-recurring { background: #e8f2fb; color: #0176d3; }
+.pf-gl-action-icon-emi { background: #eef3ea; color: #3c7d44; }
 .pf-gl-action-label {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -978,4 +979,47 @@
     border-top: 1px solid var(--pf-line);
     background: var(--pf-sunk);
     border-radius: 0 0 var(--pf-radius) var(--pf-radius);
+}
+/* ---------------------------------------------------------------- EMI plan breakdown
+   A quiet table rather than a card: it sits inside a modal that is already a card, and the
+   figures matter more than the frame around them. */
+.pf-gl-emi-nocost {
+    margin-top: 8px;
+}
+
+.pf-gl-emi-plan {
+    margin: 4px 0 16px;
+    padding: 12px 14px;
+    border: 1px solid #e5e5e5;
+    border-radius: 8px;
+    background: #fafafa;
+}
+
+.pf-gl-emi-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 0;
+    font-size: 13px;
+    color: #444;
+}
+
+.pf-gl-emi-label {
+    min-width: 0;
+}
+
+.pf-gl-emi-value {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* The line the payer is actually agreeing to, so it carries the weight and a rule above it. */
+.pf-gl-emi-row.pf-is-total {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid #e5e5e5;
+    font-size: 14px;
+    font-weight: 600;
+    color: #181818;
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>EMI_No_Cost__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>True when the plan was raised as a No-Cost EMI: the principal split evenly across the months with no interest. Recorded as its own flag rather than inferred from a zero rate, because "no interest was charged" and "nobody entered a rate" are different statements about the same number.</description>
+    <inlineHelpText>The principal split evenly, with no interest.</inlineHelpText>
+    <label>EMI No Cost</label>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

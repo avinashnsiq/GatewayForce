@@ -24,13 +24,13 @@ private class PayForcePaymentTypeControllerTest {
     }
 
     /*
-     * Generate Link, Cash, Schedule and Recurring already work today with nothing configured
-     * anywhere; a merchant who has never opened this step must keep seeing exactly those four
-     * buttons, not lose all of them the moment this step exists. Only EMI, which has no feature
-     * behind it, starts off.
+     * All five work today with nothing configured anywhere, so a merchant who has never opened
+     * this step must keep seeing all five buttons rather than lose them the moment the step
+     * exists. EMI was the one exception while it had no feature behind it - it has one now, and
+     * defaults on with the rest.
      */
     @IsTest
-    static void theFourWorkingTypesDefaultOnAndOnlyEmiDefaultsOff() {
+    static void everyWorkingTypeDefaultsOn() {
         Merchant__c m = PayForceTestDataFactory.merchant();
 
         Test.startTest();
@@ -44,11 +44,7 @@ private class PayForcePaymentTypeControllerTest {
         );
         for (PayForcePaymentTypeController.PaymentTypeRow r : rows) {
             Assert.isNull(r.id, r.requestType + ' has no row yet, so no id to write back to.');
-            if (r.requestType == 'EMI') {
-                Assert.isFalse(r.isEnabled, 'EMI has no feature behind it yet, so it starts off.');
-            } else {
-                Assert.isTrue(r.isEnabled, r.requestType + ' already works today and must default on.');
-            }
+            Assert.isTrue(r.isEnabled, r.requestType + ' works today and must default on.');
         }
     }
 
@@ -131,7 +127,7 @@ private class PayForcePaymentTypeControllerTest {
         Test.stopTest();
 
         Assert.areEqual(5, rows.size());
-        Assert.isFalse(stateOf(rows, 'EMI'));
+        Assert.isTrue(stateOf(rows, 'EMI'));
         Assert.isTrue(stateOf(rows, 'Generate Link'));
     }
 
@@ -152,7 +148,7 @@ private class PayForcePaymentTypeControllerTest {
         Assert.areEqual(5, enabled.size());
         Assert.isFalse(enabled.get('Recurring Payment'), 'The explicit toggle-off must be reflected.');
         Assert.isTrue(enabled.get('Cash'), 'Untouched types still default on for the same merchant.');
-        Assert.isFalse(enabled.get('EMI'));
+        Assert.isTrue(enabled.get('EMI'), 'EMI has a feature behind it now and defaults on like the rest.');
     }
 
     /** No merchant at all - defaultMerchant() finds none - still returns the full catalogue. */
@@ -163,6 +159,6 @@ private class PayForcePaymentTypeControllerTest {
         Test.stopTest();
 
         Assert.areEqual(5, enabled.size());
-        Assert.isFalse(enabled.get('EMI'));
+        Assert.isTrue(enabled.get('EMI'));
     }
 }

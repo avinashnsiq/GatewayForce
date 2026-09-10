@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Package xmlns="http://soap.sforce.com/2006/04/metadata">
+    <types>
+        <members>PayForceEmiCalculator</members>
+        <members>PayForceEmiCalculatorTest</members>
+        <members>PayForceLinkService</members>
+        <members>PayForceLinkServiceTest</members>
+        <members>PayForceCheckoutController</members>
+        <members>PayForceCheckoutControllerTest</members>
+        <members>PayForcePaymentTypeController</members>
+        <members>PayForcePaymentTypeControllerTest</members>
+        <name>ApexClass</name>
+    </types>
+    <types>
+        <members>Payment_Request__c.EMI_Months__c</members>
+        <members>Payment_Request__c.EMI_Interest_Rate__c</members>
+        <members>Payment_Request__c.EMI_Monthly_Amount__c</members>
+        <members>Payment_Request__c.EMI_Total_Payable__c</members>
+        <members>Payment_Request__c.EMI_No_Cost__c</members>
+        <members>Payment_Request__c.Payment_Type__c</members>
+        <name>CustomField</name>
+    </types>
+    <types>
+        <members>payforceGenerateLink</members>
+        <members>payforceCheckout</members>
+        <name>LightningComponentBundle</name>
+    </types>
+    <types>
+        <members>PayForce_EMI</members>
+        <members>PayForce_Community_User</members>
+        <name>PermissionSet</name>
+    </types>
+    <version>67.0</version>
+</Package>

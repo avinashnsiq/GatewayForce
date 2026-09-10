@@ -41,6 +41,7 @@ public with sharing class PayForceLinkService {
 
     /** Payment_Request__c.Payment_Type__c - added for the Recurring Payment feature. */
     private static final String PAYMENT_TYPE_GENERATE_LINK = 'Generate Link';
+    private static final String PAYMENT_TYPE_EMI = 'EMI';
 
     public class LinkException extends Exception {}
 
@@ -334,6 +335,48 @@ public with sharing class PayForceLinkService {
         Id recordId, Decimal amount, String currencyCode, Integer validDays,
         List<String> recipients, String message, String sendToType
     ) {
+        return raiseLink(recordId, amount, currencyCode, validDays, recipients, message, sendToType, null);
+    }
+
+    /**
+     * The same link, quoted as instalments.
+     *
+     * Deliberately the same code path as generateLink and not a parallel one: an EMI link is an
+     * ordinary one-time link that carries a repayment plan, so the token, the expiry, the audience
+     * handling, Payer_Account__c, the site URL and the email are all the behaviour generateLink
+     * already has and none of it is reimplemented here. The only differences are the Payment_Type__c
+     * it is stamped with and the five EMI_ fields the checkout reads back.
+     *
+     * WHAT THE PAYER IS CHARGED IS UNCHANGED
+     *   The link still collects Amount__c - the principal - in one payment, exactly as any other
+     *   link does. The plan is disclosure: it tells the payer what the instalments would come to,
+     *   and it is what the checkout renders. Collecting the instalments themselves is a different
+     *   feature, needing a schedule or a subscription behind it, and nothing here pretends to be it.
+     *
+     * @param months      one of PayForceEmiCalculator.TENURES.
+     * @param annualRate  annual interest in percent. Ignored when noCost is true.
+     * @param noCost      split the principal evenly and charge no interest.
+     */
+    @AuraEnabled
+    public static GeneratedLink generateEmiLink(
+        Id recordId, Decimal amount, String currencyCode, Integer validDays,
+        List<String> recipients, String message, String sendToType,
+        Integer months, Decimal annualRate, Boolean noCost
+    ) {
+        // Quoted before anything is written, so a plan that cannot be quoted raises no link at all.
+        PayForceEmiCalculator.Plan plan = PayForceEmiCalculator.quote(amount, months, annualRate, noCost);
+        return raiseLink(recordId, amount, currencyCode, validDays, recipients, message, sendToType, plan);
+    }
+
+    /**
+     * Everything both entry points do. A null plan is an ordinary link and behaves exactly as
+     * generateLink always has - the plan is only ever read to add to what is stored, never to change
+     * it.
+     */
+    private static GeneratedLink raiseLink(
+        Id recordId, Decimal amount, String currencyCode, Integer validDays,
+        List<String> recipients, String message, String sendToType, PayForceEmiCalculator.Plan plan
+    ) {
         if (amount == null || amount <= 0) {
             throw new AuraHandledException('Enter an amount greater than zero.');
         }
@@ -369,8 +412,24 @@ public with sharing class PayForceLinkService {
             Message__c = message,
             Status__c = 'Draft',
             Delivery_Channel__c = 'Email',
-            Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK
+            Payment_Type__c = (plan == null) ? PAYMENT_TYPE_GENERATE_LINK : PAYMENT_TYPE_EMI
         );
+        if (plan != null) {
+            /*
+             * The quoted figures, stored rather than left to be recalculated. The checkout renders
+             * these exact numbers, so a later change to the rate, the tenures on offer or the
+             * rounding rule cannot silently restate a plan a payer has already been sent.
+             *
+             * EMI_Months__c is the field the checkout tests for: null means an ordinary link and no
+             * breakdown, which is every link raised before this existed and every one raised by
+             * generateLink since.
+             */
+            request.EMI_Months__c = plan.months;
+            request.EMI_Interest_Rate__c = plan.annualInterestRate;
+            request.EMI_Monthly_Amount__c = plan.monthlyAmount;
+            request.EMI_Total_Payable__c = plan.totalPayable;
+            request.EMI_No_Cost__c = plan.noCost;
+        }
         if (recordId != null) {
             request.Related_Record_Id__c = String.valueOf(recordId);
             /*

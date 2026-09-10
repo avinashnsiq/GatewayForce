@@ -9,66 +9,9 @@ private class PayForceRecurringPaymentServiceTest {
             sessionId + '"}';
     }
 
-    /**
-     * An Account with a Contact on it at the supplied address - what a Community recipient has to be
-     * for startRecurringPayment to find an account to hang the link on. Mirrors what
-     * PayForceLinkService.payerAccountFor resolves for a one-time link, and what the Sharing Set on
-     * Payer_Account__c matches at checkout.
-     */
+    /** Delegates to the shared fixture - see PayForceTestDataFactory.payerAccount on why it is shared. */
     private static Account payerAccountFor(String email) {
-        Account account = new Account(Name = 'Payer ' + email);
-        insert account;
-
-        /*
-         * Assembled through the describe rather than written as new Contact(LastName = ..., ...).
-         *
-         * This org carries a required custom field on Contact that this repo does not define, so a
-         * literal insert fails here with REQUIRED_FIELD_MISSING for a reason that has nothing to do
-         * with what is under test - and naming that field in source would fail in every org that
-         * does not have it. Filling whatever required custom fields the running org actually has
-         * keeps this fixture working in both directions.
-         */
-        Contact payer = new Contact(LastName = 'Payer', AccountId = account.Id, Email = email);
-        for (Schema.SObjectField field : Schema.SObjectType.Contact.fields.getMap().values()) {
-            Schema.DescribeFieldResult described = field.getDescribe();
-            if (!described.isCustom() || described.isNillable() || !described.isCreateable()) {
-                continue;
-            }
-            Object placeholder = placeholderFor(described);
-            if (placeholder != null) {
-                payer.put(field, placeholder);
-            }
-        }
-        insert payer;
-        return account;
-    }
-
-    /** Something harmless of the right type, or null when nothing can be fabricated for it. */
-    private static Object placeholderFor(Schema.DescribeFieldResult described) {
-        switch on described.getType() {
-            when CURRENCY, DOUBLE, INTEGER, LONG, PERCENT {
-                return 0;
-            }
-            when DATE {
-                return Date.today();
-            }
-            when DATETIME {
-                return System.now();
-            }
-            when BOOLEAN {
-                return false;
-            }
-            when PICKLIST {
-                List<Schema.PicklistEntry> entries = described.getPicklistValues();
-                return entries.isEmpty() ? null : (Object) entries[0].getValue();
-            }
-            when STRING, TEXTAREA, EMAIL, PHONE, URL {
-                return 'x';
-            }
-            when else {
-                return null;
-            }
-        }
+        return PayForceTestDataFactory.payerAccount(email);
     }
 
     /**

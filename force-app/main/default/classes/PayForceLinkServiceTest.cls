@@ -477,4 +477,141 @@ private class PayForceLinkServiceTest {
         Assert.isNotNull(g.deliveryNote, 'The outcome of the send is always reported.');
         Assert.isNotNull([SELECT Id FROM Payment_Link__c WHERE Id = :g.paymentLinkId LIMIT 1], 'The link is real.');
     }
+
+    // ------------------------------------------------------------------ generateEmiLink
+
+    /**
+     * An EMI link is an ordinary link carrying a repayment plan, and the point of these tests is
+     * the "ordinary" half as much as the plan: the token, the expiry, the audience handling and
+     * the delivery all come from the same code path generateLink uses, so anything that regressed
+     * there would show up here too.
+     */
+    @IsTest
+    static void generateEmiLinkStampsTheQuotedPlanOnTheRequest() {
+        merchantWithGateway();
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateEmiLink(
+            null, 200000, 'USD', 7, new List<String>(), 'Invoice 1042', 'Guest', 12, 14, false
+        );
+        Test.stopTest();
+
+        Payment_Request__c request = [
+            SELECT Amount__c, Payment_Type__c, EMI_Months__c, EMI_Interest_Rate__c,
+                   EMI_Monthly_Amount__c, EMI_Total_Payable__c, EMI_No_Cost__c
+            FROM Payment_Request__c
+            WHERE Id = :out.paymentRequestId
+        ];
+        Assert.areEqual('EMI', request.Payment_Type__c, 'What separates this from a Generate Link request.');
+        Assert.areEqual(200000.00, request.Amount__c, 'The principal is untouched - the plan does not change what is owed.');
+        Assert.areEqual(12, request.EMI_Months__c);
+        Assert.areEqual(14.00, request.EMI_Interest_Rate__c);
+        Assert.areEqual(17957.42, request.EMI_Monthly_Amount__c);
+        Assert.areEqual(215489.08, request.EMI_Total_Payable__c);
+        Assert.isFalse(request.EMI_No_Cost__c);
+
+        Assert.isNotNull(out.token, 'Still an ordinary link: same token, same URL, same everything else.');
+        Assert.isNotNull(out.url);
+        Assert.areEqual(200000.00, out.amount);
+    }
+
+    @IsTest
+    static void generateEmiLinkRecordsANoCostPlanAsOne() {
+        merchantWithGateway();
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateEmiLink(
+            null, 1200, 'USD', 7, new List<String>(), null, 'Guest', 6, null, true
+        );
+        Test.stopTest();
+
+        Payment_Request__c request = [
+            SELECT Amount__c, EMI_Interest_Rate__c, EMI_Total_Payable__c, EMI_No_Cost__c, EMI_Monthly_Amount__c
+            FROM Payment_Request__c WHERE Id = :out.paymentRequestId
+        ];
+        Assert.isTrue(request.EMI_No_Cost__c);
+        Assert.areEqual(0, request.EMI_Interest_Rate__c);
+        Assert.areEqual(request.Amount__c, request.EMI_Total_Payable__c, 'No-Cost means the principal and nothing more.');
+        Assert.areEqual(200.00, request.EMI_Monthly_Amount__c);
+    }
+
+    /** The audience is decided exactly as it is for any other link - nothing about EMI changes it. */
+    @IsTest
+    static void generateEmiLinkHonoursTheCommunityAudience() {
+        Merchant__c m = merchantWithGateway();
+        Account payer = PayForceTestDataFactory.payerAccount('emi.payer@example.com');
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateEmiLink(
+            null, 5000, 'USD', 7, new List<String>{ 'emi.payer@example.com' }, null, 'Community', 6, 12, false
+        );
+        Test.stopTest();
+
+        Payment_Link__c link = [
+            SELECT Recipient_User_Type__c, Payer_Account__c FROM Payment_Link__c WHERE Id = :out.paymentLinkId
+        ];
+        Assert.areEqual('Community', link.Recipient_User_Type__c, 'Login is required for this audience.');
+        Assert.areEqual(payer.Id, link.Payer_Account__c, 'And the sharing set needs the account to match on.');
+    }
+
+    @IsTest
+    static void generateEmiLinkForAGuestRequiresNoAccountAndNoLogin() {
+        merchantWithGateway();
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateEmiLink(
+            null, 5000, 'USD', 7, new List<String>{ 'stranger@example.com' }, null, 'Guest', 6, 12, false
+        );
+        Test.stopTest();
+
+        Payment_Link__c link = [
+            SELECT Recipient_User_Type__c, Payer_Account__c FROM Payment_Link__c WHERE Id = :out.paymentLinkId
+        ];
+        Assert.areEqual('Guest', link.Recipient_User_Type__c, 'No login gate for this audience.');
+        Assert.isNull(link.Payer_Account__c, 'Nobody signs in, so there is no account for a sharing set to match.');
+    }
+
+    /**
+     * Refused before anything is written. The quote runs first for exactly this reason - a plan
+     * that cannot be quoted must not leave a Payment_Request__c behind with no plan on it.
+     */
+    @IsTest
+    static void generateEmiLinkRefusesAnUnquotablePlanAndWritesNothing() {
+        merchantWithGateway();
+
+        Test.startTest();
+        try {
+            PayForceLinkService.generateEmiLink(
+                null, 1000, 'USD', 7, new List<String>(), null, 'Guest', 7, 12, false
+            );
+            Assert.fail('Seven months is not a tenure on offer.');
+        } catch (AuraHandledException e) {
+            Assert.isTrue(e.getMessage().contains('how many months'), e.getMessage());
+        }
+        Test.stopTest();
+
+        Assert.areEqual(0, [SELECT COUNT() FROM Payment_Request__c], 'Nothing was written for a plan that was refused.');
+        Assert.areEqual(0, [SELECT COUNT() FROM Payment_Link__c]);
+    }
+
+    /** The existing entry point must not have grown a plan. Its requests carry none, as before. */
+    @IsTest
+    static void anOrdinaryGeneratedLinkCarriesNoPlanAtAll() {
+        merchantWithGateway();
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateLink(
+            null, 500, 'USD', 7, new List<String>(), null, 'Guest'
+        );
+        Test.stopTest();
+
+        Payment_Request__c request = [
+            SELECT Payment_Type__c, EMI_Months__c, EMI_Total_Payable__c, EMI_No_Cost__c
+            FROM Payment_Request__c WHERE Id = :out.paymentRequestId
+        ];
+        Assert.areEqual('Generate Link', request.Payment_Type__c);
+        Assert.isNull(request.EMI_Months__c, 'Null months is how the checkout knows to show no breakdown.');
+        Assert.isNull(request.EMI_Total_Payable__c);
+        Assert.isFalse(request.EMI_No_Cost__c);
+    }
 }

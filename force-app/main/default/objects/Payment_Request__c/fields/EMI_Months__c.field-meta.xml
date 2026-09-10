@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>EMI_Months__c</fullName>
+    <description>How many monthly instalments this payment was quoted over. Set only for a Payment_Type__c of EMI; null on every other request, which is how the checkout decides whether to show a breakdown at all.</description>
+    <inlineHelpText>Number of monthly instalments quoted to the payer.</inlineHelpText>
+    <label>EMI Months</label>
+    <precision>3</precision>
+    <required>false</required>
+    <scale>0</scale>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Number</type>
+    <unique>false</unique>
+</CustomField>

@@ -216,6 +216,37 @@
         <field>Payment_Request__c.Due_Date__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <!--
+        The instalment plan the checkout renders for an EMI link. Read only: the payer is being
+        shown what they were quoted, not asked to agree new terms. findLinkByToken selects all five
+        on every link, EMI or not, so a payer without these reads "No such column" on an ordinary
+        link too - the grant is not optional once the query mentions them.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.EMI_Months__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.EMI_Interest_Rate__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.EMI_Monthly_Amount__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.EMI_Total_Payable__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.EMI_No_Cost__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>Payment_Request__c.Merchant__c</field>

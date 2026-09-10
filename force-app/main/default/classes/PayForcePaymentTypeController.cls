@@ -24,10 +24,10 @@ public with sharing class PayForcePaymentTypeController {
 
         /*
          * A catalogue entry the merchant has never touched, so there is no row behind it yet.
-         * Defaults to on for every type except EMI - see DEFAULT_ON_TYPES. Generate Link, Cash,
-         * Schedule and Recurring already work today with no config anywhere; a merchant who has
-         * never opened this step must keep seeing exactly those buttons, not lose all four the
-         * moment this step exists. EMI has no feature behind it yet, so it alone starts off.
+         * Defaults to on for every type - see DEFAULT_ON_TYPES. All five work with no config
+         * anywhere, so a merchant who has never opened this step must keep seeing exactly those
+         * buttons rather than lose them the moment this step exists. EMI was the one exception
+         * while it had no feature behind it; it has one now, and joins the rest.
          */
         private PaymentTypeRow(String type) {
             this.requestType = type;
@@ -51,7 +51,7 @@ public with sharing class PayForcePaymentTypeController {
 
     /** The types with a real feature behind them today - see PaymentTypeRow(String). */
     private static final Set<String> DEFAULT_ON_TYPES = new Set<String>{
-        'Generate Link', 'Cash', 'Schedule Payment', 'Recurring Payment'
+        'Generate Link', 'Cash', 'Schedule Payment', 'Recurring Payment', 'EMI'
     };
 
     private static final Map<String, String> BLURB = new Map<String, String>{
@@ -59,7 +59,7 @@ public with sharing class PayForcePaymentTypeController {
         'Cash' => 'Record a payment already collected in person.',
         'Schedule Payment' => 'Send the payment link automatically at a future date.',
         'Recurring Payment' => 'Bill a payer automatically on a repeating schedule.',
-        'EMI' => 'Split a payment into instalments. Not available yet - enabling this does not add a button.'
+        'EMI' => 'Quote a payment as monthly instalments, with or without interest.'
     };
 
     /**

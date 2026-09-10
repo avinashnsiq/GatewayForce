@@ -130,6 +130,67 @@ public class PayForceTestDataFactory {
      * Inserts and returns a Payment_Request__c for the supplied merchant and amount.
      * Status__c starts at Sent so that a checkout flow moving it to Paid is a real transition.
      */
+    /**
+     * An Account with a Contact on it at the supplied address - what a Community recipient has to
+     * be before PayForceLinkService can find an account to stamp on Payer_Account__c, which is what
+     * the Customer Community sharing set matches to let that payer open their own link.
+     *
+     * WHY THE CONTACT IS ASSEMBLED THROUGH THE DESCRIBE
+     *   A literal `new Contact(LastName = ..., Email = ...)` fails in this org with
+     *   REQUIRED_FIELD_MISSING: Contact carries a required custom field that this repo does not
+     *   define, so it exists here and in no scratch org built from this source. Naming that field
+     *   in code would swap one broken direction for the other. Filling whatever required custom
+     *   fields the running org actually has works in both.
+     *
+     * @return the Account, so a test can assert Payer_Account__c against its Id.
+     */
+    public static Account payerAccount(String email) {
+        Account account = new Account(Name = 'Payer ' + email);
+        insert account;
+
+        Contact payer = new Contact(LastName = 'Payer', AccountId = account.Id, Email = email);
+        for (Schema.SObjectField field : Schema.SObjectType.Contact.fields.getMap().values()) {
+            Schema.DescribeFieldResult described = field.getDescribe();
+            if (!described.isCustom() || described.isNillable() || !described.isCreateable()) {
+                continue;
+            }
+            Object placeholder = placeholderFor(described);
+            if (placeholder != null) {
+                payer.put(field, placeholder);
+            }
+        }
+        insert payer;
+        return account;
+    }
+
+    /** Something harmless of the right type, or null when nothing can be fabricated for it. */
+    private static Object placeholderFor(Schema.DescribeFieldResult described) {
+        switch on described.getType() {
+            when CURRENCY, DOUBLE, INTEGER, LONG, PERCENT {
+                return 0;
+            }
+            when DATE {
+                return Date.today();
+            }
+            when DATETIME {
+                return System.now();
+            }
+            when BOOLEAN {
+                return false;
+            }
+            when PICKLIST {
+                List<Schema.PicklistEntry> entries = described.getPicklistValues();
+                return entries.isEmpty() ? null : (Object) entries[0].getValue();
+            }
+            when STRING, TEXTAREA, EMAIL, PHONE, URL {
+                return 'x';
+            }
+            when else {
+                return null;
+            }
+        }
+    }
+
     public static Payment_Request__c request(Merchant__c m, Decimal amount) {
         Payment_Request__c pr = new Payment_Request__c(
             Merchant__c = m.Id,

@@ -5,6 +5,7 @@ import getLinkContext from '@salesforce/apex/PayForceLinkService.getLinkContext'
 import getRelatedRequests from '@salesforce/apex/PayForceLinkService.getRelatedRequests';
 import getCommunityUsers from '@salesforce/apex/PayForceLinkService.getCommunityUsers';
 import generateLink from '@salesforce/apex/PayForceLinkService.generateLink';
+import generateEmiLink from '@salesforce/apex/PayForceLinkService.generateEmiLink';
 import recordCashPayment from '@salesforce/apex/PayForceCashPaymentService.recordCashPayment';
 import refundPayment from '@salesforce/apex/PayForceRefundController.refundPayment';
 import schedulePayment from '@salesforce/apex/PayForceScheduledPaymentService.schedulePayment';
@@ -97,6 +98,15 @@ const ROW_CAP = 50;
  * server round trip, no debounce needed. */
 const TXN_PAGE_SIZE = 10;
 
+/**
+ * The tenures the EMI modal offers. Mirrors PayForceEmiCalculator.TENURES, which is the copy that
+ * decides what the server will actually quote - offering one it refuses would be a dead chip.
+ */
+const EMI_TENURES = [3, 6, 9, 12, 18, 24];
+
+/** Matches PayForceEmiCalculator.MAX_ANNUAL_RATE - a typo guard, not a regulatory ceiling. */
+const EMI_MAX_RATE = 100;
+
 export default class PayforceGenerateLink extends LightningElement {
     @api recordId;
 
@@ -188,8 +198,29 @@ export default class PayforceGenerateLink extends LightningElement {
         'Generate Link': true,
         Cash: true,
         'Schedule Payment': true,
-        'Recurring Payment': true
+        'Recurring Payment': true,
+        EMI: true
     };
+
+    /*
+     * EMI modal state, in its own block and its own fields for the reason recurringSendToType has
+     * its own: three modals now offer a Guest/Community choice, and sharing one field between them
+     * would mean opening one could silently change what another has selected.
+     */
+    showEmiModal = false;
+    emiAmount = '';
+    emiRate = '';
+    emiNoCost = false;
+    emiMonths;
+    emiDescription = '';
+    emiEmail = '';
+    emiSendToType = 'Guest';
+    emiCommunityUserId;
+    emiDropdownOpen = false;
+    emiBusy = false;
+    emiError;
+    emiResult;
+    emiCopied = false;
 
     _wiredRequests;
 
@@ -560,6 +591,9 @@ export default class PayforceGenerateLink extends LightningElement {
     get showRecurring() {
         return this.paymentTypeFlags['Recurring Payment'] !== false;
     }
+    get showEmi() {
+        return this.paymentTypeFlags.EMI !== false;
+    }
 
     get cannotGenerate() {
         return this.busy || !this.hasAmount || !this.gatewayReady || (this.isCommunityType && !this.hasRecipients);
@@ -580,6 +614,10 @@ export default class PayforceGenerateLink extends LightningElement {
      * but Schedule and Recurring open two different modals with two different submit conditions, and
      * a name that says "schedule" on the Recurring button read as a copy-paste rather than a choice.
      */
+    get cannotEmi() {
+        return this.busy;
+    }
+
     get cannotRecurring() {
         return this.busy;
     }
@@ -1017,6 +1055,410 @@ export default class PayforceGenerateLink extends LightningElement {
         }
         const amount = Number(this.recurringAmount);
         return amount > 0 ? `Set up ${this.money(amount)} recurring` : 'Set up recurring payment';
+    }
+
+    // ---------------------------------------------------------------- EMI modal
+
+    /**
+     * THE ORDER THE MODAL REVEALS ITSELF IN
+     *   Rate first, then months, then the breakdown. Not decoration: the months are what the rate
+     *   is applied to, and offering a tenure before there is anything to apply invites picking one
+     *   and reading a figure that is about to change. No-Cost is the other way into the same place -
+     *   it answers the rate question by saying there is no rate - so it unlocks the months too.
+     */
+    get emiRateNumber() {
+        const raw = String(this.emiRate || '').trim();
+        if (raw === '') {
+            return NaN;
+        }
+        return Number(raw);
+    }
+
+    get hasEmiRate() {
+        const rate = this.emiRateNumber;
+        return Number.isFinite(rate) && rate >= 0 && rate <= EMI_MAX_RATE;
+    }
+
+    /** Months appear once the interest question is settled, either way. */
+    get showEmiMonths() {
+        return this.emiNoCost || this.hasEmiRate;
+    }
+
+    get emiRateHint() {
+        if (this.emiNoCost) {
+            return 'No-Cost EMI: the payer repays the amount and nothing more.';
+        }
+        const raw = String(this.emiRate || '').trim();
+        if (raw === '') {
+            return `Annual rate, in percent. Enter it to choose a tenure, or pick No-Cost EMI.`;
+        }
+        return this.hasEmiRate
+            ? 'Annual rate. Charged monthly at a twelfth of it.'
+            : `Enter a rate between 0 and ${EMI_MAX_RATE}%.`;
+    }
+
+    get emiNoCostClass() {
+        return this.emiNoCost ? 'pf-gl-chip pf-is-on' : 'pf-gl-chip';
+    }
+
+    get emiMonthOptions() {
+        return EMI_TENURES.map((m) => ({
+            value: m,
+            label: `${m} months`,
+            css: this.chipClass(m === this.emiMonths)
+        }));
+    }
+
+    get emiAmountNumber() {
+        return Number(this.emiAmount);
+    }
+
+    /**
+     * The quoted plan, computed here so the adviser sees it before raising anything.
+     *
+     * Deliberately the same arithmetic as PayForceEmiCalculator, which is the copy that gets
+     * stored and is therefore the one that counts: rounded down to the cent each month so the
+     * drift is owed rather than overpaid, with the last instalment carrying it. The two are held
+     * to the same worked examples by PayForceEmiCalculatorTest.
+     */
+    get emiPlan() {
+        const principal = this.emiAmountNumber;
+        const months = this.emiMonths;
+        if (!(principal > 0) || !months || !this.showEmiMonths) {
+            return undefined;
+        }
+        const rate = this.emiNoCost ? 0 : this.emiRateNumber;
+        if (!Number.isFinite(rate)) {
+            return undefined;
+        }
+
+        let total;
+        if (rate === 0) {
+            total = this.round2(principal);
+        } else {
+            const monthlyRate = rate / 12 / 100;
+            const growth = Math.pow(1 + monthlyRate, months);
+            total = this.round2(((principal * monthlyRate * growth) / (growth - 1)) * months);
+        }
+        const monthly = Math.floor((total / months) * 100) / 100;
+        return {
+            months,
+            monthly,
+            finalAmount: this.round2(total - monthly * (months - 1)),
+            total,
+            interest: this.round2(total - this.round2(principal))
+        };
+    }
+
+    get hasEmiPlan() {
+        return Boolean(this.emiPlan);
+    }
+
+    /** The breakdown, as rows, so the template stays a list rather than five near-identical blocks. */
+    get emiPlanRows() {
+        const plan = this.emiPlan;
+        if (!plan) {
+            return [];
+        }
+        const rows = [
+            {
+                key: 'monthly',
+                label: `Monthly instalment \u00d7 ${plan.months - 1}`,
+                value: this.money(plan.monthly),
+                css: 'pf-gl-emi-row'
+            },
+            { key: 'final', label: 'Final instalment', value: this.money(plan.finalAmount), css: 'pf-gl-emi-row' },
+            {
+                key: 'principal',
+                label: 'Amount',
+                value: this.money(this.round2(this.emiAmountNumber)),
+                css: 'pf-gl-emi-row'
+            },
+            {
+                key: 'interest',
+                label: this.emiNoCost ? 'Interest (No-Cost EMI)' : `Interest at ${this.emiRateNumber}% a year`,
+                value: this.money(plan.interest),
+                css: 'pf-gl-emi-row'
+            },
+            {
+                key: 'total',
+                label: 'Total payable',
+                value: this.money(plan.total),
+                css: 'pf-gl-emi-row pf-is-total'
+            }
+        ];
+        /*
+         * A one-month plan would make "x 0" of the line above, but the shortest tenure on offer is
+         * three, so the only way here is a tenure this component does not offer. Guarded anyway
+         * rather than rendered as nonsense.
+         */
+        return plan.months > 1 ? rows : rows.filter((r) => r.key !== 'monthly');
+    }
+
+    get emiRowClass() {
+        return 'pf-gl-emi-row';
+    }
+
+    // ------------------------------------------------ EMI audience
+
+    get isEmiCommunity() {
+        return this.emiSendToType === 'Community';
+    }
+
+    get isEmiGuest() {
+        return this.emiSendToType !== 'Community';
+    }
+
+    get emiSendToTypeOptions() {
+        return [
+            { value: 'Guest', label: 'Guest User' },
+            { value: 'Community', label: 'Community User' }
+        ].map((o) => ({ ...o, css: this.chipClass(o.value === this.emiSendToType) }));
+    }
+
+    get emiCommunityOptions() {
+        return (this.communityUsers || []).map((u) => ({
+            id: u.id,
+            label: u.name ? `${u.name} (${u.email})` : u.email,
+            css: u.id === this.emiCommunityUserId ? 'pf-gl-ms-option pf-is-selected' : 'pf-gl-ms-option',
+            selected: u.id === this.emiCommunityUserId
+        }));
+    }
+
+    get emiDropdownOptions() {
+        return this.emiCommunityOptions.filter((u) => !u.selected);
+    }
+
+    get hasEmiCommunityUsers() {
+        return this.emiDropdownOptions.length > 0;
+    }
+
+    get noEmiCommunityUsers() {
+        return this.communityUsersLoaded && (this.communityUsers || []).length === 0;
+    }
+
+    get emiDropdownLabel() {
+        const chosen = (this.communityUsers || []).find((u) => u.id === this.emiCommunityUserId);
+        if (!chosen) {
+            return 'Select a community user';
+        }
+        return chosen.name ? `${chosen.name} (${chosen.email})` : chosen.email;
+    }
+
+    get emiDropdownClass() {
+        return this.emiDropdownOpen ? 'pf-gl-ms-panel pf-is-open' : 'pf-gl-ms-panel';
+    }
+
+    get emiAudienceHint() {
+        return this.isEmiCommunity
+            ? 'The payer signs in to the site before the breakdown and the pay button are shown.'
+            : 'The payer opens the link and pays without signing in.';
+    }
+
+    get cannotSubmitEmi() {
+        if (this.emiBusy || this.emiResult) {
+            return true;
+        }
+        if (!(this.emiAmountNumber > 0) || !this.emiMonths || !this.hasEmiPlan) {
+            return true;
+        }
+        // Community has to name a real user: the link is only openable by the account behind them.
+        return this.isEmiCommunity && !this.emiCommunityUserId;
+    }
+
+    get emiSubmitLabel() {
+        if (this.emiBusy) {
+            return 'Raising...';
+        }
+        const plan = this.emiPlan;
+        return plan ? `Generate ${plan.months}-month EMI link` : 'Generate EMI link';
+    }
+
+    get emiCopyLabel() {
+        return this.emiCopied ? 'Copied' : 'Copy';
+    }
+
+    // ------------------------------------------------ EMI handlers
+
+    handleOpenEmi() {
+        this.showEmiModal = true;
+        this.emiAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
+        this.emiRate = '';
+        this.emiNoCost = false;
+        this.emiMonths = undefined;
+        this.emiDescription = this.message || '';
+        this.emiEmail = '';
+        this.emiSendToType = 'Guest';
+        this.emiCommunityUserId = undefined;
+        this.emiDropdownOpen = false;
+        this.emiError = undefined;
+        this.emiResult = undefined;
+        this.emiCopied = false;
+        this.lockBodyScroll();
+    }
+
+    handleCloseEmi() {
+        if (this.emiBusy) {
+            return;
+        }
+        this.showEmiModal = false;
+        this.emiDropdownOpen = false;
+        this.emiError = undefined;
+        this.unlockBodyScroll();
+    }
+
+    handleEmiAmount(event) {
+        this.emiAmount = event.target.value;
+    }
+
+    handleEmiRate(event) {
+        this.emiRate = event.target.value;
+        /*
+         * A tenure chosen under one rate is still the tenure they want under another - only the
+         * figures change, and they are recomputed. It is cleared only when the rate stops being a
+         * rate at all, because the breakdown below it would otherwise vanish while a month chip
+         * stayed lit, which reads as the selection being the problem.
+         */
+        if (!this.hasEmiRate && !this.emiNoCost) {
+            this.emiMonths = undefined;
+        }
+    }
+
+    handleToggleEmiNoCost() {
+        this.emiNoCost = !this.emiNoCost;
+        if (this.emiNoCost) {
+            // The rate is not merely ignored, it is withdrawn: leaving a number visible next to
+            // "no interest" states two different things about the same plan.
+            this.emiRate = '';
+        } else {
+            this.emiMonths = undefined;
+        }
+    }
+
+    handleEmiMonths(event) {
+        this.emiMonths = Number(event.currentTarget.dataset.months);
+    }
+
+    handleEmiDescription(event) {
+        this.emiDescription = event.target.value;
+    }
+
+    handleEmiEmail(event) {
+        this.emiEmail = event.target.value;
+    }
+
+    async handleEmiSendToType(event) {
+        const type = event.currentTarget.dataset.type;
+        if (type === this.emiSendToType) {
+            return;
+        }
+        this.emiSendToType = type;
+        this.emiEmail = '';
+        this.emiCommunityUserId = undefined;
+        this.emiDropdownOpen = false;
+        if (type === 'Community' && !this.communityUsersLoaded) {
+            try {
+                this.communityUsers = await getCommunityUsers();
+                this.communityUsersError = undefined;
+            } catch (e) {
+                this.communityUsersError = this.readError(e, 'Community users could not be loaded.');
+            } finally {
+                this.communityUsersLoaded = true;
+            }
+        }
+    }
+
+    handleToggleEmiDropdown() {
+        this.emiDropdownOpen = !this.emiDropdownOpen;
+    }
+
+    handleSelectEmiCommunityUser(event) {
+        const id = event.currentTarget.dataset.id;
+        const user = (this.communityUsers || []).find((u) => u.id === id);
+        if (!user) {
+            return;
+        }
+        this.emiCommunityUserId = id;
+        this.emiEmail = user.email;
+        this.emiDropdownOpen = false;
+    }
+
+    async handleSubmitEmi() {
+        if (!this.emiMonths) {
+            this.emiError = 'Choose how many months the payer has to repay.';
+            return;
+        }
+        if (this.isEmiCommunity && !this.emiCommunityUserId) {
+            this.emiError = 'Choose the Community user this payment is for.';
+            return;
+        }
+
+        // An address is optional - with none, no email goes out and the link is copied instead,
+        // exactly as the Generate Link form behaves with an empty Send to box.
+        const recipients = this.isValidEmail(this.emiEmail) ? [this.emiEmail.trim()] : [];
+
+        this.emiBusy = true;
+        this.emiError = undefined;
+        try {
+            this.emiResult = await generateEmiLink({
+                recordId: this.recordId,
+                amount: this.emiAmountNumber,
+                currencyCode: this.currencyCode,
+                validDays: Number(this.days),
+                recipients,
+                message: this.emiDescription,
+                sendToType: this.emiSendToType,
+                months: this.emiMonths,
+                annualRate: this.emiNoCost ? 0 : this.emiRateNumber,
+                noCost: this.emiNoCost
+            });
+            this.dispatchEvent(
+                new ShowToastEvent({
+                    title: 'EMI link raised',
+                    message: `${this.emiMonths} monthly instalments of ${this.money(this.emiPlan.monthly)}.` +
+                        (this.emiResult && this.emiResult.deliveryNote ? ` ${this.emiResult.deliveryNote}` : ''),
+                    variant: 'success'
+                })
+            );
+            this.refreshTransactions();
+        } catch (e) {
+            this.emiError = this.readError(e, 'Something went wrong raising the EMI link.');
+        } finally {
+            this.emiBusy = false;
+        }
+    }
+
+    handleEmiSelectUrl(event) {
+        event.target.select();
+    }
+
+    /** Its own handler, and its own class, so it cannot pick up the Generate Link form's box. */
+    handleEmiCopy() {
+        const box = this.template.querySelector('.pf-gl-emi-url input');
+        if (!box) {
+            return;
+        }
+        box.select();
+        const done = () => {
+            this.emiCopied = true;
+            setTimeout(() => {
+                this.emiCopied = false;
+            }, 2000);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(box.value).then(done, () => {
+                document.execCommand('copy');
+                done();
+            });
+        } else {
+            document.execCommand('copy');
+            done();
+        }
+    }
+
+    /** Two decimal places, the way the stored figures are rounded. */
+    round2(value) {
+        return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
     }
 
     // ---------------------------------------------------------------- pay cash confirmation modal

@@ -25,6 +25,11 @@
                 <default>false</default>
                 <label>Cash</label>
             </value>
+            <value>
+                <fullName>EMI</fullName>
+                <default>false</default>
+                <label>EMI</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

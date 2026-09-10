@@ -78,6 +78,34 @@ public without sharing class PayForceCheckoutController {
         public String experienceSiteUrl;
         @AuraEnabled
         public Date dueDate;
+
+        /*
+         * The instalment plan this payment was quoted as, when it was quoted as one.
+         *
+         * emiMonths is the flag as well as a figure: null means an ordinary link and the checkout
+         * shows no breakdown at all, which is every link raised before EMI existed and every one
+         * raised by generateLink since. Nothing here is recalculated - these are the figures stored
+         * on the Payment_Request__c when the link was raised, so the payer sees what was quoted to
+         * them and not what today's rate would produce.
+         *
+         * What is collected is still amount, in one payment. The plan is disclosure - see
+         * PayForceLinkService.generateEmiLink.
+         */
+        @AuraEnabled
+        public Integer emiMonths;
+        @AuraEnabled
+        public Decimal emiMonthlyAmount;
+        @AuraEnabled
+        public Decimal emiFinalAmount;
+        @AuraEnabled
+        public Decimal emiTotalPayable;
+        @AuraEnabled
+        public Decimal emiTotalInterest;
+        @AuraEnabled
+        public Decimal emiInterestRate;
+        @AuraEnabled
+        public Boolean emiNoCost = false;
+
         @AuraEnabled
         public String captureType;
         @AuraEnabled
@@ -269,6 +297,7 @@ public without sharing class PayForceCheckoutController {
                 context.amount = link.Payment_Request__r.Amount__c;
                 context.dueDate = link.Payment_Request__r.Due_Date__c;
                 context.relatedRecordId = link.Payment_Request__r.Related_Record_Id__c;
+                applyEmiPlan(context, link.Payment_Request__r);
             }
             /*
              * The Community gate.
@@ -628,6 +657,33 @@ public without sharing class PayForceCheckoutController {
      * One selective query on the unique, external-id Link_Token__c. Returns null when nothing matches.
      * The token is the only client-supplied value that ever reaches a filter in this class.
      */
+    /**
+     * Copies the quoted instalment plan onto the context, if there is one.
+     *
+     * Reads the stored figures rather than recomputing them - see CheckoutContext.emiMonths on why.
+     * The final instalment is derived here rather than stored, because it is the only figure that
+     * follows from the others: the months before it, times the monthly amount, taken off the total.
+     * Interest is derived for the same reason - it is the total less the principal, and a stored
+     * copy could only ever disagree with them.
+     */
+    private static void applyEmiPlan(CheckoutContext context, Payment_Request__c request) {
+        if (request.EMI_Months__c == null || request.EMI_Months__c <= 0) {
+            return;
+        }
+        Integer months = Integer.valueOf(request.EMI_Months__c);
+        Decimal monthly = (request.EMI_Monthly_Amount__c == null) ? 0 : request.EMI_Monthly_Amount__c;
+        Decimal total = (request.EMI_Total_Payable__c == null) ? 0 : request.EMI_Total_Payable__c;
+        Decimal principal = (request.Amount__c == null) ? 0 : request.Amount__c;
+
+        context.emiMonths = months;
+        context.emiMonthlyAmount = monthly;
+        context.emiTotalPayable = total;
+        context.emiFinalAmount = (total - (monthly * (months - 1))).setScale(2, System.RoundingMode.HALF_UP);
+        context.emiTotalInterest = (total - principal).setScale(2, System.RoundingMode.HALF_UP);
+        context.emiInterestRate = (request.EMI_Interest_Rate__c == null) ? 0 : request.EMI_Interest_Rate__c;
+        context.emiNoCost = (request.EMI_No_Cost__c == true);
+    }
+
     /** A link raised for a signed-in customer rather than an anonymous payer. */
     private static Boolean isCommunityLink(Payment_Link__c link) {
         return link != null && COMMUNITY_AUDIENCE.equalsIgnoreCase(link.Recipient_User_Type__c);
@@ -715,6 +771,11 @@ public without sharing class PayForceCheckoutController {
                 Payment_Request__r.Related_Record__c,
                 Payment_Request__r.Amount__c,
                 Payment_Request__r.Due_Date__c,
+                Payment_Request__r.EMI_Months__c,
+                Payment_Request__r.EMI_Interest_Rate__c,
+                Payment_Request__r.EMI_Monthly_Amount__c,
+                Payment_Request__r.EMI_Total_Payable__c,
+                Payment_Request__r.EMI_No_Cost__c,
                 Payment_Request__r.Status__c,
                 Payment_Request__r.Merchant__c,
                 Payment_Request__r.Merchant__r.Name,

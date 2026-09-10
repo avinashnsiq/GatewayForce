@@ -224,6 +224,15 @@
                                 <span class="pf-gl-action-label">Recurring</span>
                             </button>
                         </template>
+
+                        <template if:true={showEmi}>
+                            <button class="pf-gl-action-btn" onclick={handleOpenEmi} disabled={cannotEmi}>
+                                <span class="pf-gl-action-icon pf-gl-action-icon-emi">
+                                    <c-payforce-icon name="receipt" size="16"></c-payforce-icon>
+                                </span>
+                                <span class="pf-gl-action-label">EMI</span>
+                            </button>
+                        </template>
                     </div>
 
                     <template if:true={linkBlockedNote}>
@@ -584,6 +593,158 @@
                     <button class="pf-btn pf-btn-ghost" onclick={handleCloseRecurring} disabled={recurringBusy}>Cancel</button>
                     <button class="pf-btn pf-btn-primary" onclick={handleSubmitRecurring}
                             disabled={cannotSubmitRecurring}>{recurringSubmitLabel}</button>
+                </div>
+            </div>
+            </div>
+        </template>
+
+        <!-- ==================================================== EMI modal -->
+        <template if:true={showEmiModal}>
+            <div class="pf-modal-scrim" onclick={handleCloseEmi}>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="EMI plan" onclick={stopModalClick}>
+                <div class="pf-modal-head">
+                    <span class="pf-modal-icon pf-is-schedule"><c-payforce-icon name="receipt" size="17"></c-payforce-icon></span>
+                    <div>
+                        <h3>EMI</h3>
+                        <p>Quote this payment as monthly instalments. The payer sees the breakdown at checkout.</p>
+                    </div>
+                    <button class="pf-modal-x" onclick={handleCloseEmi} aria-label="Close">&times;</button>
+                </div>
+                <div class="pf-modal-body">
+                    <div class="pf-field">
+                        <label for="emi-amt">Amount ({currencyCode})</label>
+                        <input id="emi-amt" type="number" step="0.01" min="0.01" placeholder="0.00"
+                               value={emiAmount} oninput={handleEmiAmount} disabled={emiBusy} />
+                    </div>
+
+                    <!-- ============ step 1: the interest question ============ -->
+                    <div class="pf-field">
+                        <label for="emi-rate">Rate of interest (% a year)</label>
+                        <input id="emi-rate" type="number" step="0.01" min="0" max="100" placeholder="e.g. 14"
+                               value={emiRate} oninput={handleEmiRate} disabled={emiNoCost} />
+                        <span class="pf-gl-hint">{emiRateHint}</span>
+                        <div class="pf-gl-chips pf-is-left pf-gl-emi-nocost">
+                            <button class={emiNoCostClass} onclick={handleToggleEmiNoCost}
+                                    disabled={emiBusy} aria-pressed={emiNoCost}>
+                                No-Cost EMI
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ============ step 2: revealed once the rate question is settled ============ -->
+                    <template if:true={showEmiMonths}>
+                        <div class="pf-field">
+                            <label>Number of months</label>
+                            <div class="pf-gl-chips pf-is-left">
+                                <template for:each={emiMonthOptions} for:item="m">
+                                    <button key={m.value} class={m.css} data-months={m.value}
+                                            onclick={handleEmiMonths} disabled={emiBusy}>
+                                        {m.label}
+                                    </button>
+                                </template>
+                            </div>
+                        </div>
+                    </template>
+
+                    <!-- ============ step 3: what the payer will owe ============ -->
+                    <template if:true={hasEmiPlan}>
+                        <div class="pf-gl-emi-plan">
+                            <template for:each={emiPlanRows} for:item="r">
+                                <div key={r.key} class={r.css}>
+                                    <span class="pf-gl-emi-label">{r.label}</span>
+                                    <span class="pf-gl-emi-value">{r.value}</span>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+
+                    <!-- ============ audience ============ -->
+                    <div class="pf-field">
+                        <label>Send to</label>
+                        <div class="pf-gl-chips pf-is-left">
+                            <template for:each={emiSendToTypeOptions} for:item="t">
+                                <button key={t.value} class={t.css} data-type={t.value}
+                                        onclick={handleEmiSendToType} disabled={emiBusy}>
+                                    {t.label}
+                                </button>
+                            </template>
+                        </div>
+                        <span class="pf-gl-hint">{emiAudienceHint}</span>
+                    </div>
+
+                    <template if:true={isEmiGuest}>
+                        <div class="pf-field">
+                            <label for="emi-email">Email</label>
+                            <input id="emi-email" type="email" placeholder="name@example.com" value={emiEmail}
+                                   oninput={handleEmiEmail} disabled={emiBusy} />
+                            <span class="pf-gl-hint">Optional. Leave it empty to copy the link and send it yourself.</span>
+                        </div>
+                    </template>
+
+                    <template if:true={isEmiCommunity}>
+                        <div class="pf-field">
+                            <label>Community user</label>
+                            <div class="pf-gl-ms">
+                                <button type="button" class="pf-gl-ms-toggle" onclick={handleToggleEmiDropdown}
+                                        disabled={emiBusy} aria-haspopup="listbox" aria-expanded={emiDropdownOpen}>
+                                    <span class="pf-gl-token-input">{emiDropdownLabel}</span>
+                                    <span class="pf-gl-ms-caret">&#9662;</span>
+                                </button>
+                                <div class={emiDropdownClass} role="listbox">
+                                    <template if:true={hasEmiCommunityUsers}>
+                                        <template for:each={emiDropdownOptions} for:item="u">
+                                            <button key={u.id} type="button" class={u.css} data-id={u.id}
+                                                    onclick={handleSelectEmiCommunityUser} role="option"
+                                                    aria-selected={u.selected}>
+                                                {u.label}
+                                            </button>
+                                        </template>
+                                    </template>
+                                    <template if:true={noEmiCommunityUsers}>
+                                        <p class="pf-gl-hint">No Community Users found for the permission set configured in the Configuration Hub.</p>
+                                    </template>
+                                </div>
+                            </div>
+                            <template if:true={communityUsersError}>
+                                <p class="pf-gl-error">
+                                    <c-payforce-icon name="alert" size="13"></c-payforce-icon>{communityUsersError}
+                                </p>
+                            </template>
+                        </div>
+                    </template>
+
+                    <div class="pf-field">
+                        <label for="emi-desc">Description</label>
+                        <textarea id="emi-desc" rows="2" maxlength="140" placeholder="Invoice 1042, paid monthly."
+                                  value={emiDescription} oninput={handleEmiDescription}
+                                  disabled={emiBusy}></textarea>
+                    </div>
+
+                    <template if:true={emiError}>
+                        <p class="pf-gl-error">
+                            <c-payforce-icon name="alert" size="13"></c-payforce-icon>{emiError}
+                        </p>
+                    </template>
+
+                    <!-- ============ the raised link ============ -->
+                    <template if:true={emiResult}>
+                        <div class="pf-gl-result">
+                            <p class="pf-gl-ok">
+                                <c-payforce-icon name="check" size="13"></c-payforce-icon>
+                                EMI link raised.
+                            </p>
+                            <div class="pf-gl-url pf-gl-emi-url">
+                                <input type="text" value={emiResult.url} readonly onclick={handleEmiSelectUrl} />
+                                <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleEmiCopy}>{emiCopyLabel}</button>
+                            </div>
+                            <p class="pf-gl-delivery">{emiResult.deliveryNote}</p>
+                        </div>
+                    </template>
+                </div>
+                <div class="pf-modal-foot">
+                    <button class="pf-btn pf-btn-ghost" onclick={handleCloseEmi} disabled={emiBusy}>Close</button>
+                    <button class="pf-btn pf-btn-primary" onclick={handleSubmitEmi}
+                            disabled={cannotSubmitEmi}>{emiSubmitLabel}</button>
                 </div>
             </div>
             </div>

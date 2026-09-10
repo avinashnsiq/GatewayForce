@@ -31,6 +31,27 @@
                 busy={isBusy}
             >
                 <div slot="action" class="pf-checkout__action">
+                    <!--
+                        The instalment plan, above the card block rather than below the button: it
+                        is part of what the payer is agreeing to, and a schedule that appears after
+                        the thing you press is a schedule nobody read.
+                    -->
+                    <template lwc:if={hasEmiPlan}>
+                        <div class="pf-checkout__emi" role="group" aria-label="Instalment plan">
+                            <div class="pf-checkout__emi-head">
+                                <span class="pf-checkout__emi-title">{emiHeading}</span>
+                                <span class="pf-checkout__emi-badge">{emiBadge}</span>
+                            </div>
+                            <template for:each={emiRows} for:item="row">
+                                <div key={row.key} class={row.css}>
+                                    <span>{row.label}</span>
+                                    <span class="pf-checkout__emi-value">{row.value}</span>
+                                </div>
+                            </template>
+                            <p class="pf-checkout__emi-note">{emiNote}</p>
+                        </div>
+                    </template>
+
                     <template lwc:if={showInstrumentBlock}>
                         <!--
                             THE CARD BLOCK IS A PLACEHOLDER, NOT A FIELD.
