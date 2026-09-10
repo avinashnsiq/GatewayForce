@@ -622,9 +622,35 @@ export default class PayforceCheckout extends LightningElement {
         if (this._selectionSeeded || !this.hasEmiPlan) {
             return;
         }
+        /*
+         * An instalment named in the address wins, because something named it on purpose: the Pay
+         * button on My Payments sends the payer here for one particular instalment, and opening on
+         * a different one would quietly answer a question they had already answered.
+         *
+         * Filtered against what is actually unpaid, so a stale or edited address cannot tick a
+         * settled instalment - and if nothing survives that, the default below stands. Nothing here
+         * is trusted: the amount is decided server-side from the same list.
+         */
+        const asked = this.instalmentNumbersFromUrl().filter((n) =>
+            this.unpaidInstalments.some((i) => i.instalmentNumber === n)
+        );
+        if (asked.length > 0) {
+            this.selectedInstalments = asked;
+            this._selectionSeeded = true;
+            return;
+        }
+
         const next = this.unpaidInstalments[0];
         this.selectedInstalments = next ? [next.instalmentNumber] : [];
         this._selectionSeeded = true;
+    }
+
+    /** The instalment numbers in the address, if any - see seedSelection and returnUrl. */
+    instalmentNumbersFromUrl() {
+        return String(this.instalmentsFromUrl() || '')
+            .split(',')
+            .map((part) => Number(part.trim()))
+            .filter((n) => Number.isInteger(n) && n > 0);
     }
 
     get unpaidInstalments() {

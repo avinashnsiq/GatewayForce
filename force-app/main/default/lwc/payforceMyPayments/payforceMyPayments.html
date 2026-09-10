@@ -69,6 +69,70 @@
             </div>
         </template>
 
+        <!-- ==================================================== EMI -->
+        <template if:true={showEmiLoading}>
+            <div class="pf-mp-loading">Loading your instalment plans…</div>
+        </template>
+
+        <template if:true={emiError}>
+            <p class="pf-mp-error" role="alert">{emiError}</p>
+        </template>
+
+        <template if:true={showEmiEmpty}>
+            <div class="pf-mp-empty">
+                <strong>No instalment plans</strong>
+                <span>A plan appears here when you are sent a payment to settle in instalments.</span>
+            </div>
+        </template>
+
+        <template if:true={hasEmiPlans}>
+            <template for:each={emiPlans} for:item="plan">
+                <section class="pf-mp-plan" key={plan.key}>
+                    <div class="pf-mp-plan-head">
+                        <div class="pf-mp-main">
+                            <span class="pf-mp-ref">{plan.metaText}</span>
+                            <span class="pf-mp-meta">{plan.termsText} · {plan.progressText}</span>
+                        </div>
+                        <div class="pf-mp-plan-figures">
+                            <span class="pf-mp-amount">{plan.dueText}</span>
+                            <span class="pf-mp-meta">still to pay of {plan.totalText}</span>
+                        </div>
+                    </div>
+
+                    <ul class="pf-mp-list">
+                        <template for:each={plan.instalmentRows} for:item="emi">
+                            <li class="pf-mp-row" key={emi.key}>
+                                <div class="pf-mp-main">
+                                    <span class="pf-mp-ref">{emi.label}</span>
+                                </div>
+
+                                <span class="pf-mp-amount">{emi.amountText}</span>
+
+                                <span class={emi.statusClass}>{emi.status}</span>
+
+                                <template if:true={emi.canPay}>
+                                    <button type="button" class="pf-mp-pay" data-token={emi.token}
+                                            data-number={emi.number} onclick={handlePayInstalment}>
+                                        Pay
+                                    </button>
+                                </template>
+                            </li>
+                        </template>
+                    </ul>
+
+                    <template if:true={plan.settled}>
+                        <p class="pf-mp-quiet">Every instalment on this plan is paid.</p>
+                    </template>
+                    <template if:true={plan.stale}>
+                        <p class="pf-mp-quiet">
+                            This plan's payment link is no longer open. Ask the sender for a new one to
+                            settle what is left.
+                        </p>
+                    </template>
+                </section>
+            </template>
+        </template>
+
         <template if:true={showEmpty}>
             <div class="pf-mp-empty">
                 <strong>{emptyTitle}</strong>

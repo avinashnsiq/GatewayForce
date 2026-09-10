@@ -12,4 +12,15 @@
         <target>lightningCommunity__Page</target>
         <target>lightningCommunity__Default</target>
     </targets>
+    <targetConfigs>
+        <targetConfig targets="lightningCommunity__Default">
+            <property
+                name="checkoutPath"
+                type="String"
+                default="/checkout"
+                label="Checkout Path"
+                description="Where the Pay button on an instalment sends the payer - the URL of the Checkout page on this site."
+            />
+        </targetConfig>
+    </targetConfigs>
 </LightningComponentBundle>

@@ -284,3 +284,65 @@
     .pf-mp-amount { grid-column: 2; grid-row: 1; }
     .pf-mp-pill { grid-column: 1; grid-row: 2; justify-self: start; }
 }
+/* ---------------------------------------------------------------- instalment plans
+   A card per plan, with its instalments as the same rows the payment lists use - a plan is a
+   grouping of payments, so it should read like one rather than like a new kind of thing. */
+.pf-mp-plan {
+    margin-bottom: 18px;
+    padding: 14px 16px;
+    border: 1px solid #e5e5e5;
+    border-radius: 10px;
+    background: #fff;
+}
+
+.pf-mp-plan-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+.pf-mp-plan-figures {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    text-align: right;
+}
+
+/* Small and quiet: it is one action on one row, not the page's main call to action. */
+.pf-mp-pay {
+    flex: none;
+    padding: 5px 14px;
+    border: 1px solid #0176d3;
+    border-radius: 6px;
+    background: #0176d3;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pf-mp-pay:hover {
+    background: #014486;
+    border-color: #014486;
+}
+
+.pf-mp-pay:focus-visible {
+    outline: 2px solid #0176d3;
+    outline-offset: 2px;
+}
+
+@media (max-width: 560px) {
+    .pf-mp-plan-head {
+        flex-direction: column;
+    }
+
+    .pf-mp-plan-figures {
+        align-items: flex-start;
+        text-align: left;
+    }
+}

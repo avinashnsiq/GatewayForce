@@ -56,6 +56,38 @@ public with sharing class PayForceMyPaymentsController {
         @AuraEnabled public Decimal refundedAmount;
     }
 
+    /**
+     * One instalment plan the payer is on, with every instalment it was quoted as.
+     *
+     * The plan and its instalments travel together because neither is much use alone: an instalment
+     * means nothing without the reference it belongs to, and a plan the payer cannot see the state
+     * of is just a total they have already been told.
+     */
+    public class MyEmiPlanRow {
+        @AuraEnabled public Id requestId;
+        @AuraEnabled public String reference;
+        @AuraEnabled public String merchantName;
+        @AuraEnabled public String currencyCode;
+        @AuraEnabled public Integer months;
+        @AuraEnabled public Decimal principal;
+        @AuraEnabled public Decimal totalPayable;
+        @AuraEnabled public Decimal amountDue;
+        @AuraEnabled public Decimal interestRate;
+        @AuraEnabled public Boolean noCost = false;
+        /** Every instalment, in order, each carrying whether it is settled. */
+        @AuraEnabled public List<PayForceEmiCalculator.Instalment> instalments =
+            new List<PayForceEmiCalculator.Instalment>();
+
+        /**
+         * The link token the Pay button opens the checkout with, or null when there is nothing to
+         * open - no link, or a link that is expired, voided or fully spent. The page shows the plan
+         * either way: what is owed does not stop being owed because the link went stale, and a payer
+         * looking at an instalment with no button needs to be able to say so to the merchant.
+         */
+        @AuraEnabled public String linkToken;
+        @AuraEnabled public Boolean payable = false;
+    }
+
     // ------------------------------------------------------------------ reads
 
     /**
@@ -180,6 +212,131 @@ public with sharing class PayForceMyPaymentsController {
         PayForceRefundController.RefundRow raised =
             PayForceRefundController.submitRefund(paymentId, remaining, reasonCode);
         return raised == null ? null : raised.name;
+    }
+
+    /**
+     * The instalment plans this payer was sent, newest first.
+     *
+     * Scoped exactly as getMyPayments is - the address on the request has to be one of the caller's
+     * own - and then again by sharing, since this class is `with sharing` and the Customer Community
+     * sharing set only reaches a Payment_Request__c whose Payer_Account__c is theirs. Two filters
+     * for one question, deliberately: the email match is what this class has always meant by "mine",
+     * and the sharing set is what makes it true rather than merely asserted.
+     *
+     * The instalments are rebuilt from the stored figures by PayForceEmiCalculator.schedule, the
+     * same call the checkout makes, so this page and that one cannot disagree about what is owed.
+     */
+    @AuraEnabled(cacheable=true)
+    public static List<MyEmiPlanRow> getMyEmiPlans() {
+        String email = UserInfo.getUserEmail();
+        if (String.isBlank(email)) {
+            return new List<MyEmiPlanRow>();
+        }
+        String needle = email.trim().toLowerCase();
+
+        List<Payment_Request__c> requests = [
+            SELECT Id, Name, Amount__c, Recipient_Email__c, Merchant__r.Name,
+                   Merchant__r.Default_Currency__c, EMI_Months__c, EMI_Interest_Rate__c,
+                   EMI_Monthly_Amount__c, EMI_Total_Payable__c, EMI_No_Cost__c,
+                   EMI_Principal_Amount__c, EMI_Instalments_Paid__c
+            FROM Payment_Request__c
+            WHERE EMI_Months__c != NULL AND Recipient_Email__c LIKE :('%' + needle + '%')
+            ORDER BY CreatedDate DESC
+            LIMIT 200
+        ];
+
+        Map<Id, Payment_Request__c> mine = new Map<Id, Payment_Request__c>();
+        for (Payment_Request__c request : requests) {
+            // LIKE found the address somewhere in the joined list; this proves it is one entry.
+            for (String candidate : request.Recipient_Email__c.split(';')) {
+                if (candidate.trim().toLowerCase() == needle) {
+                    mine.put(request.Id, request);
+                    break;
+                }
+            }
+        }
+        if (mine.isEmpty()) {
+            return new List<MyEmiPlanRow>();
+        }
+
+        Map<Id, Payment_Link__c> linkByRequest = new Map<Id, Payment_Link__c>();
+        for (Payment_Link__c link : [
+            SELECT Payment_Request__c, Link_Token__c, Status__c, Expiry_Date__c,
+                   Use_Count__c, Max_Allowed_Uses__c
+            FROM Payment_Link__c
+            WHERE Payment_Request__c IN :mine.keySet()
+            ORDER BY CreatedDate ASC
+        ]) {
+            // Newest wins if a request somehow carries more than one: it is the live one.
+            linkByRequest.put(link.Payment_Request__c, link);
+        }
+
+        List<MyEmiPlanRow> out = new List<MyEmiPlanRow>();
+        for (Payment_Request__c request : requests) {
+            if (!mine.containsKey(request.Id)) {
+                continue;
+            }
+            out.add(planRowFor(request, linkByRequest.get(request.Id)));
+        }
+        return out;
+    }
+
+    private static MyEmiPlanRow planRowFor(Payment_Request__c request, Payment_Link__c link) {
+        MyEmiPlanRow row = new MyEmiPlanRow();
+        row.requestId = request.Id;
+        row.reference = request.Name;
+        row.merchantName = (request.Merchant__r == null) ? null : request.Merchant__r.Name;
+        row.currencyCode = (request.Merchant__r == null) ? null : request.Merchant__r.Default_Currency__c;
+        row.months = Integer.valueOf(request.EMI_Months__c);
+        row.principal = (request.EMI_Principal_Amount__c != null)
+            ? request.EMI_Principal_Amount__c
+            : request.Amount__c;
+        row.totalPayable = request.EMI_Total_Payable__c;
+        row.interestRate = (request.EMI_Interest_Rate__c == null) ? 0 : request.EMI_Interest_Rate__c;
+        row.noCost = (request.EMI_No_Cost__c == true);
+
+        row.instalments = PayForceEmiCalculator.schedule(
+            row.months,
+            request.EMI_Monthly_Amount__c,
+            request.EMI_Total_Payable__c,
+            PayForceEmiCalculator.parsePaid(request.EMI_Instalments_Paid__c)
+        );
+
+        Decimal due = 0;
+        for (PayForceEmiCalculator.Instalment instalment : row.instalments) {
+            if (instalment.paid != true) {
+                due += instalment.amount;
+            }
+        }
+        row.amountDue = due.setScale(2, System.RoundingMode.HALF_UP);
+
+        if (link != null && isOpen(link)) {
+            row.linkToken = link.Link_Token__c;
+            row.payable = (due > 0);
+        }
+        return row;
+    }
+
+    /**
+     * Whether the link would still let the payer through.
+     *
+     * The same three rules PayForceCheckoutController.invalidReasonFor applies, asked here so the
+     * button is absent rather than leading to a page that refuses. It is not a substitute for that
+     * check - the checkout re-applies all of it - only a way of not offering what will be turned
+     * down.
+     */
+    private static Boolean isOpen(Payment_Link__c link) {
+        if (link.Status__c != 'Active') {
+            return false;
+        }
+        if (link.Expiry_Date__c != null && link.Expiry_Date__c < System.now()) {
+            return false;
+        }
+        if (link.Max_Allowed_Uses__c != null) {
+            Decimal used = (link.Use_Count__c == null) ? 0 : link.Use_Count__c;
+            return used < link.Max_Allowed_Uses__c;
+        }
+        return true;
     }
 
     // ------------------------------------------------------------------ ownership

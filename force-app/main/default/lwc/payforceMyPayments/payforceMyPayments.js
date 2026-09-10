@@ -1,5 +1,6 @@
-import { LightningElement, wire } from 'lwc';
+import { LightningElement, api, wire } from 'lwc';
 import getMyPayments from '@salesforce/apex/PayForceMyPaymentsController.getMyPayments';
+import getMyEmiPlans from '@salesforce/apex/PayForceMyPaymentsController.getMyEmiPlans';
 
 /**
  * payforceMyPayments
@@ -24,9 +25,20 @@ import getMyPayments from '@salesforce/apex/PayForceMyPaymentsController.getMyPa
 const REFUND_STATUSES = new Set(['Refunded', 'Partly refunded', 'Refund requested']);
 
 export default class PayforceMyPayments extends LightningElement {
+    /**
+     * Where the Pay button sends the payer. A design attribute for the same reason
+     * payforceLinkLanding's checkoutPath is one: moving or renaming the Checkout page is an
+     * Experience Builder edit, not a code change.
+     */
+    @api checkoutPath = '/checkout';
+
     rows = [];
     loaded = false;
     error;
+
+    emiPlans = [];
+    emiLoaded = false;
+    emiError;
 
     /**
      * Which of the three views is showing.
@@ -63,6 +75,87 @@ export default class PayforceMyPayments extends LightningElement {
             this.loaded = true;
             this.error = this.readError(error);
         }
+    }
+
+    @wire(getMyEmiPlans)
+    wiredEmiPlans({ data, error }) {
+        if (data) {
+            this.emiPlans = data.map((p) => this.decoratePlan(p));
+            this.emiLoaded = true;
+            this.emiError = undefined;
+        } else if (error) {
+            this.emiLoaded = true;
+            this.emiError = this.readError(error);
+        }
+    }
+
+    /**
+     * One plan, with its instalments turned into rows the template can render without logic.
+     *
+     * The Pay button is on the instalment rather than the plan because that is the decision being
+     * made: a payer looking at four instalments is choosing which to settle, and one button for
+     * the whole plan would answer a question nobody asked.
+     */
+    decoratePlan(plan) {
+        const instalments = (plan.instalments || []).map((i) => {
+            const paid = i.paid === true;
+            return {
+                key: `${plan.requestId}-${i.instalmentNumber}`,
+                label: `EMI ${i.instalmentNumber}`,
+                amountText: this.money(i.amount, plan.currencyCode),
+                paid,
+                status: paid ? 'Paid' : 'Unpaid',
+                statusClass: paid ? 'pf-mp-pill pf-mp-ok' : 'pf-mp-pill pf-mp-wait',
+                // A button only where there is something to pay and somewhere to pay it.
+                canPay: !paid && plan.payable === true,
+                token: plan.linkToken,
+                number: i.instalmentNumber
+            };
+        });
+
+        const paidCount = instalments.filter((i) => i.paid).length;
+        return {
+            ...plan,
+            key: plan.requestId,
+            instalmentRows: instalments,
+            totalText: this.money(plan.totalPayable, plan.currencyCode),
+            dueText: this.money(plan.amountDue, plan.currencyCode),
+            progressText: `${paidCount} of ${plan.months} paid`,
+            termsText: plan.noCost
+                ? `${plan.months} months, No-Cost EMI`
+                : `${plan.months} months at ${this.trimRate(plan.interestRate)}% a year`,
+            metaText: [plan.merchantName, plan.reference].filter((p) => p).join(' \u00b7 '),
+            settled: plan.amountDue === 0,
+            // Stale link, but money still owed: say so rather than showing dead buttons.
+            stale: plan.amountDue > 0 && plan.payable !== true
+        };
+    }
+
+    /** 14.00 reads as a rate someone measured; 14 reads as a rate someone set. */
+    trimRate(rate) {
+        const value = Number(rate);
+        return Number.isFinite(value) ? String(Number(value.toFixed(2))) : '0';
+    }
+
+    /**
+     * Opens the checkout for one instalment.
+     *
+     * A full page load rather than an in-place render: Checkout is its own site page with its own
+     * login gate, and the token belongs in the address so a payer who reloads or comes back from
+     * Stripe lands on the same payment rather than nowhere. c__emi names the instalment they
+     * pressed, which the checkout ticks for them - it is a starting point, not an instruction, and
+     * they can still change it there before paying.
+     */
+    handlePayInstalment(event) {
+        const { token, number } = event.currentTarget.dataset;
+        if (!token) {
+            return;
+        }
+        const base = (this.checkoutPath || '/checkout').trim() || '/checkout';
+        const joiner = base.includes('?') ? '&' : '?';
+        window.location.assign(
+            `${base}${joiner}t=${encodeURIComponent(token)}&c__emi=${encodeURIComponent(number)}`
+        );
     }
 
     decorate(row) {
@@ -136,8 +229,25 @@ export default class PayforceMyPayments extends LightningElement {
         return [
             { key: 'home', label: 'Home', cls: this.tabClass('home') },
             { key: 'transactions', label: 'Transactions', cls: this.tabClass('transactions') },
+            { key: 'emi', label: 'EMI', cls: this.tabClass('emi') },
             { key: 'refunds', label: 'Refunds', cls: this.tabClass('refunds') }
         ];
+    }
+
+    get isEmi() {
+        return this.tab === 'emi';
+    }
+
+    get hasEmiPlans() {
+        return this.isEmi && this.emiPlans.length > 0;
+    }
+
+    get showEmiEmpty() {
+        return this.isEmi && this.emiLoaded && !this.emiError && this.emiPlans.length === 0;
+    }
+
+    get showEmiLoading() {
+        return this.isEmi && !this.emiLoaded;
     }
 
     tabClass(key) {
@@ -156,11 +266,11 @@ export default class PayforceMyPayments extends LightningElement {
     }
 
     get hasRows() {
-        return !this.isHome && this.visibleRows.length > 0;
+        return !this.isHome && !this.isEmi && this.visibleRows.length > 0;
     }
 
     get showEmpty() {
-        return this.loaded && !this.error && !this.isHome && this.visibleRows.length === 0;
+        return this.loaded && !this.error && !this.isHome && !this.isEmi && this.visibleRows.length === 0;
     }
 
     get showHomeEmpty() {
@@ -171,12 +281,18 @@ export default class PayforceMyPayments extends LightningElement {
         if (this.tab === 'refunds') {
             return 'Your refunds';
         }
+        if (this.tab === 'emi') {
+            return 'Your instalment plans';
+        }
         return this.tab === 'transactions' ? 'Your transactions' : 'Your payments';
     }
 
     get headBlurb() {
         if (this.tab === 'refunds') {
             return 'Money you have asked for back, and where each request has got to.';
+        }
+        if (this.tab === 'emi') {
+            return 'What you have paid off so far, and what is still to pay.';
         }
         return this.tab === 'transactions'
             ? 'Everything you have paid here, and what happened to it.'
