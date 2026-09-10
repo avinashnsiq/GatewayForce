@@ -31,17 +31,23 @@
 const KEY_TOKEN = 'gatewayforce.checkout.token';
 const KEY_RECORD = 'gatewayforce.checkout.record';
 const KEY_AUDIENCE = 'gatewayforce.checkout.audience';
+const KEY_KIND = 'gatewayforce.checkout.kind';
 const KEY_STAMP = 'gatewayforce.checkout.stamp';
 const MAX_AGE_MS = 15 * 60 * 1000;
 
-/** @param {string} token @param {string|null} [recordId] @param {string|null} [audience] */
-export function stash(token, recordId, audience) {
+/**
+ * @param {string} token @param {string|null} [recordId] @param {string|null} [audience]
+ * @param {string|null} [kind] what the link is for beyond a plain one-time payment - e.g.
+ *   'recurring'. Absent for every existing caller, exactly as audience/recordId already are,
+ *   so an older call site that only ever passed three arguments is unaffected.
+ */
+export function stash(token, recordId, audience, kind) {
     const stamp = String(Date.now());
-    writeTo(safeStorage('sessionStorage'), token, recordId, audience, null);
-    writeTo(safeStorage('localStorage'), token, recordId, audience, stamp);
+    writeTo(safeStorage('sessionStorage'), token, recordId, audience, kind, null);
+    writeTo(safeStorage('localStorage'), token, recordId, audience, kind, stamp);
 }
 
-/** @returns {{token: string, recordId: string|null, audience: string|null}|null} */
+/** @returns {{token: string, recordId: string|null, audience: string|null, kind: string|null}|null} */
 export function take() {
     const fromSession = takeFrom(safeStorage('sessionStorage'), false);
     if (fromSession) {
@@ -51,7 +57,7 @@ export function take() {
     return takeFrom(safeStorage('localStorage'), true);
 }
 
-function writeTo(store, token, recordId, audience, stamp) {
+function writeTo(store, token, recordId, audience, kind, stamp) {
     if (!store) {
         return;
     }
@@ -59,6 +65,7 @@ function writeTo(store, token, recordId, audience, stamp) {
         store.setItem(KEY_TOKEN, token);
         setOrRemove(store, KEY_RECORD, recordId);
         setOrRemove(store, KEY_AUDIENCE, audience);
+        setOrRemove(store, KEY_KIND, kind);
         setOrRemove(store, KEY_STAMP, stamp);
     } catch (e) {
         /*
@@ -84,11 +91,12 @@ function takeFrom(store, checkAge) {
         const token = store.getItem(KEY_TOKEN);
         const recordId = store.getItem(KEY_RECORD);
         const audience = store.getItem(KEY_AUDIENCE);
+        const kind = store.getItem(KEY_KIND);
         clear(store);
         if (!token || !token.trim().length) {
             return null;
         }
-        return { token: token.trim(), recordId: recordId || null, audience: audience || null };
+        return { token: token.trim(), recordId: recordId || null, audience: audience || null, kind: kind || null };
     } catch (e) {
         return null;
     }
@@ -102,6 +110,7 @@ function clear(store) {
         store.removeItem(KEY_TOKEN);
         store.removeItem(KEY_RECORD);
         store.removeItem(KEY_AUDIENCE);
+        store.removeItem(KEY_KIND);
         store.removeItem(KEY_STAMP);
     } catch (e) {
         // Nothing left to do if the store itself is unavailable.

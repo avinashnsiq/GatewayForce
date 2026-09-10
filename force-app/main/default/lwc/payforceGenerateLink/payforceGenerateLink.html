@@ -513,6 +513,17 @@
                         </div>
                     </div>
                     <div class="pf-field">
+                        <label>Send to</label>
+                        <div class="pf-gl-chips pf-is-left">
+                            <template for:each={recurringSendToTypeOptions} for:item="t">
+                                <button key={t.value} class={t.css} data-type={t.value}
+                                        onclick={handleRecurringSendToType} disabled={recurringBusy}>
+                                    {t.label}
+                                </button>
+                            </template>
+                        </div>
+                    </div>
+                    <div class="pf-field">
                         <label for="rec-email">Email</label>
                         <input id="rec-email" type="email" placeholder="name@example.com" value={recurringEmail}
                                oninput={handleRecurringEmail} disabled={recurringBusy} />

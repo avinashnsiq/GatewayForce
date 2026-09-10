@@ -51,7 +51,11 @@ import { LightningElement, api, wire } from 'lwc';
 import getCheckoutContext from '@salesforce/apex/PayForceCheckoutController.getCheckoutContext';
 import startCheckout from '@salesforce/apex/PayForceCheckoutController.startCheckout';
 import confirmCheckout from '@salesforce/apex/PayForceCheckoutController.confirmCheckout';
+import getRecurringCheckoutUrl from '@salesforce/apex/PayForceRecurringPaymentService.getRecurringCheckoutUrl';
 import { stash as stashLink, take as takeStashedLink } from 'c/payforceLinkStash';
+
+/** The one recognised non-one-time kind today. Anything else (including absent) is a one-time link. */
+const KIND_RECURRING = 'recurring';
 
 /* -------------------------------------------------------------------------------------------
  * The Inverted theme, mirrored from the contract. Used when the wire has not answered yet, when
@@ -178,6 +182,9 @@ export default class PayforceCheckout extends LightningElement {
     connectedCallback() {
         // Kept for the check below. It never selects the payment - the token does that.
         this.urlRecordId = this.recordIdFromUrl();
+        // Same "URL first" precedence as the token itself; overwritten below only if the stash
+        // (reached with nothing left in the query string) carries one of its own.
+        this.linkKind = this.kindFromUrl();
 
         // On a Lightning tab there is no design attribute to bind, so fall back to the URL.
         // That is also how a real payer arrives: the emailed link carries the token in the URL.
@@ -194,11 +201,16 @@ export default class PayforceCheckout extends LightningElement {
              * the internal Lightning tab.
              */
             const fromUrl = this.tokenFromUrl();
-            const carried = fromUrl ? { token: fromUrl, recordId: null, audience: null } : takeStashedLink();
+            const carried = fromUrl ? { token: fromUrl, recordId: null, audience: null, kind: null } : takeStashedLink();
             if (carried) {
                 this.linkToken = carried.token;
                 if (!fromUrl && !this.urlRecordId) {
                     this.urlRecordId = carried.recordId;
+                }
+                // fromUrl already set this.linkKind above, from the same URL as the token itself;
+                // the stash path is the only one that can still add one at this point.
+                if (!fromUrl && carried.kind) {
+                    this.linkKind = carried.kind;
                 }
             } else {
                 this.context = null;
@@ -276,6 +288,31 @@ export default class PayforceCheckout extends LightningElement {
     /** @returns {boolean} true when a usable, non-blank token was supplied */
     get hasLinkToken() {
         return typeof this.linkToken === 'string' && this.linkToken.trim().length > 0;
+    }
+
+    /** What the link is for beyond a one-time payment, e.g. 'recurring'. Null for every ordinary link. */
+    static URL_KIND_KEYS = ['c__kind', 'kind'];
+    linkKind = null;
+
+    /** @returns {string|null} the kind named in the URL under any accepted name, else null */
+    kindFromUrl() {
+        try {
+            const params = new URLSearchParams(window.location.search);
+            for (const key of PayforceCheckout.URL_KIND_KEYS) {
+                const value = params.get(key);
+                if (value && value.trim().length > 0) {
+                    return value.trim();
+                }
+            }
+            return null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    /** True when this link's "Pay Securely" must go to an already-created Stripe URL, not mint one. */
+    get isRecurringLink() {
+        return this.linkKind === KIND_RECURRING;
     }
 
     /* ---------------------------------------------------------------------------------------
@@ -630,6 +667,25 @@ export default class PayforceCheckout extends LightningElement {
         }
 
         try {
+            /*
+             * A recurring link already has its Stripe Checkout Session - created up front by
+             * PayForceRecurringPaymentService.startRecurringPayment, not at this click. Calling
+             * startCheckout here would mint a second, unrelated one-time PaymentIntent session
+             * instead of sending the payer to the subscription they were actually asked to start.
+             */
+            if (this.isRecurringLink) {
+                const url = await getRecurringCheckoutUrl({ linkToken: this.linkToken });
+                if (url) {
+                    window.location.assign(url);
+                    return;
+                }
+                this.errorMessage = 'The payment page could not be opened.';
+                if (button) {
+                    button.reset();
+                }
+                return;
+            }
+
             const session = await startCheckout({
                 linkToken: this.linkToken,
                 returnUrl: this.returnUrl()

@@ -12,6 +12,15 @@
         <apexClass>PayForcePage</apexClass>
         <enabled>true</enabled>
     </classAccesses>
+    <!--
+        Only getRecurringCheckoutUrl is reached by a Community payer - see that method's own header
+        on PayForceRecurringPaymentService. startRecurringPayment/cancelRecurringPayment still run
+        only for an internal staff user; class access has no way to grant one method and not another.
+    -->
+    <classAccesses>
+        <apexClass>PayForceRecurringPaymentService</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
     <description>A signed in customer paying through the portal. Sees their own payments and saved methods, and nothing about how the gateway is wired.</description>
     <externalCredentialPrincipalAccesses>
         <enabled>true</enabled>
@@ -327,6 +336,20 @@
         <field>Payment__c.Total_Refunded__c</field>
         <readable>true</readable>
     </fieldPermissions>
+    <!--
+        The two fields getRecurringCheckoutUrl reads: which subscription the token belongs to has
+        already been resolved by the query itself, so nothing else on this object needs to be here.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Recurring_Payment__c.Checkout_Url__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Recurring_Payment__c.Status__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>Refund__c.Processed_Date__c</field>
@@ -637,6 +660,16 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Payment__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>Recurring_Payment__c</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>

@@ -29,6 +29,9 @@ import { stash } from 'c/payforceLinkStash';
 const TOKEN_KEYS = ['t', 'linkToken', 'c__linkToken', 'token'];
 const RECORD_KEYS = ['id', 'c__id', 'recordId'];
 const AUDIENCE_KEYS = ['audience', 'c__audience'];
+/** What the link is for beyond a plain one-time payment - e.g. 'recurring'. Optional: a link
+ *  raised before this existed, or a one-time link, simply carries none. */
+const KIND_KEYS = ['kind', 'c__kind'];
 
 /** The one audience this page can currently forward. Compared lower-cased. */
 const COMMUNITY_AUDIENCE = 'community';
@@ -68,7 +71,8 @@ export default class PayforceLinkLanding extends LightningElement {
             const token = firstMatch(params, TOKEN_KEYS);
             if (token) {
                 const recordId = firstMatch(params, RECORD_KEYS);
-                stash(token, recordId, firstMatch(params, AUDIENCE_KEYS));
+                const kind = firstMatch(params, KIND_KEYS);
+                stash(token, recordId, firstMatch(params, AUDIENCE_KEYS), kind);
                 /*
                  * The token rides to Checkout two ways, because each carrier fails on its own.
                  *
@@ -84,7 +88,7 @@ export default class PayforceLinkLanding extends LightningElement {
                  * back to the stash. No new exposure: this is the same token the payer's own
                  * emailed link already carried in its URL.
                  */
-                target = withLink(target, token, recordId);
+                target = withLink(target, token, recordId, kind);
             }
             // No token at all: nothing to carry. Checkout renders its own "not valid" state for
             // an empty token, so this page does not need a second copy of that message.
@@ -106,11 +110,14 @@ export default class PayforceLinkLanding extends LightningElement {
 }
 
 /** Appends the link to the checkout address, respecting a path that already carries a query. */
-function withLink(path, token, recordId) {
+function withLink(path, token, recordId, kind) {
     const join = path.includes('?') ? '&' : '?';
     let query = 't=' + encodeURIComponent(token);
     if (recordId) {
         query += '&id=' + encodeURIComponent(recordId);
+    }
+    if (kind) {
+        query += '&kind=' + encodeURIComponent(kind);
     }
     return path + join + query;
 }

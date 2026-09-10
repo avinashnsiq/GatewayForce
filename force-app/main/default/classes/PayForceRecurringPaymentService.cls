@@ -24,11 +24,23 @@
  *   another gateway is told so plainly rather than being handed a silently-broken flow.
  *
  * SHARING
- *   `with sharing`, per UNIVERSAL RULE 8 (see PayForceScheduledPaymentService). Every caller here is an
- *   authenticated internal user setting up or cancelling a subscription against a record they are
- *   looking at; there is no guest path into this class. The inbound webhook that reacts to Stripe's own
- *   billing events lives in PayForceRecurringWebhookController instead, `without sharing`, for
- *   the same reason PayForceWebhookResource is.
+ *   `with sharing`, per UNIVERSAL RULE 8 (see PayForceScheduledPaymentService). startRecurringPayment
+ *   and cancelRecurringPayment are only ever called by an authenticated internal user setting up or
+ *   cancelling a subscription against a record they are looking at. getRecurringCheckoutUrl is the one
+ *   exception: a signed-in Community payer calls it from payforceCheckout, after the platform's own
+ *   Requires-Login gate has already authenticated them - it reads a single Recurring_Payment__c by its
+ *   unguessable Stripe Checkout Session id, the same trust model PayForceCheckoutController.findLinkByToken
+ *   already uses for a Payment_Link__c token. The inbound webhook that reacts to Stripe's own billing
+ *   events lives in PayForceRecurringWebhookController instead, `without sharing`, for the same reason
+ *   PayForceWebhookResource is.
+ *
+ * WHY A COMMUNITY LINK ROUTES THROUGH /link BUT A GUEST LINK DOES NOT
+ *   PayForceLinkService.checkoutUrl already faces this choice for the one-time flow and answers it the
+ *   same way: a Community payer can be sent through the GatewayForce-hosted site (audience=community),
+ *   authenticated by the platform's own Requires-Login gate on Checkout, and land on a page that already
+ *   knows their identity. A Guest cannot - payforceLinkLanding's Guest branch has no Checkout to send
+ *   them to yet (see its own header) - so a Guest recurring link keeps going straight to Stripe's own
+ *   hosted Checkout page exactly as it always has. Nothing about the Guest path changes here.
  */
 public with sharing class PayForceRecurringPaymentService {
     private static final String DEFAULT_CURRENCY = 'USD';
@@ -56,6 +68,14 @@ public with sharing class PayForceRecurringPaymentService {
     /** Namespaced when deployed, unprefixed in source - see PayForceLinkService.checkoutUrl. */
     private static final String INTERNAL_CHECKOUT_PATH = '/lightning/n/GatewayForce__PayForce_Checkout';
 
+    /**
+     * The Community landing route every other GatewayForce-hosted link uses - same value as
+     * PayForceLinkService.LANDING_PATH. Not imported from there: see the class header on why this
+     * class builds its own copy of that logic rather than reusing PayForceLinkService's private
+     * helpers.
+     */
+    private static final String COMMUNITY_LANDING_PATH = '/link';
+
     // ================================================================================
     // WRAPPER
     // ================================================================================
@@ -80,6 +100,10 @@ public with sharing class PayForceRecurringPaymentService {
      *                    page has no record - producing an unattached request, same as generateLink.
      * @param frequency   Monthly, Half-Yearly or Yearly - Recurring_Payment__c.Frequency__c.
      * @param email       where the checkout link is emailed, and the address Stripe bills going forward.
+     * @param sendToType  'Community' or anything else (including null/blank, read as 'Guest') - exactly
+     *                    the same contract as PayForceLinkService.generateLink's own sendToType. Decides
+     *                    both Payment_Link__c.Recipient_User_Type__c and which URL is actually emailed;
+     *                    see the class header for why the two audiences are delivered differently.
      *
      * ORDER OF OPERATIONS - CALLOUT BEFORE ANY DML
      *   The Stripe callout happens first, before a single record is inserted. Apex refuses a callout
@@ -99,7 +123,8 @@ public with sharing class PayForceRecurringPaymentService {
      */
     @AuraEnabled
     public static RecurringPaymentResult startRecurringPayment(
-        Id recordId, Decimal amount, String currencyCode, String frequency, String description, String email
+        Id recordId, Decimal amount, String currencyCode, String frequency, String description, String email,
+        String sendToType
     ) {
         if (amount == null || amount <= 0) {
             throw userError(BAD_AMOUNT_MESSAGE);
@@ -121,12 +146,25 @@ public with sharing class PayForceRecurringPaymentService {
         Decimal booked = amount.setScale(2, System.RoundingMode.HALF_UP);
         String resolvedCurrency = resolveCurrency(currencyCode);
         String cleanEmail = email.trim();
+        Boolean isCommunity = 'Community'.equalsIgnoreCase(sendToType);
+
+        // A Community payer is only sent through the GatewayForce-hosted site when one is actually
+        // configured for this merchant - the same fallback PayForceLinkService.checkoutUrl applies.
+        // Guest never looks this up at all: it has nowhere to use it (see the class header).
+        Site_Configuration__c communitySite = isCommunity ? activeSiteConfiguration(merchant.Id) : null;
 
         String base = URL.getOrgDomainUrl().toExternalForm() + INTERNAL_CHECKOUT_PATH;
         // Stripe substitutes the real session id into this placeholder on the way back, mirroring
         // PayForceCheckoutController.startCheckout's success URL.
         String success = base + '?c__recurringSession={CHECKOUT_SESSION_ID}';
         String cancel = base + '?c__recurringCancelled=1';
+        if (communitySite != null) {
+            // A Community payer cannot open an internal Lightning tab, so Stripe sends them back to
+            // the same site every other Community link uses instead of the address above.
+            String siteBase = normalizedSiteBase(communitySite.Site_URL__c);
+            success = siteBase + '/?recurringSetup=success';
+            cancel = siteBase + '/?recurringSetup=cancelled';
+        }
 
         // No Payment_Request__c/Recurring_Payment__c Id exists yet - see the method header - so
         // nothing is put in Stripe's metadata here. The description falls back to the merchant name
@@ -177,15 +215,19 @@ public with sharing class PayForceRecurringPaymentService {
         /*
          * Payment_Link__c reused as the record of "the link raised for this request", the way
          * generateLink always pairs one with its Payment_Request__c. Link_Token__c is stamped with
-         * the Stripe Checkout Session id rather than a fresh platform token: nothing routes back
-         * through PayForceCheckoutController.findLinkByToken for a subscription checkout - the payer
-         * goes straight to Stripe's own hosted page - so this token exists for record-keeping and
-         * cross-reference, not as a bearer credential PayForceCheckoutController will ever look up.
+         * the Stripe Checkout Session id rather than a fresh platform token.
+         *
+         * For Guest this token is record-keeping only - the payer goes straight to Stripe's own
+         * hosted page, and PayForceCheckoutController.findLinkByToken never looks it up. For
+         * Community it is exactly what does get looked up: the audience=community link built below
+         * carries this same session id as its t= parameter, and getCheckoutContext resolves it
+         * through this row precisely as it would any other Payment_Link__c token.
          *
          * Link_Token_URL__c is deliberately left unset: it is capped at 255 characters for the much
          * shorter links the rest of the platform generates, and Stripe's own hosted Checkout URLs
          * regularly exceed that. Recurring_Payment__c.Checkout_Url__c is the authoritative copy - the
-         * one this method returns and emails - so nothing here needs the truncated field to be usable.
+         * one getRecurringCheckoutUrl and the email both use - so nothing here needs the truncated
+         * field to be usable.
          */
         Payment_Link__c link = new Payment_Link__c(
             Merchant__c = merchant.Id,
@@ -193,21 +235,43 @@ public with sharing class PayForceRecurringPaymentService {
             Link_Token__c = session.sessionId,
             Status__c = LINK_STATUS_ACTIVE,
             Delivery_Channel__c = 'Email',
-            Recipient_User_Type__c = 'Guest',
+            Recipient_User_Type__c = isCommunity ? 'Community' : 'Guest',
             Use_Count__c = 0,
             Max_Allowed_Uses__c = 1
         );
+        if (communitySite != null) {
+            link.Site_Configuration__c = communitySite.Id;
+        }
         insert link;
+
+        /*
+         * What actually gets emailed. Guest keeps going straight to Stripe's own hosted Checkout
+         * page, unchanged. A Community payer instead gets the same GatewayForce-hosted /link page
+         * every other Community link uses - Site_Configuration__c.Site_URL__c, audience=community
+         * exactly as PayForceLinkService.checkoutUrl/linkQuery build it - plus kind=recurring, which
+         * is what tells payforceCheckout to send "Pay Securely" straight to the Stripe Checkout URL
+         * already created above (via getRecurringCheckoutUrl) instead of minting a fresh one-time
+         * session through PayForceCheckoutController.startCheckout, which would be the wrong call
+         * for a Stripe Billing subscription.
+         */
+        String deliveredUrl = session.url;
+        if (communitySite != null) {
+            String siteBase = normalizedSiteBase(communitySite.Site_URL__c);
+            deliveredUrl = siteBase + COMMUNITY_LANDING_PATH + '?' +
+                'id=' + EncodingUtil.urlEncode(String.valueOf(request.Id), 'UTF-8') + '&' +
+                't=' + EncodingUtil.urlEncode(session.sessionId, 'UTF-8') +
+                '&audience=community&kind=recurring';
+        }
 
         RecurringPaymentResult out = new RecurringPaymentResult();
         out.recurringPaymentId = recurring.Id;
         out.paymentRequestId = request.Id;
         out.paymentLinkId = link.Id;
-        out.checkoutUrl = session.url;
+        out.checkoutUrl = deliveredUrl;
         out.frequency = frequency;
         out.amount = booked;
         out.currencyCode = resolvedCurrency;
-        out.deliveryNote = sendCheckoutEmail(merchant, cleanEmail, session.url, booked, resolvedCurrency, frequency, description);
+        out.deliveryNote = sendCheckoutEmail(merchant, cleanEmail, deliveredUrl, booked, resolvedCurrency, frequency, description);
 
         PayForceAuditLogger.log(
             'Create',
@@ -218,6 +282,44 @@ public with sharing class PayForceRecurringPaymentService {
         );
 
         return out;
+    }
+
+    // ================================================================================
+    // getRecurringCheckoutUrl
+    // ================================================================================
+
+    /**
+     * The Stripe Checkout URL already created for this subscription - never a new one.
+     *
+     * Called by payforceCheckout's "Pay Securely" button for a link whose kind is recurring, in
+     * place of PayForceCheckoutController.startCheckout: that method mints a fresh one-time
+     * PaymentIntent Checkout Session, which is the wrong call entirely for a Stripe Billing
+     * subscription that already has its own session sitting on Recurring_Payment__c.Checkout_Url__c.
+     *
+     * Keyed on the Stripe Checkout Session id rather than a Salesforce record id, the same reasoning
+     * PayForceCheckoutController.findLinkByToken already applies to a Payment_Link__c token: this
+     * value is Stripe's own opaque session id, unguessable, and is exactly what
+     * PayForceLinkService's audience=community link puts in its own t= parameter for this row (see
+     * startRecurringPayment).
+     */
+    @AuraEnabled(cacheable=true)
+    public static String getRecurringCheckoutUrl(String linkToken) {
+        if (String.isBlank(linkToken)) {
+            throw userError(NOT_FOUND_MESSAGE);
+        }
+        List<Recurring_Payment__c> found = [
+            SELECT Checkout_Url__c, Status__c
+            FROM Recurring_Payment__c
+            WHERE Stripe_Checkout_Session_Id__c = :linkToken.trim()
+            LIMIT 1
+        ];
+        if (found.isEmpty() || String.isBlank(found[0].Checkout_Url__c)) {
+            throw userError(NOT_FOUND_MESSAGE);
+        }
+        if (found[0].Status__c != RECURRING_STATUS_PENDING) {
+            throw userError('This recurring payment has already been set up, or is no longer active.');
+        }
+        return found[0].Checkout_Url__c;
     }
 
     // ================================================================================
@@ -264,6 +366,32 @@ public with sharing class PayForceRecurringPaymentService {
     // ================================================================================
     // HELPERS
     // ================================================================================
+
+    /**
+     * The merchant's active Experience Cloud site, if one is configured - only ever consulted for a
+     * Community-targeted link. Deliberately a separate query rather than a call into
+     * PayForceLinkService's private checkoutUrl/activeSiteConfigId: see the class header on why this
+     * class does not reach into that one's private surface.
+     */
+    private static Site_Configuration__c activeSiteConfiguration(Id merchantId) {
+        List<Site_Configuration__c> sites = [
+            SELECT Id, Site_URL__c
+            FROM Site_Configuration__c
+            WHERE Merchant__c = :merchantId AND Is_Active__c = TRUE AND Site_URL__c != NULL
+            ORDER BY LastModifiedDate DESC
+            LIMIT 1
+        ];
+        return sites.isEmpty() ? null : sites[0];
+    }
+
+    /** Same normalisation PayForceLinkService.checkoutUrl applies to the same field. */
+    private static String normalizedSiteBase(String siteUrl) {
+        String base = siteUrl.trim().removeEnd('/');
+        if (!base.startsWithIgnoreCase('http')) {
+            base = 'https://' + base;
+        }
+        return base;
+    }
 
     /** As PayForceGatewayService.refund() requires Stripe - subscriptions are a Stripe Billing concept. */
     private static Gateway_Connection__c resolveStripeGateway(Id merchantId) {

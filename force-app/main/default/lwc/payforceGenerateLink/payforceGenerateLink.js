@@ -156,6 +156,14 @@ export default class PayforceGenerateLink extends LightningElement {
     recurringEmail = '';
     recurringBusy = false;
     recurringError;
+    /*
+     * Its own field rather than reusing sendToType: that one belongs to the Generate Link form and
+     * stays bound to its own community-user picker (selectedCommunityUserIds, communityDropdownOpen,
+     * recipients) - sharing it would mean opening this modal could silently change what Generate
+     * Link has selected, or vice versa. 'Guest' matches startRecurringPayment's own default when
+     * sendToType is omitted, so a merchant who never touches this toggle sees no change at all.
+     */
+    recurringSendToType = 'Guest';
 
     /*
      * Defaults every button on until the Payment Type wire actually answers, rather than hiding
@@ -922,6 +930,18 @@ export default class PayforceGenerateLink extends LightningElement {
         ].map((f) => ({ ...f, css: this.chipClass(f.value === this.recurringFrequency) }));
     }
 
+    /**
+     * Which audience the checkout link is built for. Community sends the payer through the
+     * GatewayForce-hosted site (audience=community, requires the payer to sign in); Guest keeps
+     * emailing Stripe's own hosted Checkout URL directly, exactly as this modal always has.
+     */
+    get recurringSendToTypeOptions() {
+        return [
+            { value: 'Guest', label: 'Guest User' },
+            { value: 'Community', label: 'Community User' }
+        ].map((o) => ({ ...o, css: this.chipClass(o.value === this.recurringSendToType) }));
+    }
+
     get cannotSubmitRecurring() {
         if (this.recurringBusy) {
             return true;
@@ -1061,6 +1081,7 @@ export default class PayforceGenerateLink extends LightningElement {
         this.recurringFrequency = '';
         this.recurringDescription = this.message || '';
         this.recurringEmail = '';
+        this.recurringSendToType = 'Guest';
         this.recurringError = undefined;
         this.lockBodyScroll();
     }
@@ -1074,6 +1095,7 @@ export default class PayforceGenerateLink extends LightningElement {
         this.recurringFrequency = '';
         this.recurringDescription = '';
         this.recurringEmail = '';
+        this.recurringSendToType = 'Guest';
         this.recurringError = undefined;
         this.unlockBodyScroll();
     }
@@ -1084,6 +1106,10 @@ export default class PayforceGenerateLink extends LightningElement {
 
     handleRecurringFrequency(event) {
         this.recurringFrequency = event.currentTarget.dataset.frequency;
+    }
+
+    handleRecurringSendToType(event) {
+        this.recurringSendToType = event.currentTarget.dataset.type;
     }
 
     handleRecurringDescription(event) {
@@ -1113,7 +1139,8 @@ export default class PayforceGenerateLink extends LightningElement {
                 currencyCode: this.currencyCode,
                 frequency: this.recurringFrequency,
                 description: this.recurringDescription,
-                email: this.recurringEmail
+                email: this.recurringEmail,
+                sendToType: this.recurringSendToType
             });
             const figure = this.money(Number(this.recurringAmount));
             const cadence = this.recurringFrequency.toLowerCase();
