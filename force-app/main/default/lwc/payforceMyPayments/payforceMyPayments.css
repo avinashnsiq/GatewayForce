@@ -337,10 +337,12 @@
 
 .pf-mp-chip:hover { background: var(--mp-sunk); }
 
+/* The accent blue, the same one the Pay buttons use - a selected filter and a thing you can press
+   are the same kind of statement, and two blues for that reads as two systems. */
 .pf-mp-chip-on,
 .pf-mp-chip-on:hover {
-    border-color: var(--mp-brand);
-    background: var(--mp-brand);
+    border-color: var(--mp-accent);
+    background: var(--mp-accent);
     color: #ffffff;
     font-weight: 600;
 }
@@ -720,4 +722,145 @@
     .pf-mp-progress { grid-column: 1 / -1; grid-row: 2; }
     .pf-mp-prow .pf-mp-amount { grid-column: 2; grid-row: 1; }
     .pf-mp-prow .pf-mp-pay { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; }
+}
+
+/* ---------------------------------------------------------------- a row, and what it opens
+
+   The row became a button so the whole width is the target and a keyboard reaches it. All the
+   grid and spacing still live on .pf-mp-row, so the list looks exactly as it did - these rules
+   only undo what a <button> brings with it. */
+
+.pf-mp-row-wrap {
+    list-style: none;
+}
+
+.pf-mp-row {
+    width: 100%;
+    appearance: none;
+    border: 0;
+    border-bottom: 1px solid var(--mp-line-2);
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.pf-mp-row:hover {
+    background: var(--mp-sunk);
+}
+
+.pf-mp-row:focus-visible {
+    outline: 2px solid var(--mp-accent);
+    outline-offset: -2px;
+}
+
+.pf-mp-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 9000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(22, 23, 26, 0.45);
+}
+
+.pf-mp-sheet {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 440px;
+    max-height: 85vh;
+    overflow-y: auto;
+    padding: 22px 24px 24px;
+    border-radius: 14px;
+    background: var(--mp-surface);
+    box-shadow: 0 18px 48px rgba(22, 23, 26, 0.24);
+}
+
+.pf-mp-sheet-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+}
+
+.pf-mp-sheet-ref {
+    display: block;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--mp-ink);
+}
+
+.pf-mp-sheet-sub {
+    display: block;
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--mp-ink-2);
+}
+
+.pf-mp-sheet-x {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    appearance: none;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--mp-ink-2);
+    cursor: pointer;
+}
+
+.pf-mp-sheet-x:hover {
+    background: var(--mp-sunk);
+}
+
+/* The figure gets its own band: it is the one thing being looked up most of the time. */
+.pf-mp-sheet-amount {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 0;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--mp-sunk);
+}
+
+.pf-mp-sheet-figure {
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--mp-ink);
+}
+
+.pf-mp-sheet-list {
+    margin: 0;
+}
+
+.pf-mp-sheet-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--mp-line-2);
+    font-size: 13px;
+}
+
+.pf-mp-sheet-line:last-child {
+    border-bottom: 0;
+}
+
+.pf-mp-sheet-line dt {
+    margin: 0;
+    color: var(--mp-ink-2);
+}
+
+.pf-mp-sheet-line dd {
+    margin: 0;
+    text-align: right;
+    color: var(--mp-ink);
+    word-break: break-word;
 }

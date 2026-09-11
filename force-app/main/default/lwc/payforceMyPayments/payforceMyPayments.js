@@ -198,6 +198,77 @@ export default class PayforceMyPayments extends LightningElement {
         );
     }
 
+    // ---------------------------------------------------------------- one payment, in full
+
+    /**
+     * The row the payer has opened, or undefined.
+     *
+     * Held as the decorated row rather than an id, because everything the panel shows is already
+     * on it - the list was never a summary of something richer waiting behind a second call.
+     */
+    selectedRow;
+
+    get hasSelection() {
+        return Boolean(this.selectedRow);
+    }
+
+    /**
+     * The detail, as label/value pairs.
+     *
+     * A list rather than a block of markup so the panel renders only what this payment actually
+     * has: a refund line appears because there was a refund, not because every payment gets an
+     * empty one. Nothing is invented - every value here came from the same payer-scoped Apex call
+     * that built the row.
+     */
+    get detailRows() {
+        const row = this.selectedRow;
+        if (!row) {
+            return [];
+        }
+        const lines = [
+            { key: 'merchant', label: 'Merchant', value: row.merchantName },
+            { key: 'date', label: 'Date', value: row.paidOnText },
+            { key: 'amount', label: 'Amount', value: row.amountText },
+            { key: 'status', label: 'Status', value: row.status }
+        ];
+        if (row.refundStatus) {
+            lines.push({ key: 'refundStatus', label: 'Refund', value: row.refundStatus });
+        }
+        if (row.refundedAmount) {
+            lines.push({
+                key: 'refunded',
+                label: 'Refunded',
+                value: this.money(row.refundedAmount, row.currencyCode)
+            });
+        }
+        if (row.currencyCode) {
+            lines.push({ key: 'currency', label: 'Currency', value: row.currencyCode });
+        }
+        lines.push({ key: 'id', label: 'Record', value: row.paymentId });
+        return lines.filter((line) => line.value !== null && line.value !== undefined && line.value !== '');
+    }
+
+    handleOpenRow(event) {
+        const id = event.currentTarget.dataset.id;
+        this.selectedRow = this.rows.find((r) => r.paymentId === id);
+    }
+
+    handleCloseRow() {
+        this.selectedRow = undefined;
+    }
+
+    /** Escape closes it, because a panel that traps you is worse than no panel. */
+    handleDetailKey(event) {
+        if (event.key === 'Escape') {
+            this.handleCloseRow();
+        }
+    }
+
+    /** The scrim closes; a click inside it must not travel up and close it again. */
+    stopClick(event) {
+        event.stopPropagation();
+    }
+
     decorate(row) {
         const paidOnText = this.when(row.paidOn);
         return {

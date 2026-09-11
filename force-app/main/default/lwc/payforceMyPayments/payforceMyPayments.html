@@ -245,15 +245,22 @@
 
                     <ul class="pf-mp-list">
                         <template for:each={visibleRows} for:item="row">
-                            <li class="pf-mp-row" key={row.key}>
-                                <div class="pf-mp-main">
-                                    <span class="pf-mp-ref">{row.reference}</span>
-                                </div>
-                                <span class="pf-mp-cellt">{row.merchantName}</span>
-                                <span class="pf-mp-date">{row.paidOnText}</span>
-                                <span class="pf-mp-amount">{row.amountText}</span>
-                                <span class={row.statusClass}>{row.status}</span>
-                                <span class="pf-mp-meta">{row.metaText}</span>
+                            <!--
+                                A button, not a div with a click handler: the whole row opens the
+                                payment, and a keyboard gets there the same way a mouse does.
+                            -->
+                            <li class="pf-mp-row-wrap" key={row.key}>
+                                <button type="button" class="pf-mp-row" data-id={row.paymentId}
+                                        onclick={handleOpenRow}>
+                                    <div class="pf-mp-main">
+                                        <span class="pf-mp-ref">{row.reference}</span>
+                                    </div>
+                                    <span class="pf-mp-cellt">{row.merchantName}</span>
+                                    <span class="pf-mp-date">{row.paidOnText}</span>
+                                    <span class="pf-mp-amount">{row.amountText}</span>
+                                    <span class={row.statusClass}>{row.status}</span>
+                                    <span class="pf-mp-meta">{row.metaText}</span>
+                                </button>
                             </li>
                         </template>
                     </ul>
@@ -264,6 +271,37 @@
                 <div class="pf-mp-empty">
                     <strong>{emptyTitle}</strong>
                     <span>{emptyBody}</span>
+                </div>
+            </template>
+
+            <!-- ================================================== one payment, opened -->
+            <template if:true={hasSelection}>
+                <div class="pf-mp-scrim" onclick={handleCloseRow} onkeydown={handleDetailKey}>
+                    <div class="pf-mp-sheet" role="dialog" aria-modal="true"
+                         aria-label="Payment detail" onclick={stopClick}>
+                        <div class="pf-mp-sheet-head">
+                            <div>
+                                <span class="pf-mp-sheet-ref">{selectedRow.reference}</span>
+                                <span class="pf-mp-sheet-sub">{selectedRow.merchantName}</span>
+                            </div>
+                            <button type="button" class="pf-mp-sheet-x" onclick={handleCloseRow}
+                                    aria-label="Close">&times;</button>
+                        </div>
+
+                        <div class="pf-mp-sheet-amount">
+                            <span class="pf-mp-sheet-figure">{selectedRow.amountText}</span>
+                            <span class={selectedRow.statusClass}>{selectedRow.status}</span>
+                        </div>
+
+                        <dl class="pf-mp-sheet-list">
+                            <template for:each={detailRows} for:item="line">
+                                <div class="pf-mp-sheet-line" key={line.key}>
+                                    <dt>{line.label}</dt>
+                                    <dd>{line.value}</dd>
+                                </div>
+                            </template>
+                        </dl>
+                    </div>
                 </div>
             </template>
         </div>
