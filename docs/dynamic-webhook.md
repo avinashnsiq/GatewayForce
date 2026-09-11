@@ -6,6 +6,12 @@ One endpoint, any gateway.
 POST /services/apexrest/gatewayforce/webhook/v2/<gatewayKey>
 ```
 
+The namespaced form resolves too, if you prefer it — both were confirmed working against this org:
+
+```
+POST /services/apexrest/GatewayForce/gatewayforce/webhook/v2/<gatewayKey>
+```
+
 `PayForceWebhookRouter` contains no gateway name, no event type, no object or field name and no
 payload shape. All five live in Custom Metadata, so adding a gateway is rows plus one verifier
 class — never an edit to the router.
@@ -51,10 +57,12 @@ curl -i -X POST \
 Get `$ACCESS_TOKEN` with:
 
 ```bash
-sf org display --target-org hiren.sharma@gatewayforce.com --json
+sf org display --verbose --json
 ```
 
-…and read `result.accessToken` and `result.instanceUrl`.
+…and read `result.accessToken` and `result.instanceUrl`. `--verbose` matters: without it the token
+comes back masked, and every request is answered `401 INVALID_AUTH_HEADER` regardless of the path —
+which looks exactly like a URL problem and is not one.
 
 ### 2. What you will get back, and why
 
@@ -172,6 +180,35 @@ Several routes may match one event. All of them run.
 
 Types: `Text`, `Decimal`, `Cents`, `Integer`, `Boolean`, `Date`, `DateTime`, `UnixSeconds`, `Json`.
 
+#### `Value_Map__c` — when their vocabulary is not yours
+
+Every gateway names things its own way and none of them consulted your picklists. Stripe says `card`,
+Razorpay says `upi`, `Payment_Method_Type__c` is restricted and wants `Credit Card` — and a
+restricted picklist rejects the **whole record** over it, not just the field:
+
+```
+INVALID_OR_NULL_FOR_RESTRICTED_PICKLIST, Payment Method Type: bad value for restricted picklist
+field: card
+```
+
+So the mapping can carry a translation:
+
+```
+card=Credit Card;us_bank_account=ACH;sepa_debit=Bank Transfer;*=Credit Card
+```
+
+Applied before the type conversion, because the map speaks the gateway's vocabulary — which is what
+arrived. Keys are matched case-insensitively.
+
+**The `*` key is a fallback for anything unlisted**, and it is what makes a restricted picklist safe:
+a payment method the gateway adds next year lands on something the field accepts instead of failing
+the delivery. With no `*`, an unlisted value passes through untouched — right for a free-text field,
+where translating some values and dropping the rest would lose real data.
+
+The alternative — clearing `Source_Path__c` so a fixed `Default_Value__c` applies — does stop the
+error, but every payment then reads `Credit Card` whether it was a card or a bank transfer. That is
+not a translation.
+
 Paths are relative to the gateway's `Data_Path__c`, so a mapping says `amount`, not
 `data.object.amount` — and keeps meaning the same thing on a gateway that nests deeper.
 
@@ -228,6 +265,11 @@ stops or carries on, per the route's `Stop_On_Error__c`.
 Every verified delivery is recorded as a `Webhook_Event__c` keyed on the gateway's own event id. A
 repeat is answered `200 duplicate` without running anything twice — gateways retry until they get a
 2xx and will deliver the same event again regardless.
+
+**A delivery that FAILED is not a duplicate.** It is let through again and its row reused. "We have
+seen this id" and "this event has been dealt with" are different statements, and only the second is
+a reason to stop — otherwise a handler failing once (a picklist rejecting a value, say) would block
+every retry of that event forever, and the only way out would be deleting the row by hand.
 
 Once a delivery is real, the answer is `200` even when a handler fails. A non-2xx tells the gateway
 to try again, and the retry would run the same handler against the same payload and fail the same
