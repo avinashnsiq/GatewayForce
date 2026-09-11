@@ -46,8 +46,18 @@
     --mp-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
     --mp-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
 
-    /* Five columns and a rail need more room than the single list this replaced. */
-    max-width: 1140px;
+    /*
+     * Five columns and a rail need room, and the console should use what the page gives it.
+     *
+     * At 1140px with no auto margins every pixel of slack piled up on the right - the console sat
+     * against the left edge with a dead white column beside it, which reads as something that
+     * failed to load rather than a deliberate width. Raised so an ordinary desktop is filled, and
+     * centred so a very wide monitor splits the remainder evenly instead of lopsidedly. The cap
+     * stays because a payments table stretched across 2560px is a row your eye has to track
+     * halfway across a desk.
+     */
+    max-width: 1400px;
+    margin: 0 auto;
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
     align-items: stretch;
