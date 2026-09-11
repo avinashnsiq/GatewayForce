@@ -550,18 +550,28 @@
  * Inline on the row, not a full-width bar beneath it. The bar version made every unpaid instalment
  * look like the page's main call to action and pushed the next instalment off the fold.
  */
+/*
+ * Sized to the row it sits in, not to the page.
+ *
+ * At 44px it was a full touch target on a 52px row, which made every unpaid instalment look like
+ * the main thing on the screen - six of them and the card read as a wall of buttons rather than a
+ * schedule with actions on it. 30px sits with the status pills beside it and leaves the amounts as
+ * the thing being read down.
+ *
+ * The touch target is not lost: below 700px this stretches to full width and gets its height back.
+ */
 .pf-mp-pay {
     justify-self: end;
     grid-column: 4;
-    min-height: 44px;
-    padding: 0 18px;
+    min-height: 30px;
+    padding: 0 14px;
     appearance: none;
     border: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--mp-accent);
     color: #ffffff;
     font: inherit;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
 }
@@ -710,7 +720,8 @@
     .pf-mp-emi { grid-column: 1; grid-row: 1; }
     .pf-mp-erow .pf-mp-amount { grid-column: 2; grid-row: 1; }
     .pf-mp-erow .pf-mp-pill { grid-column: 1; grid-row: 2; }
-    .pf-mp-pay { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; }
+    /* Full width on a phone, and back to a proper touch height with it. */
+    .pf-mp-pay { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; min-height: 40px; }
 
     .pf-mp-plan-head { flex-direction: column; }
     .pf-mp-plan-figures { align-items: flex-start; text-align: left; }
