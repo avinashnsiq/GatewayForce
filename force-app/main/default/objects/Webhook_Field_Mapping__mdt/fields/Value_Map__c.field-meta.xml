@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Value_Map__c</fullName>
+    <description>Translates the gateway's vocabulary into this org's, as semicolon-separated pairs: card=Credit Card;bank_transfer=Bank Transfer. Every gateway names things its own way and none of them consulted your picklists - Stripe says card, Razorpay says upi, the field wants Credit Card - and without this the only options are writing a value the field rejects or throwing the real one away in favour of a fixed default. Keys are compared case-insensitively. A key of * is the fallback for anything unlisted, which is what makes a restricted picklist safe; with no * an unlisted value passes through untouched.</description>
+    <inlineHelpText>card=Credit Card;bank_transfer=Bank Transfer. Use * as the fallback for anything unlisted.</inlineHelpText>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Value Map</label>
+    <length>1000</length>
+    <required>false</required>
+    <type>LongTextArea</type>
+    <visibleLines>3</visibleLines>
+</CustomField>

@@ -21,6 +21,12 @@ private class PayForceWebhookRecordWriterTest {
     }
 
     private static Webhook_Field_Mapping__mdt mapping(String source, String target, String kind, String fallback) {
+        return mapping(source, target, kind, fallback, null);
+    }
+
+    private static Webhook_Field_Mapping__mdt mapping(
+        String source, String target, String kind, String fallback, String valueMap
+    ) {
         return new Webhook_Field_Mapping__mdt(
             DeveloperName = 'Writer_Test_' + target.replace('__c', ''),
             Route_Name__c = 'Writer_Test',
@@ -28,6 +34,7 @@ private class PayForceWebhookRecordWriterTest {
             Target_Field__c = target,
             Value_Type__c = kind,
             Default_Value__c = fallback,
+            Value_Map__c = valueMap,
             Is_Active__c = true
         );
     }
@@ -218,5 +225,129 @@ private class PayForceWebhookRecordWriterTest {
             Assert.isTrue(e.getMessage().contains('names no Target_Object__c'), e.getMessage());
         }
         Test.stopTest();
+    }
+
+    // ================================================================================
+    // VALUE MAPPING - the gateway's vocabulary is not this org's
+    // ================================================================================
+
+    /**
+     * The case this arrived from: Stripe says "card", Payment_Method_Type__c is a restricted
+     * picklist that says "Credit Card", and without a translation the whole record is rejected.
+     */
+    @IsTest
+    static void aValueMapTranslatesTheGatewaysVocabularyIntoThePicklists() {
+        configure(new List<Webhook_Field_Mapping__mdt>{
+            mapping('handle', 'Gateway_Transaction_Token__c', 'Text', null),
+            mapping('minor_total', 'Amount__c', 'Cents', null),
+            mapping('channels.0', 'Payment_Method_Type__c', 'Text', null,
+                'card=Credit Card;bank_transfer=Bank Transfer')
+        });
+
+        Test.startTest();
+        new PayForceWebhookRecordWriter().handle(
+            settlement('acme_txn_mapped', 500), routeTo('Payment__c', null)
+        );
+        Test.stopTest();
+
+        Payment__c written = [
+            SELECT Payment_Method_Type__c FROM Payment__c
+            WHERE Gateway_Transaction_Token__c = 'acme_txn_mapped'
+        ];
+        Assert.areEqual('Bank Transfer', written.Payment_Method_Type__c,
+            'The fixture sends bank_transfer, and the picklist only accepts Bank Transfer.');
+    }
+
+    /**
+     * The * key is what makes a restricted picklist safe: a gateway adding a payment method next
+     * year lands on something the field accepts instead of failing the delivery.
+     */
+    @IsTest
+    static void theStarKeyCatchesAValueNobodyMapped() {
+        configure(new List<Webhook_Field_Mapping__mdt>{
+            mapping('handle', 'Gateway_Transaction_Token__c', 'Text', null),
+            mapping('minor_total', 'Amount__c', 'Cents', null),
+            mapping('channels.0', 'Payment_Method_Type__c', 'Text', null,
+                'card=Credit Card;*=Cash')
+        });
+
+        Test.startTest();
+        new PayForceWebhookRecordWriter().handle(
+            settlement('acme_txn_star', 500), routeTo('Payment__c', null)
+        );
+        Test.stopTest();
+
+        Assert.areEqual(
+            'Cash',
+            [SELECT Payment_Method_Type__c FROM Payment__c
+             WHERE Gateway_Transaction_Token__c = 'acme_txn_star'].Payment_Method_Type__c,
+            'bank_transfer is unlisted, so the fallback applied.'
+        );
+    }
+
+    /** With no *, an unlisted value passes through - right for a free-text field. */
+    @IsTest
+    static void withoutAStarAnUnlistedValuePassesThrough() {
+        configure(new List<Webhook_Field_Mapping__mdt>{
+            mapping('handle', 'Gateway_Transaction_Token__c', 'Text', null),
+            mapping('minor_total', 'Amount__c', 'Cents', null),
+            mapping('channels.0', 'Gateway_Response_Code__c', 'Text', null, 'card=CRD')
+        });
+
+        Test.startTest();
+        new PayForceWebhookRecordWriter().handle(
+            settlement('acme_txn_passthru', 500), routeTo('Payment__c', null)
+        );
+        Test.stopTest();
+
+        Assert.areEqual(
+            'bank_transfer',
+            [SELECT Gateway_Response_Code__c FROM Payment__c
+             WHERE Gateway_Transaction_Token__c = 'acme_txn_passthru'].Gateway_Response_Code__c,
+            'Untranslated rather than blanked: dropping what was not listed would lose real data.'
+        );
+    }
+
+    /** Keys are matched case-insensitively - gateways are not consistent about case either. */
+    @IsTest
+    static void valueMapKeysAreCaseInsensitive() {
+        configure(new List<Webhook_Field_Mapping__mdt>{
+            mapping('handle', 'Gateway_Transaction_Token__c', 'Text', null),
+            mapping('minor_total', 'Amount__c', 'Cents', null),
+            mapping('channels.0', 'Payment_Method_Type__c', 'Text', null, 'BANK_TRANSFER=Bank Transfer')
+        });
+
+        Test.startTest();
+        new PayForceWebhookRecordWriter().handle(
+            settlement('acme_txn_case', 500), routeTo('Payment__c', null)
+        );
+        Test.stopTest();
+
+        Assert.areEqual(
+            'Bank Transfer',
+            [SELECT Payment_Method_Type__c FROM Payment__c
+             WHERE Gateway_Transaction_Token__c = 'acme_txn_case'].Payment_Method_Type__c
+        );
+    }
+
+    /** A mapping with no Value_Map__c behaves exactly as it always did. */
+    @IsTest
+    static void noValueMapChangesNothing() {
+        configure(new List<Webhook_Field_Mapping__mdt>{
+            mapping('handle', 'Gateway_Transaction_Token__c', 'Text', null),
+            mapping('minor_total', 'Amount__c', 'Cents', null)
+        });
+
+        Test.startTest();
+        new PayForceWebhookRecordWriter().handle(
+            settlement('acme_txn_nomap', 4999), routeTo('Payment__c', null)
+        );
+        Test.stopTest();
+
+        Assert.areEqual(
+            49.99,
+            [SELECT Amount__c FROM Payment__c
+             WHERE Gateway_Transaction_Token__c = 'acme_txn_nomap'].Amount__c
+        );
     }
 }

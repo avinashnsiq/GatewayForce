@@ -39,6 +39,7 @@
         <members>Webhook_Field_Mapping__mdt.Source_Path__c</members>
         <members>Webhook_Field_Mapping__mdt.Target_Field__c</members>
         <members>Webhook_Field_Mapping__mdt.Value_Type__c</members>
+        <members>Webhook_Field_Mapping__mdt.Value_Map__c</members>
         <members>Webhook_Field_Mapping__mdt.Default_Value__c</members>
         <members>Webhook_Field_Mapping__mdt.Is_Active__c</members>
         <name>CustomField</name>

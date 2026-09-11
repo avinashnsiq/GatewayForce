@@ -132,6 +132,9 @@ public without sharing class PayForceWebhookRecordWriter implements PayForceWebh
         if (raw == null) {
             return null;
         }
+        // Translated before conversion, not after: the map speaks the gateway's vocabulary, which is
+        // what arrived. Translating a Decimal back into words to look it up would be nonsense.
+        raw = translate(raw, mapping.Value_Map__c);
 
         String type = String.isBlank(mapping.Value_Type__c) ? 'text' : mapping.Value_Type__c.trim().toLowerCase();
         if (type == 'decimal' || type == 'number' || type == 'currency') {
@@ -159,6 +162,48 @@ public without sharing class PayForceWebhookRecordWriter implements PayForceWebh
             return PayForceWebhookEvent.asJson(raw);
         }
         return PayForceWebhookEvent.asText(raw);
+    }
+
+    /**
+     * Applies the mapping's Value_Map__c, if it has one.
+     *
+     * WHY THIS IS CONFIGURATION AND NOT A HANDLER
+     *   Every gateway names things its own way and none of them consulted this org's picklists.
+     *   Stripe says card, Razorpay says upi, the field wants Credit Card - and a restricted picklist
+     *   rejects the whole record over it, which is how this arrived: a live delivery failing with
+     *   "bad value for restricted picklist field: card".
+     *
+     *   The two ways out without this were both bad. Writing the gateway's value keeps failing.
+     *   Blanking Source_Path__c so a fixed default applies does work, but throws away the real value
+     *   - every payment becomes Credit Card whether it was a card or a bank transfer. Neither is a
+     *   translation, and a translation is what the problem actually needs.
+     *
+     * THE * KEY
+     *   A fallback for anything unlisted, which is what makes a restricted picklist safe: a gateway
+     *   adding a payment method next year lands on something the field accepts rather than failing
+     *   the delivery. Without a *, an unlisted value passes through untouched - right for a free-text
+     *   field, where translating only some values and dropping the rest would be worse.
+     */
+    private Object translate(Object raw, String valueMap) {
+        if (raw == null || String.isBlank(valueMap)) {
+            return raw;
+        }
+        String needle = String.valueOf(raw).trim().toLowerCase();
+        String fallback = null;
+
+        for (String pair : valueMap.split(';')) {
+            if (!pair.contains('=')) {
+                continue;
+            }
+            String key = pair.substringBefore('=').trim();
+            String value = pair.substringAfter('=').trim();
+            if (key == '*') {
+                fallback = value;
+            } else if (key.toLowerCase() == needle) {
+                return value;
+            }
+        }
+        return (fallback == null) ? raw : fallback;
     }
 
     /** The record this event is already about, or null to insert a new one. */

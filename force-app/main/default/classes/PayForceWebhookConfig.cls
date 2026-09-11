@@ -159,7 +159,7 @@ public without sharing class PayForceWebhookConfig {
         if (!cache.containsKey('mappings')) {
             cache.put('mappings', [
                 SELECT DeveloperName, Route_Name__c, Source_Path__c, Target_Field__c,
-                       Value_Type__c, Default_Value__c, Is_Active__c
+                       Value_Type__c, Default_Value__c, Value_Map__c, Is_Active__c
                 FROM Webhook_Field_Mapping__mdt
             ]);
         }
