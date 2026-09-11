@@ -1,161 +1,271 @@
 <template>
     <div class="pf-mp">
-        <template if:true={showBanner}>
-            <div class="pf-mp-banner" role="status">
-                <span class="pf-mp-tick" aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20 6L9 17l-5-5"></path>
-                    </svg>
-                </span>
-                <span class="pf-mp-banner-text">{bannerText}</span>
-                <button class="pf-mp-x" onclick={handleDismiss} aria-label="Dismiss">&times;</button>
+        <nav class="pf-mp-rail" aria-label="Your account">
+            <div class="pf-mp-brand">
+                <c-payforce-icon name="wallet" size="20"></c-payforce-icon>
+                <span class="pf-mp-brand-name">GatewayForce</span>
             </div>
-        </template>
 
-        <template if:true={error}>
-            <p class="pf-mp-error" role="alert">{error}</p>
-        </template>
-
-        <nav class="pf-mp-tabs" aria-label="Your account">
-            <template for:each={tabs} for:item="t">
-                <button key={t.key} type="button" class={t.cls} data-tab={t.key}
-                        onclick={handleTab}>{t.label}</button>
-            </template>
+            <div class="pf-mp-nav">
+                <span class="pf-mp-nav-label">Your account</span>
+                <template for:each={tabs} for:item="t">
+                    <button key={t.key} type="button" class={t.cls} data-tab={t.key}
+                            aria-current={t.current} onclick={handleTab}>
+                        <c-payforce-icon name={t.icon} size="18"></c-payforce-icon>
+                        {t.label}
+                        <template if:true={t.showBadge}>
+                            <span class="pf-mp-nav-badge" title="Instalments still to pay">{t.badge}</span>
+                        </template>
+                    </button>
+                </template>
+            </div>
         </nav>
 
-        <div class="pf-mp-head">
-            <h2>{headTitle}</h2>
-            <p>{headBlurb}</p>
-        </div>
-
-        <template if:false={loaded}>
-            <div class="pf-mp-loading">Loading your payments…</div>
-        </template>
-
-        <template if:true={isHome}>
-            <template if:true={summary}>
-                <div class="pf-mp-tiles">
-                    <div class="pf-mp-tile">
-                        <span class="pf-mp-tile-n">{summary.count}</span>
-                        <span class="pf-mp-tile-l">Payments</span>
-                    </div>
-                    <div class="pf-mp-tile">
-                        <span class="pf-mp-tile-n">{summary.totalText}</span>
-                        <span class="pf-mp-tile-l">Total</span>
-                    </div>
-                    <div class="pf-mp-tile">
-                        <span class="pf-mp-tile-n">{summary.awaiting}</span>
-                        <span class="pf-mp-tile-l">Awaiting capture</span>
-                    </div>
-                    <div class="pf-mp-tile">
-                        <span class="pf-mp-tile-n">{summary.refundedText}</span>
-                        <span class="pf-mp-tile-l">Refunded</span>
-                    </div>
+        <div class="pf-mp-body">
+            <template if:true={showBanner}>
+                <div class="pf-mp-banner" role="status">
+                    <span class="pf-mp-tick" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 6L9 17l-5-5"></path>
+                        </svg>
+                    </span>
+                    <span class="pf-mp-banner-text">{bannerText}</span>
+                    <button class="pf-mp-x" onclick={handleDismiss} aria-label="Dismiss">&times;</button>
                 </div>
-                <template if:true={summary.mixed}>
-                    <p class="pf-mp-quiet">
-                        Totals are in {summary.mainCurrency}. Payments made in another currency are
-                        listed under Transactions but are not added in here.
-                    </p>
+            </template>
+
+            <template if:true={error}>
+                <p class="pf-mp-error" role="alert">{error}</p>
+            </template>
+
+            <div class="pf-mp-head">
+                <h2>{headTitle}</h2>
+                <p>{headBlurb}</p>
+            </div>
+
+            <template if:true={showLoading}>
+                <div class="pf-mp-loading">Loading your payments…</div>
+            </template>
+
+            <!-- ================================================== Overview -->
+            <template if:true={isHome}>
+                <template if:true={summary}>
+                    <div class="pf-mp-strip">
+                        <div class="pf-mp-cell">
+                            <span class="pf-mp-cell-l">Payments</span>
+                            <span class="pf-mp-cell-n">{summary.count}</span>
+                        </div>
+                        <div class="pf-mp-cell">
+                            <span class="pf-mp-cell-l">Total</span>
+                            <span class="pf-mp-cell-n">{summary.totalText}</span>
+                        </div>
+                        <div class="pf-mp-cell">
+                            <span class="pf-mp-cell-l">Awaiting capture</span>
+                            <span class={summary.awaitingClass}>{summary.awaiting}</span>
+                        </div>
+                        <div class="pf-mp-cell">
+                            <span class="pf-mp-cell-l">Refunded</span>
+                            <span class="pf-mp-cell-n">{summary.refundedText}</span>
+                        </div>
+                    </div>
+
+                    <template if:true={summary.mixed}>
+                        <p class="pf-mp-quiet">
+                            Totals are in {summary.mainCurrency}. Payments made in another currency are
+                            listed under Transactions but are not added in here.
+                        </p>
+                    </template>
+                </template>
+
+                <template if:true={hasHomeRows}>
+                    <div class="pf-mp-card">
+                        <div class="pf-mp-card-head">
+                            <span class="pf-mp-card-title">Recent activity</span>
+                            <button type="button" class="pf-mp-card-link" data-tab="transactions"
+                                    onclick={handleTab}>
+                                All transactions
+                            </button>
+                        </div>
+
+                        <div class="pf-mp-thead" aria-hidden="true">
+                            <span class="pf-mp-th">Reference</span>
+                            <span class="pf-mp-th">Merchant</span>
+                            <span class="pf-mp-th">Date</span>
+                            <span class="pf-mp-th pf-mp-th-r">Amount</span>
+                            <span class="pf-mp-th">Status</span>
+                        </div>
+
+                        <ul class="pf-mp-list">
+                            <template for:each={homeRows} for:item="row">
+                                <li class="pf-mp-row" key={row.key}>
+                                    <div class="pf-mp-main">
+                                        <span class="pf-mp-ref">{row.reference}</span>
+                                    </div>
+                                    <span class="pf-mp-cellt">{row.merchantName}</span>
+                                    <span class="pf-mp-date">{row.paidOnText}</span>
+                                    <span class="pf-mp-amount">{row.amountText}</span>
+                                    <span class={row.statusClass}>{row.status}</span>
+                                    <span class="pf-mp-meta">{row.metaText}</span>
+                                </li>
+                            </template>
+                        </ul>
+                    </div>
+                </template>
+
+                <template if:true={hasHomePlans}>
+                    <div class="pf-mp-card">
+                        <div class="pf-mp-card-head">
+                            <span class="pf-mp-card-title">Instalment plans</span>
+                            <button type="button" class="pf-mp-card-link" data-tab="emi" onclick={handleTab}>
+                                Open Instalments
+                            </button>
+                        </div>
+
+                        <template for:each={emiPlans} for:item="plan">
+                            <div class="pf-mp-prow" key={plan.key}>
+                                <div class="pf-mp-main">
+                                    <span class="pf-mp-plan-ref">{plan.reference}</span>
+                                    <span class="pf-mp-plan-terms">{plan.summaryText}</span>
+                                </div>
+
+                                <div class="pf-mp-progress">
+                                    <span class="pf-mp-progress-l">{plan.progressText}</span>
+                                    <span class="pf-mp-meter">
+                                        <span class="pf-mp-meter-fill" style={plan.meterStyle}></span>
+                                    </span>
+                                </div>
+
+                                <span class="pf-mp-amount">{plan.dueText}</span>
+
+                                <template if:true={plan.hasNextPay}>
+                                    <button type="button" class="pf-mp-pay" data-token={plan.linkToken}
+                                            data-number={plan.nextPayNumber} onclick={handlePayInstalment}>
+                                        {plan.nextPayLabel}
+                                    </button>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <template if:true={showHomeEmpty}>
+                    <div class="pf-mp-empty">
+                        <strong>Nothing here yet</strong>
+                        <span>Once one of your payment links is paid, it shows up here.</span>
+                    </div>
                 </template>
             </template>
-        </template>
 
-        <template if:true={showHomeEmpty}>
-            <div class="pf-mp-empty">
-                <strong>Nothing here yet</strong>
-                <span>Once one of your payment links is paid, it shows up here.</span>
-            </div>
-        </template>
+            <!-- ================================================== Instalments -->
+            <template if:true={showEmiLoading}>
+                <div class="pf-mp-loading">Loading your instalment plans…</div>
+            </template>
 
-        <!-- ==================================================== EMI -->
-        <template if:true={showEmiLoading}>
-            <div class="pf-mp-loading">Loading your instalment plans…</div>
-        </template>
+            <template if:true={emiError}>
+                <p class="pf-mp-error" role="alert">{emiError}</p>
+            </template>
 
-        <template if:true={emiError}>
-            <p class="pf-mp-error" role="alert">{emiError}</p>
-        </template>
+            <template if:true={showEmiEmpty}>
+                <div class="pf-mp-empty">
+                    <strong>No instalment plans</strong>
+                    <span>A plan appears here when you are sent a payment to settle in instalments.</span>
+                </div>
+            </template>
 
-        <template if:true={showEmiEmpty}>
-            <div class="pf-mp-empty">
-                <strong>No instalment plans</strong>
-                <span>A plan appears here when you are sent a payment to settle in instalments.</span>
-            </div>
-        </template>
-
-        <template if:true={hasEmiPlans}>
-            <template for:each={emiPlans} for:item="plan">
-                <section class="pf-mp-plan" key={plan.key}>
-                    <div class="pf-mp-plan-head">
-                        <div class="pf-mp-main">
-                            <span class="pf-mp-ref">{plan.metaText}</span>
-                            <span class="pf-mp-meta">{plan.termsText} · {plan.progressText}</span>
+            <template if:true={hasEmiPlans}>
+                <template for:each={emiPlans} for:item="plan">
+                    <section class="pf-mp-card pf-mp-plan" key={plan.key}>
+                        <div class="pf-mp-plan-head">
+                            <div class="pf-mp-main">
+                                <span class="pf-mp-plan-ref">{plan.metaText}</span>
+                                <span class="pf-mp-plan-terms">{plan.termsText} · {plan.progressText}</span>
+                                <span class="pf-mp-meter">
+                                    <span class="pf-mp-meter-fill" style={plan.meterStyle}></span>
+                                </span>
+                            </div>
+                            <div class="pf-mp-plan-figures">
+                                <span class="pf-mp-plan-due">{plan.dueText}</span>
+                                <span class="pf-mp-plan-of">still to pay of {plan.totalText}</span>
+                            </div>
                         </div>
-                        <div class="pf-mp-plan-figures">
-                            <span class="pf-mp-amount">{plan.dueText}</span>
-                            <span class="pf-mp-meta">still to pay of {plan.totalText}</span>
-                        </div>
+
+                        <ul class="pf-mp-list">
+                            <template for:each={plan.instalmentRows} for:item="emi">
+                                <li class="pf-mp-erow" key={emi.key}>
+                                    <span class="pf-mp-emi">{emi.label}</span>
+                                    <span class="pf-mp-amount">{emi.amountText}</span>
+                                    <span class={emi.statusClass}>{emi.status}</span>
+
+                                    <template if:true={emi.canPay}>
+                                        <button type="button" class="pf-mp-pay" data-token={emi.token}
+                                                data-number={emi.number} onclick={handlePayInstalment}>
+                                            Pay
+                                        </button>
+                                    </template>
+                                </li>
+                            </template>
+                        </ul>
+
+                        <template if:true={plan.settled}>
+                            <p class="pf-mp-plan-note">Every instalment on this plan is paid.</p>
+                        </template>
+                        <template if:true={plan.stale}>
+                            <p class="pf-mp-plan-note">
+                                This plan's payment link is no longer open. Ask the sender for a new one
+                                to settle what is left.
+                            </p>
+                        </template>
+                    </section>
+                </template>
+            </template>
+
+            <!-- ================================================== Transactions and Refunds -->
+            <template if:true={hasRows}>
+                <div class="pf-mp-card">
+                    <div class="pf-mp-card-head">
+                        <span class="pf-mp-card-title">{listTitle}</span>
+                        <template if:true={showFilters}>
+                            <template for:each={filters} for:item="f">
+                                <button key={f.key} type="button" class={f.cls} data-filter={f.key}
+                                        aria-pressed={f.pressed} onclick={handleFilter}>
+                                    {f.label}
+                                </button>
+                            </template>
+                        </template>
+                    </div>
+
+                    <div class="pf-mp-thead" aria-hidden="true">
+                        <span class="pf-mp-th">Reference</span>
+                        <span class="pf-mp-th">Merchant</span>
+                        <span class="pf-mp-th">Date</span>
+                        <span class="pf-mp-th pf-mp-th-r">Amount</span>
+                        <span class="pf-mp-th">Status</span>
                     </div>
 
                     <ul class="pf-mp-list">
-                        <template for:each={plan.instalmentRows} for:item="emi">
-                            <li class="pf-mp-row" key={emi.key}>
+                        <template for:each={visibleRows} for:item="row">
+                            <li class="pf-mp-row" key={row.key}>
                                 <div class="pf-mp-main">
-                                    <span class="pf-mp-ref">{emi.label}</span>
+                                    <span class="pf-mp-ref">{row.reference}</span>
                                 </div>
-
-                                <span class="pf-mp-amount">{emi.amountText}</span>
-
-                                <span class={emi.statusClass}>{emi.status}</span>
-
-                                <template if:true={emi.canPay}>
-                                    <button type="button" class="pf-mp-pay" data-token={emi.token}
-                                            data-number={emi.number} onclick={handlePayInstalment}>
-                                        Pay
-                                    </button>
-                                </template>
+                                <span class="pf-mp-cellt">{row.merchantName}</span>
+                                <span class="pf-mp-date">{row.paidOnText}</span>
+                                <span class="pf-mp-amount">{row.amountText}</span>
+                                <span class={row.statusClass}>{row.status}</span>
+                                <span class="pf-mp-meta">{row.metaText}</span>
                             </li>
                         </template>
                     </ul>
-
-                    <template if:true={plan.settled}>
-                        <p class="pf-mp-quiet">Every instalment on this plan is paid.</p>
-                    </template>
-                    <template if:true={plan.stale}>
-                        <p class="pf-mp-quiet">
-                            This plan's payment link is no longer open. Ask the sender for a new one to
-                            settle what is left.
-                        </p>
-                    </template>
-                </section>
+                </div>
             </template>
-        </template>
 
-        <template if:true={showEmpty}>
-            <div class="pf-mp-empty">
-                <strong>{emptyTitle}</strong>
-                <span>{emptyBody}</span>
-            </div>
-        </template>
-
-        <template if:true={hasRows}>
-            <!-- A list, not a table: one payment is one thing, and it has to hold up on a phone. -->
-            <ul class="pf-mp-list">
-                <template for:each={visibleRows} for:item="row">
-                    <li class="pf-mp-row" key={row.key}>
-                        <div class="pf-mp-main">
-                            <span class="pf-mp-ref">{row.reference}</span>
-                            <span class="pf-mp-meta">{row.metaText}</span>
-                        </div>
-
-                        <span class="pf-mp-amount">{row.amountText}</span>
-
-                        <span class={row.statusClass}>{row.status}</span>
-                    </li>
-                </template>
-            </ul>
-        </template>
+            <template if:true={showEmpty}>
+                <div class="pf-mp-empty">
+                    <strong>{emptyTitle}</strong>
+                    <span>{emptyBody}</span>
+                </div>
+            </template>
+        </div>
     </div>
 </template>

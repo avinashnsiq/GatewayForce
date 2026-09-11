@@ -1,0 +1,97 @@
+{
+  "info": {
+    "name": "GatewayForce - dynamic payment webhook",
+    "description": "One endpoint, any gateway. Set the collection variables instanceUrl and accessToken (sf org display --json) before running. See docs/dynamic-webhook.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "instanceUrl",
+      "value": "https://YOUR_MY_DOMAIN.my.salesforce.com",
+      "description": "result.instanceUrl from: sf org display --json"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "description": "result.accessToken from: sf org display --json"
+    },
+    {
+      "key": "gatewayKey",
+      "value": "stripe",
+      "description": "The Webhook_Gateway__mdt.Gateway_Key__c to post to. Change it to post as another gateway."
+    },
+    {
+      "key": "stripeEventId",
+      "value": "evt_3QbFakeEventId0001",
+      "description": "Replace with a REAL test-mode event id (stripe events list --limit 1) to get past verification."
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
+  },
+  "item": [
+    {
+      "name": "1. Stripe - payment_intent.succeeded",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{instanceUrl}}/services/apexrest/gatewayforce/webhook/v2/{{gatewayKey}}",
+          "host": ["{{instanceUrl}}"],
+          "path": ["services", "apexrest", "gatewayforce", "webhook", "v2", "{{gatewayKey}}"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id\": \"{{stripeEventId}}\",\n  \"object\": \"event\",\n  \"api_version\": \"2024-06-20\",\n  \"created\": 1757500000,\n  \"type\": \"payment_intent.succeeded\",\n  \"livemode\": false,\n  \"data\": {\n    \"object\": {\n      \"id\": \"pi_3QbFakePaymentIntent01\",\n      \"object\": \"payment_intent\",\n      \"amount\": 200000,\n      \"amount_received\": 200000,\n      \"currency\": \"usd\",\n      \"status\": \"succeeded\",\n      \"created\": 1757500000,\n      \"payment_method_types\": [\"card\"],\n      \"description\": \"Invoice 1042\",\n      \"metadata\": { \"payment_request\": \"PR-02797\" }\n    }\n  }\n}"
+        },
+        "description": "The worked example. With a fabricated event id this returns 200 not_verified - Stripe deliveries are verified by asking Stripe, not by trusting the body, so a made-up id resolves to nothing. Put a real test-mode id in the stripeEventId variable to see it route and write."
+      }
+    },
+    {
+      "name": "2. Unknown gateway - expect 404",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{instanceUrl}}/services/apexrest/gatewayforce/webhook/v2/nosuchgateway",
+          "host": ["{{instanceUrl}}"],
+          "path": ["services", "apexrest", "gatewayforce", "webhook", "v2", "nosuchgateway"]
+        },
+        "body": { "mode": "raw", "raw": "{\"id\":\"evt_1\",\"type\":\"anything\"}" },
+        "description": "No active Webhook_Gateway__mdt for this URL segment. Refused without being recorded - an endpoint that filed deliveries for gateways it does not serve would be a free disk-filler."
+      }
+    },
+    {
+      "name": "3. Unreadable body - expect 400",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{instanceUrl}}/services/apexrest/gatewayforce/webhook/v2/{{gatewayKey}}",
+          "host": ["{{instanceUrl}}"],
+          "path": ["services", "apexrest", "gatewayforce", "webhook", "v2", "{{gatewayKey}}"]
+        },
+        "body": { "mode": "raw", "raw": "this is not json" },
+        "description": "Not a JSON object. The one shape the event reader cannot make sense of."
+      }
+    },
+    {
+      "name": "4. Another gateway's shape - Razorpay",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": {
+          "raw": "{{instanceUrl}}/services/apexrest/gatewayforce/webhook/v2/razorpay",
+          "host": ["{{instanceUrl}}"],
+          "path": ["services", "apexrest", "gatewayforce", "webhook", "v2", "razorpay"]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"entity\": \"event\",\n  \"event\": \"payment.captured\",\n  \"created_at\": 1757500000,\n  \"payload\": {\n    \"payment\": {\n      \"entity\": {\n        \"id\": \"pay_RaZoRpAyExAmPlE\",\n        \"amount\": 200000,\n        \"currency\": \"INR\",\n        \"status\": \"captured\",\n        \"method\": \"upi\",\n        \"created_at\": 1757500000\n      }\n    }\n  }\n}"
+        },
+        "description": "Nothing like Stripe's shape - the id is at payload.payment.entity.id, the type is at event, the subject is at payload.payment.entity. It 404s until a Webhook_Gateway__mdt row with those paths exists, and works the moment one does. No code changes either way. This request is here to be run twice: once before adding the row, once after."
+      }
+    }
+  ]
+}

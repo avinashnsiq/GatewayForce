@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>One payment gateway the dynamic webhook endpoint accepts deliveries from. Adding a gateway is a row here plus a verifier class - never an edit to PayForceWebhookRouter, which reads every one of these values rather than knowing any of them.</description>
+    <label>Webhook Gateway</label>
+    <pluralLabel>Webhook Gateways</pluralLabel>
+    <visibility>Public</visibility>
+</CustomObject>

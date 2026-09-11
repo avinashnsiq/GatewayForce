@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Stop_On_Error__c</fullName>
+    <description>When this route fails, abandon the routes after it rather than continuing. Off by default: one handler failing is not usually a reason for the rest not to run.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Stop On Error</label>
+    <defaultValue>false</defaultValue>
+    <type>Checkbox</type>
+    <unique>false</unique>
+</CustomField>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Value_Type__c</fullName>
+    <description>How to read the value: Text, Decimal, Cents (minor units, divided by 100), Integer, Boolean, Date, DateTime, UnixSeconds, or Json to store the subtree as text. Blank is Text.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Value Type</label>
+    <length>40</length>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

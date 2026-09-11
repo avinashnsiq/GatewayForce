@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Gateway_Key__c</fullName>
+    <description>Which gateway this route belongs to - matches Webhook_Gateway__mdt.Gateway_Key__c. A plain key rather than a metadata relationship so a route can be deployed before or after its gateway without the two having to land together.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Gateway Key</label>
+    <length>80</length>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

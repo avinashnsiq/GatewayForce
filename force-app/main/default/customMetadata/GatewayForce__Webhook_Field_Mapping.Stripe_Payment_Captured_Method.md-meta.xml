@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <label>Stripe captured - method</label>
+    <protected>false</protected>
+    <values>
+        <field>Route_Name__c</field>
+        <value xsi:type="xsd:string">Stripe_Payment_Captured</value>
+    </values>
+    <values>
+        <field>Source_Path__c</field>
+        <value xsi:type="xsd:string">payment_method_types.0</value>
+    </values>
+    <values>
+        <field>Target_Field__c</field>
+        <value xsi:type="xsd:string">Payment_Method_Type__c</value>
+    </values>
+    <values>
+        <field>Value_Type__c</field>
+        <value xsi:type="xsd:string">Text</value>
+    </values>
+    <values>
+        <field>Default_Value__c</field>
+        <value xsi:type="xsd:string">Credit Card</value>
+    </values>
+    <values>
+        <field>Is_Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+</CustomMetadata>

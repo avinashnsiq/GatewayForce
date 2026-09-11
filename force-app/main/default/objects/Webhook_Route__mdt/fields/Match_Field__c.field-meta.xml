@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Match_Field__c</fullName>
+    <description>API name of the field that decides insert from update: a row whose Match_Field__c already holds the incoming value is updated, not duplicated. Usually an External Id carrying the gateway's own identifier. Blank always inserts.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Match Field</label>
+    <length>255</length>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

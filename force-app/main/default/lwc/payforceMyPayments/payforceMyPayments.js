@@ -24,6 +24,29 @@ import getMyEmiPlans from '@salesforce/apex/PayForceMyPaymentsController.getMyEm
 /** A payment belongs on the Refunds tab once money has been asked for or sent back. */
 const REFUND_STATUSES = new Set(['Refunded', 'Partly refunded', 'Refund requested']);
 
+/**
+ * The rail. Icons come from payforceIcon's 24x24 stroke set, so they match the merchant console's.
+ *
+ * "Overview" and "Instalments" rather than "Home" and "EMI": the rail is a list of sections, and a
+ * section called Home inside a page that is already home says nothing, while EMI sat oddly beside
+ * a heading that reads "Your instalment plans". The keys are untouched - `emi` is still `emi`
+ * everywhere in this file and in the checkout's c__emi parameter.
+ */
+const NAV = [
+    { key: 'home', label: 'Overview', icon: 'gauge' },
+    { key: 'transactions', label: 'Transactions', icon: 'receipt' },
+    { key: 'emi', label: 'Instalments', icon: 'wallet' },
+    { key: 'refunds', label: 'Refunds', icon: 'rotateLeft' }
+];
+
+/** The status chips over the transactions table. Refunded covers all three refund states. */
+const FILTERS = [
+    { key: 'all', label: 'All' },
+    { key: 'completed', label: 'Completed' },
+    { key: 'authorized', label: 'Authorized' },
+    { key: 'refunded', label: 'Refunded' }
+];
+
 export default class PayforceMyPayments extends LightningElement {
     /**
      * Where the Pay button sends the payer. A design attribute for the same reason
@@ -41,14 +64,17 @@ export default class PayforceMyPayments extends LightningElement {
     emiError;
 
     /**
-     * Which of the three views is showing.
+     * Which of the four sections the rail is showing.
      *
-     * Tabs inside this component rather than three site pages, deliberately. All three read the one
-     * payer-scoped Apex call that is already loaded, so switching costs nothing and adds no route,
-     * no navigation menu, and no second place for the scoping to be got wrong. Home is the default
-     * because it is where the checkout returns the payer to.
+     * Sections inside this component rather than four site pages, deliberately. They all read the
+     * two payer-scoped Apex calls that are already loaded, so switching costs nothing and adds no
+     * route, no navigation menu, and no second place for the scoping to be got wrong. Overview is
+     * the default because it is where the checkout returns the payer to.
      */
     tab = 'home';
+
+    /** Which status chip is pressed on the transactions table. Reset whenever a section is opened. */
+    statusFilter = 'all';
 
     /** The reference from the redirect, if the payer has just come back from paying. */
     justPaid;
@@ -114,6 +140,13 @@ export default class PayforceMyPayments extends LightningElement {
         });
 
         const paidCount = instalments.filter((i) => i.paid).length;
+        const months = Number(plan.months) || instalments.length;
+        // The first instalment that is both unpaid and payable - what Overview offers a button for.
+        const next = instalments.find((i) => i.canPay);
+        const termsText = plan.noCost
+            ? `${plan.months} months, No-Cost EMI`
+            : `${plan.months} months at ${this.trimRate(plan.interestRate)}% a year`;
+
         return {
             ...plan,
             key: plan.requestId,
@@ -121,10 +154,17 @@ export default class PayforceMyPayments extends LightningElement {
             totalText: this.money(plan.totalPayable, plan.currencyCode),
             dueText: this.money(plan.amountDue, plan.currencyCode),
             progressText: `${paidCount} of ${plan.months} paid`,
-            termsText: plan.noCost
-                ? `${plan.months} months, No-Cost EMI`
-                : `${plan.months} months at ${this.trimRate(plan.interestRate)}% a year`,
+            termsText,
             metaText: [plan.merchantName, plan.reference].filter((p) => p).join(' \u00b7 '),
+            summaryText: [plan.merchantName, termsText].filter((p) => p).join(' \u00b7 '),
+            /*
+             * The progress text as a shape. A payer holding two plans compares them by glancing
+             * down the meters; reading "1 of 3 paid" twice is work the eye should not have to do.
+             */
+            meterStyle: `width: ${months ? Math.round((paidCount / months) * 100) : 0}%`,
+            hasNextPay: Boolean(next),
+            nextPayNumber: next ? next.number : '',
+            nextPayLabel: next ? `Pay EMI ${next.number}` : '',
             settled: plan.amountDue === 0,
             // Stale link, but money still owed: say so rather than showing dead buttons.
             stale: plan.amountDue > 0 && plan.payable !== true
@@ -219,19 +259,33 @@ export default class PayforceMyPayments extends LightningElement {
         }
     }
 
-    // ---------------------------------------------------------------- the three tabs
+    // ---------------------------------------------------------------- the rail
 
     get isHome() {
         return this.tab === 'home';
     }
 
     get tabs() {
-        return [
-            { key: 'home', label: 'Home', cls: this.tabClass('home') },
-            { key: 'transactions', label: 'Transactions', cls: this.tabClass('transactions') },
-            { key: 'emi', label: 'EMI', cls: this.tabClass('emi') },
-            { key: 'refunds', label: 'Refunds', cls: this.tabClass('refunds') }
-        ];
+        return NAV.map((n) => ({
+            ...n,
+            cls: this.tab === n.key ? 'pf-mp-nav-item pf-mp-nav-on' : 'pf-mp-nav-item',
+            current: this.tab === n.key ? 'page' : 'false',
+            showBadge: n.key === 'emi' && this.unpaidCount > 0,
+            badge: String(this.unpaidCount)
+        }));
+    }
+
+    /**
+     * What the rail's badge counts: instalments still to pay, across every plan.
+     *
+     * On the rail rather than inside the section, because it is the one number on this page a payer
+     * needs before they have decided where to look.
+     */
+    get unpaidCount() {
+        return this.emiPlans.reduce(
+            (n, p) => n + p.instalmentRows.filter((i) => !i.paid).length,
+            0
+        );
     }
 
     get isEmi() {
@@ -250,19 +304,53 @@ export default class PayforceMyPayments extends LightningElement {
         return this.isEmi && !this.emiLoaded;
     }
 
-    tabClass(key) {
-        return this.tab === key ? 'pf-mp-tab pf-mp-tab-on' : 'pf-mp-tab';
-    }
-
     handleTab(event) {
         this.tab = event.currentTarget.dataset.tab;
+        // Opening a section should show all of it. A chip left pressed from last time is a trap.
+        this.statusFilter = 'all';
     }
 
-    /** Transactions is everything. Refunds is the subset money has come back on, or been asked for. */
+    get filters() {
+        return FILTERS.map((f) => ({
+            ...f,
+            cls: this.statusFilter === f.key ? 'pf-mp-chip pf-mp-chip-on' : 'pf-mp-chip',
+            pressed: this.statusFilter === f.key ? 'true' : 'false'
+        }));
+    }
+
+    /* Refunds is already a filtered view; a second row of filters over it would only subtract. */
+    get showFilters() {
+        return this.tab === 'transactions' && this.rows.length > 0;
+    }
+
+    handleFilter(event) {
+        this.statusFilter = event.currentTarget.dataset.filter;
+    }
+
+    get filtered() {
+        return this.tab === 'transactions' && this.statusFilter !== 'all';
+    }
+
+    /**
+     * Transactions is everything. Refunds is the subset money has come back on, or been asked for.
+     * The chips then narrow Transactions further, and only Transactions.
+     */
     get visibleRows() {
-        return this.tab === 'refunds'
-            ? this.rows.filter((r) => r.refundStatus || REFUND_STATUSES.has(r.status))
-            : this.rows;
+        const scoped =
+            this.tab === 'refunds'
+                ? this.rows.filter((r) => r.refundStatus || REFUND_STATUSES.has(r.status))
+                : this.rows;
+
+        if (!this.filtered) {
+            return scoped;
+        }
+        if (this.statusFilter === 'refunded') {
+            return scoped.filter((r) => REFUND_STATUSES.has(r.status));
+        }
+        if (this.statusFilter === 'completed') {
+            return scoped.filter((r) => r.status === 'Completed');
+        }
+        return scoped.filter((r) => r.status === 'Authorized');
     }
 
     get hasRows() {
@@ -275,6 +363,28 @@ export default class PayforceMyPayments extends LightningElement {
 
     get showHomeEmpty() {
         return this.loaded && !this.error && this.isHome && this.rows.length === 0;
+    }
+
+    /* The instalment sections have their own loading line; two at once reads as two failures. */
+    get showLoading() {
+        return !this.loaded && !this.isEmi;
+    }
+
+    /** Overview shows the newest few. The whole list is one rail click away under Transactions. */
+    get homeRows() {
+        return this.rows.slice(0, 6);
+    }
+
+    get hasHomeRows() {
+        return this.isHome && this.rows.length > 0;
+    }
+
+    get hasHomePlans() {
+        return this.isHome && this.emiPlans.length > 0;
+    }
+
+    get listTitle() {
+        return this.tab === 'refunds' ? 'Refund requests' : 'All activity';
     }
 
     get headTitle() {
@@ -300,10 +410,17 @@ export default class PayforceMyPayments extends LightningElement {
     }
 
     get emptyTitle() {
+        // A filter that matches nothing is not an account with nothing in it - say which it is.
+        if (this.filtered) {
+            return 'Nothing with that status';
+        }
         return this.tab === 'refunds' ? 'No refunds yet' : 'No payments yet';
     }
 
     get emptyBody() {
+        if (this.filtered) {
+            return 'None of your payments is at that stage. Pick All to see the rest.';
+        }
         return this.tab === 'refunds'
             ? 'A refund appears here once you ask for one.'
             : 'A payment appears here as soon as one of your payment links is paid.';
@@ -327,15 +444,18 @@ export default class PayforceMyPayments extends LightningElement {
         });
         const main = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
         const inMain = this.rows.filter((r) => (r.currencyCode || 'USD') === main);
+        /*
+         * Authorized means the card is held but the money has not been taken yet. Counting that as
+         * paid would tell the payer something that is not true of their bank balance, so it gets
+         * its own cell instead of being folded into the total.
+         */
+        const awaiting = this.rows.filter((r) => r.status === 'Authorized').length;
 
         return {
             count: this.rows.length,
-            /*
-             * Authorized means the card is held but the money has not been taken yet. Counting that
-             * as paid would tell the payer something that is not true of their bank balance, so it
-             * gets its own tile instead of being folded into the total.
-             */
-            awaiting: this.rows.filter((r) => r.status === 'Authorized').length,
+            awaiting,
+            // Amber only when there is something waiting; a coloured zero is an alarm about nothing.
+            awaitingClass: awaiting > 0 ? 'pf-mp-cell-n pf-mp-cell-wait' : 'pf-mp-cell-n',
             totalText: this.money(inMain.reduce((sum, r) => sum + (r.amount || 0), 0), main),
             refundedText: this.money(inMain.reduce((sum, r) => sum + (r.refundedAmount || 0), 0), main),
             mixed: Object.keys(counts).length > 1,

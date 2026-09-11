@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Verifier_Class__c</fullName>
+    <description>Apex class implementing PayForceWebhookVerifier that decides whether a delivery is genuine. Each gateway proves itself its own way - a callback for Stripe, an HMAC header for others - so the strategy is named here rather than branched on in the router.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Verifier Class</label>
+    <length>255</length>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

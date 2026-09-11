@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Event_Id_Path__c</fullName>
+    <description>Dotted path to the gateway's own id for this delivery, e.g. id, or event.id. It is what makes a retry recognisable as the same event, so a gateway that omits one cannot be deduped.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Event Id Path</label>
+    <length>255</length>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

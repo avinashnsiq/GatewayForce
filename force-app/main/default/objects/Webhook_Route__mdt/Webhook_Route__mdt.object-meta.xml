@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>What to do about one kind of event from one gateway. A new event type is a row here; a new kind of work is a handler class named by one. Several routes may match a single delivery, and all of them run, in Sequence order.</description>
+    <label>Webhook Route</label>
+    <pluralLabel>Webhook Routes</pluralLabel>
+    <visibility>Public</visibility>
+</CustomObject>
