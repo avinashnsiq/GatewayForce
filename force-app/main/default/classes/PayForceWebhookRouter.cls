@@ -20,8 +20,9 @@
  *   2. Verify, by the gateway's own strategy. See PayForceWebhookVerifier on why this is a class
  *      name in configuration rather than a branch here.
  *   3. Parse, using the gateway's paths.
- *   4. Record, and stop if the id has been seen before. Gateways retry until they get a 2xx and
- *      will deliver the same event twice regardless; the ledger is what makes that harmless.
+ *   4. Record, and stop if this event has already been dealt with. Gateways retry until they get a
+ *      2xx and will deliver the same event twice regardless; the ledger is what makes that harmless.
+ *      A delivery that FAILED is not "dealt with" and is let through again - see step 4 in the body.
  *   5. Route: every matching route, in order, each in its own try.
  *
  * WHY IT ANSWERS 200 ONCE THE DELIVERY IS REAL
@@ -104,21 +105,47 @@ global without sharing class PayForceWebhookRouter {
             return;
         }
 
-        // ---------------------------------------------------------------- 4. seen it before?
-        if (String.isNotBlank(event.eventId) && alreadySeen(event.eventId)) {
+        /*
+         * ---------------------------------------------------------------- 4. seen it before?
+         *
+         * A delivery that was processed is refused. A delivery that FAILED is not: it is let
+         * through and its row reused.
+         *
+         * The distinction is load bearing and was missing at first. A handler failing - a restricted
+         * picklist rejecting a gateway's vocabulary, say - left a ledger row behind, and every retry
+         * of that event then answered "duplicate" before any handler ran. The payment could never
+         * land, and the only way out was deleting the row by hand. "We have seen this id" and "this
+         * event has been dealt with" are not the same statement, and only the second is a reason to
+         * stop.
+         *
+         * The row is reused rather than added to, because External_Event_Id__c identifies the
+         * delivery: a second row for one event would either be refused by a unique index or leave
+         * two rows disagreeing about what happened.
+         */
+        Webhook_Event__c ledger = ledgerFor(event.eventId);
+        if (ledger != null && ledger.Processing_Status__c != STATUS_FAILED) {
             reply(response, 200, 'duplicate', 'Already processed.');
             return;
         }
 
-        Webhook_Event__c ledger = new Webhook_Event__c(
-            External_Event_Id__c = truncate(event.eventId, ID_MAX),
-            Event_Type__c = 'Other',
-            Raw_Payload__c = truncate(trustedBody, PAYLOAD_MAX),
-            Received_Date__c = System.now(),
-            Signature_Valid__c = true,
-            Processing_Status__c = STATUS_RECEIVED
-        );
-        insertLedger(ledger);
+        if (ledger == null) {
+            ledger = new Webhook_Event__c(
+                External_Event_Id__c = truncate(event.eventId, ID_MAX),
+                Event_Type__c = 'Other',
+                Raw_Payload__c = truncate(trustedBody, PAYLOAD_MAX),
+                Received_Date__c = System.now(),
+                Signature_Valid__c = true,
+                Processing_Status__c = STATUS_RECEIVED
+            );
+            insertLedger(ledger);
+        } else {
+            // A retry of something that failed. The payload is refreshed too - the verifier just
+            // fetched the gateway's current copy, which may differ from the one that failed.
+            ledger.Raw_Payload__c = truncate(trustedBody, PAYLOAD_MAX);
+            ledger.Received_Date__c = System.now();
+            ledger.Processing_Status__c = STATUS_RECEIVED;
+            ledger.Processing_Error__c = null;
+        }
 
         // ---------------------------------------------------------------- 5. do the work
         List<Webhook_Route__mdt> routes = PayForceWebhookConfig.routesFor(gatewayKey, event.eventType);
@@ -256,8 +283,26 @@ global without sharing class PayForceWebhookRouter {
     // THE LEDGER
     // ================================================================================
 
-    private static Boolean alreadySeen(String eventId) {
-        return [SELECT COUNT() FROM Webhook_Event__c WHERE External_Event_Id__c = :eventId LIMIT 1] > 0;
+    /**
+     * The delivery already on file for this event id, or null.
+     *
+     * Returns the row rather than a boolean because the caller needs its status: a processed
+     * delivery stops here, a failed one is retried through the same row. A blank event id - a
+     * gateway that publishes none - always returns null, so those deliveries are never deduped and
+     * never blocked by each other.
+     */
+    private static Webhook_Event__c ledgerFor(String eventId) {
+        if (String.isBlank(eventId)) {
+            return null;
+        }
+        List<Webhook_Event__c> found = [
+            SELECT Id, Processing_Status__c, Raw_Payload__c, Received_Date__c, Processing_Error__c
+            FROM Webhook_Event__c
+            WHERE External_Event_Id__c = :eventId
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+        return found.isEmpty() ? null : found[0];
     }
 
     /**

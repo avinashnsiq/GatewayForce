@@ -452,4 +452,63 @@ private class PayForceWebhookRouterTest {
         Assert.isNull(PayForceWebhookEvent.parse('acme', '[1,2,3]', acmeGateway(true, null)));
         Assert.isNull(PayForceWebhookEvent.parse('acme', null, acmeGateway(true, null)));
     }
+
+    /**
+     * A delivery that failed can be delivered again. A delivery that succeeded cannot.
+     *
+     * The first version of this router deduped on the id alone, so a handler failing left a row
+     * that refused every retry of that event - the work could never be completed, and the only way
+     * out was deleting the row by hand. Caught by a restricted picklist rejecting a gateway's own
+     * vocabulary, which is exactly the kind of failure a retry is supposed to be able to follow.
+     */
+    @IsTest
+    static void afailedDeliveryCanBeRetriedWhereAProcessedOneCannot() {
+        configure(
+            new List<Webhook_Gateway__mdt>{ acmeGateway(true, AlwaysTrusts.class.getName()) },
+            new List<Webhook_Route__mdt>{ acmeRoute('settlement.completed', Exploder.class.getName()) },
+            new List<Webhook_Field_Mapping__mdt>()
+        );
+
+        Test.startTest();
+        // First delivery: the handler throws, and the row is left Failed.
+        post('acme', acmeBody('evt_retry_me', 'settlement.completed'));
+        PayForceWebhookRouter.handle();
+        Assert.areEqual('handled_with_errors', (String) replyBody().get('status'));
+        Assert.areEqual(1, calls);
+
+        // Same event again: let through, because nothing has been dealt with yet.
+        post('acme', acmeBody('evt_retry_me', 'settlement.completed'));
+        PayForceWebhookRouter.handle();
+        Assert.areEqual('handled_with_errors', (String) replyBody().get('status'),
+            'A failed delivery is retried, not refused as a duplicate.');
+        Assert.areEqual(2, calls, 'The handler got its second chance.');
+
+        // One row for the event, however many attempts it took.
+        Assert.areEqual(
+            1,
+            [SELECT COUNT() FROM Webhook_Event__c WHERE External_Event_Id__c = 'evt_retry_me'],
+            'The row is reused - External_Event_Id__c identifies the delivery, not the attempt.'
+        );
+        Test.stopTest();
+    }
+
+    /** And the row a successful delivery leaves behind still stops the next one. */
+    @IsTest
+    static void aProcessedDeliveryStillRefusesARetry() {
+        configure(
+            new List<Webhook_Gateway__mdt>{ acmeGateway(true, AlwaysTrusts.class.getName()) },
+            new List<Webhook_Route__mdt>{ acmeRoute('settlement.completed', Recorder.class.getName()) },
+            new List<Webhook_Field_Mapping__mdt>()
+        );
+
+        Test.startTest();
+        post('acme', acmeBody('evt_done', 'settlement.completed'));
+        PayForceWebhookRouter.handle();
+        post('acme', acmeBody('evt_done', 'settlement.completed'));
+        PayForceWebhookRouter.handle();
+        Test.stopTest();
+
+        Assert.areEqual('duplicate', (String) replyBody().get('status'));
+        Assert.areEqual(1, calls, 'Ran once, because the first attempt actually dealt with it.');
+    }
 }
