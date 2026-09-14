@@ -123,47 +123,42 @@
                                 <span class={secretsBadge.cls}>{secretsBadge.text}</span>
                             </header>
 
-                            <div class="pf-form-grid">
-                                <template for:each={credentialSlots} for:item="slot">
-                                    <div class="pf-field pf-field-secret" key={slot.key}>
-                                        <label for={slot.inputId}>
-                                            {slot.label}
-                                            <span class={slot.stateCls}>{slot.stateText}</span>
-                                        </label>
-                                        <div class="pf-secret-input">
-                                            <input id={slot.inputId} type={secretInputType} data-field={slot.key}
-                                                   autocomplete="off" spellcheck="false"
-                                                   placeholder={slot.placeholder} value={slot.value}
-                                                   oninput={handleSecretField} disabled={busy} />
-                                            <button class="pf-secret-eye" type="button" onclick={handleToggleSecretVisibility}
-                                                    title={secretToggleLabel} aria-label={secretToggleLabel}>
-                                                <c-payforce-icon name={secretToggleIcon} size="14"></c-payforce-icon>
-                                            </button>
+                            <template if:false={vaultOpen}>
+                                <p class="pf-help">Choose Sandbox or Production above to add keys for that environment.</p>
+                            </template>
+
+                            <template if:true={vaultOpen}>
+                                <div class="pf-form-grid">
+                                    <template for:each={credentialSlots} for:item="slot">
+                                        <div class="pf-field pf-field-secret" key={slot.key}>
+                                            <label for={slot.inputId}>
+                                                {slot.label}
+                                                <span class={slot.stateCls}>{slot.stateText}</span>
+                                            </label>
+                                            <div class="pf-secret-input">
+                                                <input id={slot.inputId} type={secretInputType} data-field={slot.key}
+                                                       autocomplete="off" spellcheck="false"
+                                                       placeholder={slot.placeholder} value={slot.value}
+                                                       oninput={handleSecretField} disabled={busy} />
+                                                <button class="pf-secret-eye" type="button" onclick={handleToggleSecretVisibility}
+                                                        title={secretToggleLabel} aria-label={secretToggleLabel}>
+                                                    <c-payforce-icon name={secretToggleIcon} size="14"></c-payforce-icon>
+                                                </button>
+                                            </div>
+                                            <span class="pf-field-hint">{slot.hint}</span>
                                         </div>
-                                        <span class="pf-field-hint">{slot.hint}</span>
+                                    </template>
+                                </div>
+
+                                <!-- <p class="pf-field-hint">Typed keys are stored when you use Test connection, Save, or Save &amp; Continue below.</p> -->
+
+                                <template if:true={hasStoredSecrets}>
+                                    <div class="pf-vault-actions">
+                                        <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleClearSecrets}
+                                                disabled={busy}>Remove stored keys</button>
                                     </div>
                                 </template>
-                            </div>
-
-                            <p class="pf-secret-note">
-                                <c-payforce-icon name="shield" size="13"></c-payforce-icon>
-                                What you type goes straight into the encrypted credential store behind
-                                <b>{namedCredentialValue}</b> &mdash; never onto a record, a report, an export or a
-                                debug log. Salesforce never gives a stored secret back, so
-                                <b>saving writes exactly these three boxes</b>: retype the ones you want to keep,
-                                and anything left blank is removed.
-                            </p>
-
-                            <div class="pf-vault-actions">
-                                <button class="pf-btn pf-btn-primary pf-btn-sm" onclick={handleSaveSecrets}
-                                        disabled={cannotSaveSecrets}>
-                                    <c-payforce-icon name="shield" size="13"></c-payforce-icon>{saveSecretsLabel}
-                                </button>
-                                <template if:true={hasStoredSecrets}>
-                                    <button class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleClearSecrets}
-                                            disabled={busy}>Remove stored keys</button>
-                                </template>
-                            </div>
+                            </template>
                         </section>
 
                         <p class="pf-conn-state">
@@ -219,6 +214,21 @@
                 <div class="pf-sec-head">
                     <span class="pf-sec-n">{siteSection.number}</span>
                     <span class="pf-sec-name">Site Setup</span>
+                    <span class="pf-info-tip">
+                        <button type="button" class="pf-info-trigger"
+                                aria-label="Why an Experience Site is needed" aria-describedby="site-setup-info">
+                            <c-payforce-icon name="info" size="14"></c-payforce-icon>
+                        </button>
+                        <span class="pf-info-bubble" role="tooltip" id="site-setup-info">
+                            <b>Why an Experience Site?</b> It hosts your public checkout pages and the secure
+                            Community Portal your members sign into — guests pay here without logging in, and
+                            members reach their payment history and settings through the same site.
+                            <br/><br/>
+                            <b>How it's used:</b> name the site and set its URL below, pick the Business Profile
+                            and currency payers see, then GatewayForce publishes the checkout and portal
+                            experiences to that site once the rest of setup is complete.
+                        </span>
+                    </span>
                     <span class="pf-sec-sum">{siteSection.summary}</span>
                     <span class={siteSection.pillCls}>{siteSection.pillText}</span>
                 </div>
@@ -811,7 +821,7 @@
                             <!-- ===== live preview ===== -->
                             <div class="pf-preview-col">
                                 <p class="pf-preview-eyebrow">
-                                    <c-payforce-icon name="chartLine" size="12"></c-payforce-icon>Live Community Portal preview
+                                    <c-payforce-icon name="chartLine" size="12"></c-payforce-icon>Live Portal preview
                                     <button class="pf-btn pf-btn-ghost pf-btn-sm pf-preview-open" type="button"
                                             onclick={handleOpenFullPreview}>
                                         <c-payforce-icon name="chartLine" size="12"></c-payforce-icon>Preview

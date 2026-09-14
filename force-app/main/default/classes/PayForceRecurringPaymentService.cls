@@ -321,8 +321,26 @@ public with sharing class PayForceRecurringPaymentService {
         String deliveredUrl = session.url;
         if (communitySite != null) {
             String siteBase = normalizedSiteBase(communitySite.Site_URL__c);
-            deliveredUrl = siteBase + COMMUNITY_LANDING_PATH + '?' +
-                'id=' + EncodingUtil.urlEncode(String.valueOf(request.Id), 'UTF-8') + '&' +
+            /*
+             * id names the record the payer is paying FOR - the same thing
+             * PayForceLinkService.linkQuery puts there, and the same thing that lands in
+             * Payment_Request__c.Related_Record_Id__c a few lines above.
+             *
+             * It used to carry request.Id instead, which is a different record entirely.
+             * payforceCheckout compares the id in the address against the context's
+             * relatedRecordId and refuses the page when they disagree - deliberately, since a
+             * mismatch means the address was edited. So every recurring link raised FROM a record
+             * arrived at "This payment link is not valid." after the payer had signed in, with a
+             * link the server considered perfectly good. Only links raised from the app page
+             * survived, because those have no related record for the guard to compare against.
+             *
+             * Omitted entirely when there is no record, exactly as linkQuery omits it: absent is
+             * what the guard reads as "nothing claimed", and an empty id= is not the same thing.
+             */
+            String recordQuery = (recordId == null)
+                ? ''
+                : 'id=' + EncodingUtil.urlEncode(String.valueOf(recordId), 'UTF-8') + '&';
+            deliveredUrl = siteBase + COMMUNITY_LANDING_PATH + '?' + recordQuery +
                 't=' + EncodingUtil.urlEncode(session.sessionId, 'UTF-8') +
                 '&audience=community&kind=recurring';
         }

@@ -397,7 +397,15 @@ export default class PayforceCheckout extends LightningElement {
              * Put the link somewhere the login round trip cannot reach before leaving, because
              * the startURL that carries it back arrives stripped of its query string.
              */
-            stashLink(this.linkToken, this.urlRecordId);
+            /*
+             * All four values, not just the first two. kind is the one that matters: dropped, a
+             * recurring link that came back from login with its query string stripped resolves
+             * with linkKind null, isRecurringLink goes false, and "Pay Securely" mints a fresh
+             * one-time PaymentIntent instead of opening the subscription the payer was sent -
+             * a single charge where they agreed to a standing one. audience travels with it for
+             * the same reason it is stashed on the landing page.
+             */
+            stashLink(this.linkToken, this.urlRecordId, 'community', this.linkKind);
 
             const base = experienceSiteUrl.trim().replace(/\/+$/, '');
             const withScheme = /^https?:\/\//i.test(base) ? base : `https://${base}`;

@@ -1259,6 +1259,7 @@ export default class PayforceConfigHub extends LightningElement {
 
     handleEditGateway() {
         this.editingGateway = true;
+        this.vaultOpen = true;
         this.notice = undefined;
         this.error = undefined;
     }
@@ -1415,6 +1416,11 @@ export default class PayforceConfigHub extends LightningElement {
         );
     }
 
+    /*
+     * A key just typed into the vault has to reach the credential store before a test against it
+     * means anything - otherwise this checks whatever key was already stored, silently ignoring
+     * whatever the admin just pasted in.
+     */
     async handleTestCurrent() {
         const c = this.currentConnection;
         if (!c) {
@@ -1425,6 +1431,12 @@ export default class PayforceConfigHub extends LightningElement {
         this.error = undefined;
         this.notice = undefined;
         try {
+            if (this.typedSecretCount > 0) {
+                await this.saveSecretsCall();
+                this.secretForm = {};
+                this.secretsVisible = false;
+                await refreshApex(this._wiredCredStatus);
+            }
             const result = await testConnection({ gatewayConnectionId: c.id });
             if (result.success) {
                 this.notice = result.message;
@@ -1445,6 +1457,7 @@ export default class PayforceConfigHub extends LightningElement {
         this.editingGateway = true;
         this.gatewayForm = {};
         this.resetSecretEntry();
+        this.vaultOpen = true;
         this.notice = undefined;
         this.error = undefined;
     }
@@ -1459,6 +1472,7 @@ export default class PayforceConfigHub extends LightningElement {
         this.gatewayEnv = event.currentTarget.dataset.value;
         this.gatewayForm = {};
         this.resetSecretEntry();
+        this.vaultOpen = true;
     }
 
     /* A key typed for one gateway must never carry over to the next. */
@@ -1472,10 +1486,18 @@ export default class PayforceConfigHub extends LightningElement {
         this.gatewayForm = { ...this.gatewayForm, [event.target.dataset.field]: event.target.value };
     }
 
+    /*
+     * Save now covers the vault too - there is no separate button down in Keys & secrets any
+     * more, so whatever is typed there has to go out in the same request as the connection
+     * fields, or a key typed here and "Save" clicked would silently vanish with nothing stored.
+     */
     async handleSaveGateway() {
         const c = this.currentConnection;
-        await this.run(
-            saveGatewayConnection({
+        this.busy = true;
+        this.error = undefined;
+        this.notice = undefined;
+        try {
+            await saveGatewayConnection({
                 recordId: c ? c.id : null,
                 merchantId: this.merchantId,
                 name: this.gatewayNameValue,
@@ -1483,10 +1505,24 @@ export default class PayforceConfigHub extends LightningElement {
                 environment: this.gatewayEnv,
                 merchantAccountId: this.merchantAccountValue,
                 namedCredential: this.namedCredentialValue
-            }),
-            'Gateway connection saved.',
-            [this._wiredGateways, this._wiredState]
-        );
+            });
+            const savingSecrets = this.typedSecretCount > 0;
+            if (savingSecrets) {
+                await this.saveSecretsCall();
+                this.secretForm = {};
+                this.secretsVisible = false;
+            }
+            this.notice = savingSecrets ? 'Gateway connection and keys saved.' : 'Gateway connection saved.';
+            await Promise.all(
+                [this._wiredGateways, this._wiredState, savingSecrets ? this._wiredCredStatus : null]
+                    .filter(Boolean)
+                    .map((w) => refreshApex(w))
+            );
+        } catch (e) {
+            this.error = this.readError(e);
+        } finally {
+            this.busy = false;
+        }
         this.gatewayForm = {};
         if (!this.error) {
             this.editingGateway = false;
@@ -1527,6 +1563,8 @@ export default class PayforceConfigHub extends LightningElement {
     credentialStatus;
     secretForm = {};
     secretsVisible = false;
+    /* Closed until Sandbox or Production is clicked at least once for this connection. */
+    vaultOpen = false;
 
     @wire(getCredentialStatus, { gatewayName: '$selectedGateway', environment: '$gatewayEnv' })
     wiredCredentialStatus(result) {
@@ -1554,23 +1592,22 @@ export default class PayforceConfigHub extends LightningElement {
     }
 
     /*
-     * Stripe authenticates with HTTP Basic and reads one value: the secret key. Showing three
-     * boxes there would invite an admin to paste a publishable key into a field nothing sends,
-     * so a Basic gateway is offered only the box it actually uses.
+     * All three boxes are always offered, even for a Basic gateway like Stripe that only ever
+     * reads the secret key - PayForceCredentialService.saveCredentials silently drops the other
+     * two for those gateways, so the hint says so rather than letting a typed value vanish with
+     * no explanation.
      */
     get credentialSlots() {
         const status = this.credentialStatus || {};
-        const slots =
-            status.credentialStyle === 'Basic'
-                ? this.SECRET_SLOTS.filter((slot) => slot.key === 'secretKey')
-                : this.SECRET_SLOTS;
-        return slots.map((slot) => {
+        const basic = status.credentialStyle === 'Basic';
+        return this.SECRET_SLOTS.map((slot) => {
             const stored = status[slot.flag] === true;
+            const unused = basic && slot.key !== 'secretKey';
             return {
                 key: slot.key,
                 inputId: slot.inputId,
                 label: slot.label,
-                hint: slot.hint,
+                hint: unused ? `${slot.hint} Not used by this gateway.` : slot.hint,
                 value: this.secretForm[slot.key] || '',
                 stateCls: stored ? 'pf-secret-state pf-secret-set' : 'pf-secret-state',
                 stateText: stored ? 'Stored' : 'Not set',
@@ -1597,12 +1634,6 @@ export default class PayforceConfigHub extends LightningElement {
     get typedSecretCount() {
         return this.SECRET_SLOTS.filter((slot) => (this.secretForm[slot.key] || '').trim().length > 0).length;
     }
-    get cannotSaveSecrets() {
-        return this.busy || this.typedSecretCount === 0;
-    }
-    get saveSecretsLabel() {
-        return this.hasStoredSecrets ? 'Replace stored keys' : 'Save keys securely';
-    }
 
     handleSecretField(event) {
         this.secretForm = { ...this.secretForm, [event.target.dataset.field]: event.target.value };
@@ -1612,23 +1643,21 @@ export default class PayforceConfigHub extends LightningElement {
         this.secretsVisible = !this.secretsVisible;
     }
 
-    async handleSaveSecrets() {
+    /*
+     * The one place the saveCredentials Apex call is built. handleSaveGateway and
+     * handleTestCurrent both fire it - there is no dedicated save button in the vault any more,
+     * so whichever of those the admin actually clicks is what has to carry a typed key out.
+     */
+    saveSecretsCall() {
         const c = this.currentConnection;
-        await this.run(
-            saveCredentials({
-                connectionId: c ? c.id : null,
-                gatewayName: this.selectedGateway,
-                environment: this.gatewayEnv,
-                apiKey: this.secretForm.apiKey || null,
-                secretKey: this.secretForm.secretKey || null,
-                webhookSecret: this.secretForm.webhookSecret || null
-            }),
-            'Keys stored in the encrypted credential vault.',
-            [this._wiredCredStatus, this._wiredGateways, this._wiredState]
-        );
-        /* Never leave a typed secret sitting in component state. */
-        this.secretForm = {};
-        this.secretsVisible = false;
+        return saveCredentials({
+            connectionId: c ? c.id : null,
+            gatewayName: this.selectedGateway,
+            environment: this.gatewayEnv,
+            apiKey: this.secretForm.apiKey || null,
+            secretKey: this.secretForm.secretKey || null,
+            webhookSecret: this.secretForm.webhookSecret || null
+        });
     }
 
     async handleClearSecrets() {

@@ -1687,7 +1687,16 @@ export default class PayforceGenerateLink extends LightningElement {
             this.dispatchEvent(
                 new ShowToastEvent({
                     title: 'Recurring payment set up',
-                    message: `A Stripe checkout link to start ${figure} billed ${cadence} was sent to ${this.recurringEmail}.${note}`,
+                    /*
+                     * "raised", not "sent to X" - deliveryNote is the only thing that says what
+                     * happened to the email, exactly as the EMI toast above already does it.
+                     *
+                     * Claiming delivery here said it twice on the happy path, because deliveryNote
+                     * on success is literally "Sent to <address>.". Worse, it said it wrongly when
+                     * the send failed: the sentence asserted the link had been sent and the note
+                     * immediately after it explained that it had not.
+                     */
+                    message: `A Stripe checkout link to start ${figure} billed ${cadence} was raised.${note}`,
                     variant: 'success'
                 })
             );

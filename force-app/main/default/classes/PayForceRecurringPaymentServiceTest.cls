@@ -202,8 +202,10 @@ private class PayForceRecurringPaymentServiceTest {
         );
         Test.stopTest();
 
-        String expected = 'https://gatewayforce-test.my.site.com/link?id=' + result.paymentRequestId +
-            '&t=cs_test_community&audience=community&kind=recurring';
+        // Raised from no record, so no id is claimed at all - exactly as PayForceLinkService.linkQuery
+        // omits it. An empty id= is not the same thing to payforceCheckout's mismatch guard.
+        String expected = 'https://gatewayforce-test.my.site.com/link' +
+            '?t=cs_test_community&audience=community&kind=recurring';
         Assert.areEqual(expected, result.checkoutUrl,
             'The delivered link, not Stripe\'s own URL, is what a Community payer and the email both get.');
 
@@ -219,6 +221,49 @@ private class PayForceRecurringPaymentServiceTest {
         // emailed copy differs for Community, not the subscription actually started.
         Recurring_Payment__c recurring = [SELECT Checkout_Url__c FROM Recurring_Payment__c WHERE Id = :result.recurringPaymentId];
         Assert.areEqual('https://checkout.stripe.com/pay/cs_test_community', recurring.Checkout_Url__c);
+    }
+
+    /**
+     * The id in the delivered link is the record the payer is paying FOR, never the request's own id.
+     *
+     * This is the regression that took the whole flow down in the org. payforceCheckout compares the
+     * id in the address against the checkout context's relatedRecordId - which is
+     * Payment_Request__c.Related_Record_Id__c - and refuses the page outright when they disagree,
+     * on the reasoning that a mismatch means the address was edited. Sending the request's own id
+     * guaranteed that disagreement for every link raised from a record: the payer signed in as
+     * instructed and was met with "This payment link is not valid." for a link the server had
+     * already resolved as valid.
+     *
+     * The app-page case above passes no record and so claims no id, which is why that one worked
+     * throughout and hid this.
+     */
+    @IsTest
+    static void theDeliveredLinkClaimsTheRelatedRecordNotThePaymentRequest() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+        Site_Configuration__c site = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = site.Id, Site_URL__c = 'gatewayforce-test.my.site.com');
+        Account payer = payerAccountFor('payer@example.com');
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, sessionJson('cs_test_fromrecord')));
+
+        Test.startTest();
+        PayForceRecurringPaymentService.RecurringPaymentResult result = PayForceRecurringPaymentService.startRecurringPayment(
+            payer.Id, 15, 'USD', 'Monthly', 'desc', 'payer@example.com', 'Community'
+        );
+        Test.stopTest();
+
+        Assert.isTrue(result.checkoutUrl.contains('id=' + payer.Id),
+            'The delivered link claims the record the subscription was raised from: ' + result.checkoutUrl);
+        Assert.isFalse(result.checkoutUrl.contains('id=' + result.paymentRequestId),
+            'The request\'s own id is not what the checkout compares against, and sending it is what ' +
+            'made every record-raised recurring link resolve to "This payment link is not valid."');
+
+        // And it agrees with the field the checkout actually reads back.
+        Payment_Request__c request = [
+            SELECT Related_Record_Id__c FROM Payment_Request__c WHERE Id = :result.paymentRequestId
+        ];
+        Assert.areEqual(String.valueOf(payer.Id), request.Related_Record_Id__c,
+            'The id in the link and Related_Record_Id__c have to be the same record, or the guard fires.');
     }
 
     /**
