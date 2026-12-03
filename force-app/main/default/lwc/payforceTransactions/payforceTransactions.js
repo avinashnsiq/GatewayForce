@@ -2,6 +2,7 @@ import { LightningElement, wire } from 'lwc';
 import { refreshApex } from '@salesforce/apex';
 import getTransactions from '@salesforce/apex/PayForceTransactionController.getTransactions';
 import getTransactionKpis from '@salesforce/apex/PayForceTransactionController.getTransactionKpis';
+import getTransactionDetail from '@salesforce/apex/PayForceTransactionController.getTransactionDetail';
 import captureAuthorizedPayment from '@salesforce/apex/PayForceTransactionController.captureAuthorizedPayment';
 
 const PAGE_SIZE = 25;
@@ -17,6 +18,9 @@ const STATUS_TONE = {
     Disputed: 'pf-danger',
     Voided: 'pf-danger'
 };
+
+/** Rendered wherever a value is simply not known - blank reads as a loading glitch, this does not. */
+const EMPTY_VALUE = '—';
 
 export default class PayforceTransactions extends LightningElement {
     searchTerm = '';
@@ -122,9 +126,11 @@ export default class PayforceTransactions extends LightningElement {
             amountText: this.money(r.amount, r.currencyCode),
             tone: `pf-badge ${STATUS_TONE[r.status] || ''}`,
             createdText: this.dateTime(r.createdDate),
-            tokenShort: r.transactionToken ? `${r.transactionToken.slice(0, 14)}…` : '—',
+            tokenShort: r.transactionToken ? `${r.transactionToken.slice(0, 14)}…` : EMPTY_VALUE,
             canCapture: r.status === 'Authorized',
-            capturing: this.busyId === r.id
+            capturing: this.busyId === r.id,
+            payerDisplay: r.payerName || EMPTY_VALUE,
+            linkCreatedByDisplay: r.linkCreatedByName || EMPTY_VALUE
         }));
     }
 
@@ -150,7 +156,7 @@ export default class PayforceTransactions extends LightningElement {
         return !this.page?.hasNext;
     }
 
-    // ------------------------------------------------------------------ handlers
+    // ------------------------------------------------------------------ list handlers
 
     handleSearch(event) {
         const value = event.target.value;
@@ -183,7 +189,13 @@ export default class PayforceTransactions extends LightningElement {
         }
     }
 
+    /**
+     * event.stopPropagation() is not decoration: this button lives inside a row that is itself
+     * clickable (see handleRowClick), and without this a capture click would also open the detail
+     * panel on top of whatever the capture click just did.
+     */
     async handleCapture(event) {
+        event.stopPropagation();
         const paymentId = event.target.dataset.id;
         this.busyId = paymentId;
         this.error = undefined;
@@ -201,11 +213,93 @@ export default class PayforceTransactions extends LightningElement {
         window.clearTimeout(this._debounce);
     }
 
+    // ------------------------------------------------------------------ the detail panel
+    //
+    // The modal itself is c/payforceTransactionDetail, shared with payforceMyPayments so the
+    // merchant console and the payer's own portal show one transaction the same way - see that
+    // component for the native <dialog> top-layer explanation and the shaping of a raw
+    // TransactionDetail into display-ready text. This page's job is only to fetch the data
+    // (getTransactionDetail) and hand it to the shared component's raw-detail/loading/error
+    // properties; opening it is one imperative call through a template reference.
+
+    selectedPaymentId;
+    detailData;
+    detailLoading = false;
+    detailError;
+
+    /**
+     * Opens the panel immediately, on whatever the row already told the table - the amount, the
+     * status, the payment number - so there is something on screen the instant an operator clicks,
+     * rather than a blank dialog while the network round trip is outstanding. getTransactionDetail
+     * then fills in everything the row could not show.
+     */
+    async handleRowClick(event) {
+        const paymentId = event.currentTarget.dataset.id;
+        await this.openDetail(paymentId);
+    }
+
+    /** Enter or Space activates the row exactly as a click would - the role="button" contract. */
+    handleRowKeydown(event) {
+        if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+        }
+        event.preventDefault();
+        const paymentId = event.currentTarget.dataset.id;
+        this.openDetail(paymentId);
+    }
+
+    /**
+     * The explicit View button does exactly what clicking the row does. stopPropagation because
+     * the button sits inside the same clickable row - see handleCapture just above for the same
+     * reasoning applied to Capture.
+     */
+    handleViewClick(event) {
+        event.stopPropagation();
+        const paymentId = event.currentTarget.dataset.id;
+        this.openDetail(paymentId);
+    }
+
+    async openDetail(paymentId) {
+        this.selectedPaymentId = paymentId;
+        this.detailData = undefined;
+        this.detailError = undefined;
+        this.detailLoading = true;
+        const dialog = this.template.querySelector('c-payforce-transaction-detail');
+        if (dialog) {
+            dialog.openDialog();
+        }
+
+        try {
+            const data = await getTransactionDetail({ paymentId });
+            // A second click landing before the first round trip finished must not let a stale
+            // response overwrite whichever row the operator is looking at now.
+            if (this.selectedPaymentId !== paymentId) {
+                return;
+            }
+            this.detailData = data;
+        } catch (e) {
+            if (this.selectedPaymentId === paymentId) {
+                this.detailError = this.readError(e);
+            }
+        } finally {
+            if (this.selectedPaymentId === paymentId) {
+                this.detailLoading = false;
+            }
+        }
+    }
+
+    handleDetailClosed() {
+        this.selectedPaymentId = undefined;
+        this.detailData = undefined;
+        this.detailError = undefined;
+        this.detailLoading = false;
+    }
+
     // ------------------------------------------------------------------ formatting
 
     money(value, currencyCode) {
         if (value === null || value === undefined) {
-            return '—';
+            return EMPTY_VALUE;
         }
         return new Intl.NumberFormat(undefined, {
             style: 'currency',
@@ -216,11 +310,12 @@ export default class PayforceTransactions extends LightningElement {
 
     dateTime(iso) {
         if (!iso) {
-            return '—';
+            return EMPTY_VALUE;
         }
         return new Date(iso).toLocaleString(undefined, {
             day: 'numeric',
             month: 'short',
+            year: 'numeric',
             hour: '2-digit',
             minute: '2-digit'
         });

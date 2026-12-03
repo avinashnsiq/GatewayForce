@@ -1,0 +1,65 @@
+<template>
+    <div class="pf-act">
+        <div class="pf-act-head">
+            <h2>Auto-charge test tool</h2>
+            <p class="pf-act-sub">
+                Sandbox only. Fires a real Stripe test-mode charge right now, using the exact same
+                code the nightly EMI job and Stripe's own recurring billing use - so you can confirm
+                auto-deduct works and Salesforce updates, in a couple of minutes instead of waiting
+                for the real schedule. Live-gateway merchants never appear here.
+            </p>
+        </div>
+
+        <div class="pf-act-section">
+            <h3>EMI Auto-Charge</h3>
+            <template if:true={hasEmiPlans}>
+                <div class="pf-field">
+                    <label for="emi-plan">Plan to test</label>
+                    <select id="emi-plan" value={emiSelectedId} onchange={handleEmiChange} disabled={emiBusy}>
+                        <template for:each={emiPlans} for:item="plan">
+                            <option key={plan.id} value={plan.id}>{plan.optionLabel}</option>
+                        </template>
+                    </select>
+                </div>
+                <button class="pf-btn pf-btn-primary" onclick={handleRunEmi} disabled={cannotRunEmi}>
+                    {emiRunLabel}
+                </button>
+            </template>
+            <template if:false={hasEmiPlans}>
+                <p class="pf-act-empty">
+                    No Sandbox-eligible EMI plans found. Create one from a Contact's EMI action with
+                    "Auto Pay EMI" turned on, on a merchant whose gateway is set to Sandbox.
+                </p>
+            </template>
+            <template if:true={emiResult}>
+                <p class={emiResultClass}>{emiResult.message}</p>
+            </template>
+        </div>
+
+        <div class="pf-act-section">
+            <h3>Recurring Payment</h3>
+            <template if:true={hasRecurringPlans}>
+                <div class="pf-field">
+                    <label for="recurring-plan">Plan to test</label>
+                    <select id="recurring-plan" value={recurringSelectedId} onchange={handleRecurringChange} disabled={recurringBusy}>
+                        <template for:each={recurringPlans} for:item="plan">
+                            <option key={plan.id} value={plan.id}>{plan.optionLabel}</option>
+                        </template>
+                    </select>
+                </div>
+                <button class="pf-btn pf-btn-primary" onclick={handleRunRecurring} disabled={cannotRunRecurring}>
+                    {recurringRunLabel}
+                </button>
+            </template>
+            <template if:false={hasRecurringPlans}>
+                <p class="pf-act-empty">
+                    No Sandbox-eligible active recurring plans found. Start one from a Contact's
+                    Recurring action and let the payer complete Stripe checkout first.
+                </p>
+            </template>
+            <template if:true={recurringResult}>
+                <p class={recurringResultClass}>{recurringResult.message}</p>
+            </template>
+        </div>
+    </div>
+</template>

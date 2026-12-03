@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Mapping_Refund_Applied__c</fullName>
+    <defaultValue>0</defaultValue>
+    <description>How much of this payment&apos;s Total_Refunded__c has already been added back onto its mapped Payment_Object_Mapping__c amount field. Never re-read Total_Refunded__c against zero - a second, later refund on the same payment must only add the new delta back, not the whole running total again.</description>
+    <externalId>false</externalId>
+    <label>Mapping Refund Applied</label>
+    <precision>18</precision>
+    <required>false</required>
+    <scale>2</scale>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Number</type>
+    <unique>false</unique>
+</CustomField>

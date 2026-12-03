@@ -1,0 +1,42 @@
+<template>
+    <template lwc:if={hasToasts}>
+        <div class="pf-toast-container slds-notify_container slds-is-fixed" aria-live="polite">
+            <template for:each={toasts} for:item="toast">
+                <div key={toast.id} class={toast.themeClass} role="status">
+                    <span class="slds-assistive-text">{toast.variant}</span>
+                    <span class={toast.iconContainerClass} title={toast.variant}>
+                        <lightning-icon
+                            icon-name={toast.iconName}
+                            alternative-text={toast.variant}
+                            size="small"
+                            variant="inverse"
+                        ></lightning-icon>
+                    </span>
+                    <div class="slds-notify__content">
+                        <h2 class="slds-text-heading_small">{toast.title}</h2>
+                        <template lwc:if={toast.message}>
+                            <p class="pf-toast__message">{toast.message}</p>
+                        </template>
+                    </div>
+                    <div class="slds-notify__close">
+                        <button
+                            type="button"
+                            class="slds-button slds-button_icon slds-button_icon-inverse"
+                            title="Close"
+                            data-id={toast.id}
+                            onclick={handleClose}
+                        >
+                            <lightning-icon
+                                icon-name="utility:close"
+                                alternative-text="Close"
+                                size="small"
+                                variant="inverse"
+                            ></lightning-icon>
+                            <span class="slds-assistive-text">Close</span>
+                        </button>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </template>
+</template>

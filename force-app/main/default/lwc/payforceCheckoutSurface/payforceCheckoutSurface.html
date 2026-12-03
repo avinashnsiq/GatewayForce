@@ -1,0 +1,604 @@
+<template>
+    <!--
+        THE CHECKOUT, DRAWN ONCE.
+
+        This template is what a payer sees on the Community checkout, what a payer sees on the Guest
+        checkout, and what a merchant sees in the Config Hub's Live Portal preview. There is no
+        second copy of it anywhere, which is the only way "the preview matches the checkout" can be
+        a property of the code rather than a promise somebody has to keep remembering.
+
+        designMode is the ONLY thing that differs between those three uses: it turns on the drag
+        handles and substitutes sample figures for a real link's. Nothing about the layout, the
+        colours, the typography or the order changes with it.
+    -->
+    <div class={surfaceClass} style={surfaceStyle}>
+        <template for:each={sections} for:item="section">
+            <div key={section.id} class={section.wrapperClass} data-id={section.id}
+                 draggable={designMode}
+                 ondragstart={handleSectionDragStart} ondragover={handleSectionDragOver}
+                 ondrop={handleSectionDrop} ondragend={handleDragEnd}>
+
+                <!-- ============================ header ============================ -->
+                <template lwc:if={section.isHeader}>
+                    <template lwc:if={showHeader}>
+                        <div class="pf-surface__header" style={headerStyle}>
+                            <template lwc:if={designMode}>
+                                <span class="pf-surface__handle" aria-hidden="true">&#8942;&#8942;</span>
+                            </template>
+                            <template lwc:if={hasLogo}>
+                                <img class="pf-surface__logo" src={design.logoUrl} alt={resolvedMerchantName} />
+                            </template>
+                            <template lwc:if={hasHeaderText}>
+                                <span class="pf-surface__header-text">{design.headerText}</span>
+                            </template>
+                        </div>
+                    </template>
+                </template>
+
+                <!-- ============================= card ============================= -->
+                <template lwc:if={section.isCard}>
+                    <div class="pf-surface__card" style={cardStyle}>
+                        <template for:each={rows} for:item="row">
+                            <div key={row.id} class={row.wrapperClass} data-id={row.id}
+                                 draggable={designMode}
+                                 ondragstart={handleRowDragStart} ondragover={handleRowDragOver}
+                                 ondrop={handleRowDrop} ondragend={handleDragEnd}>
+                                <template lwc:if={designMode}>
+                                    <span class="pf-surface__handle" aria-hidden="true">&#8942;&#8942;</span>
+                                </template>
+
+                                <!-- merchant ------------------------------------------------ -->
+                                <template lwc:if={row.isMerchant}>
+                                    <div class="pf-surface__merchant">
+                                        <template lwc:if={hasCardLogo}>
+                                            <img class="pf-surface__card-logo" src={design.logoUrl} alt="" />
+                                        </template>
+                                        <span class="pf-surface__merchant-name">{resolvedMerchantName}</span>
+                                    </div>
+                                </template>
+
+                                <!-- amount -------------------------------------------------- -->
+                                <template lwc:if={row.isAmount}>
+                                    <p class="pf-surface__label">Amount to authorise</p>
+                                    <p class="pf-surface__figure">{formattedAmount}</p>
+                                    <div class="pf-surface__hairline" aria-hidden="true"></div>
+                                </template>
+
+                                <!-- invoice and due date ------------------------------------ -->
+                                <template lwc:if={row.isMeta}>
+                                    <template lwc:if={hasMeta}>
+                                        <dl class="pf-surface__meta">
+                                            <template lwc:if={hasInvoiceReference}>
+                                                <div class="pf-surface__meta-item">
+                                                    <dt class="pf-surface__meta-key">Invoice</dt>
+                                                    <dd class="pf-surface__meta-value">{resolvedInvoiceReference}</dd>
+                                                </div>
+                                            </template>
+                                            <template lwc:if={hasDueDate}>
+                                                <div class="pf-surface__meta-item">
+                                                    <dt class="pf-surface__meta-key">Pay by</dt>
+                                                    <dd class="pf-surface__meta-value">{formattedDueDate}</dd>
+                                                </div>
+                                            </template>
+                                        </dl>
+                                    </template>
+                                </template>
+
+                                <!-- instalment plan ----------------------------------------- -->
+                                <template lwc:if={row.isEmi}>
+                                    <template lwc:if={hasEmiPlan}>
+                                        <div class="pf-surface__emi" role="group" aria-label="Instalment plan">
+                                            <div class="pf-surface__emi-head">
+                                                <span class="pf-surface__emi-title">{emiHeading}</span>
+                                                <span class="pf-surface__emi-badge">{emiBadge}</span>
+                                            </div>
+                                            <template for:each={emiRows} for:item="line">
+                                                <div key={line.key} class={line.css}>
+                                                    <span>{line.label}</span>
+                                                    <span class="pf-surface__emi-value">{line.value}</span>
+                                                </div>
+                                            </template>
+
+                                            <div class="pf-surface__emi-picks">
+                                                <div class="pf-surface__emi-picks-head">
+                                                    <span class="pf-surface__emi-title">Pay now</span>
+                                                    <button type="button" class="pf-surface__emi-all"
+                                                            onclick={handleToggleAllInstalments}
+                                                            disabled={selectAllDisabled}>{selectAllLabel}</button>
+                                                </div>
+                                                <template for:each={instalmentRows} for:item="line">
+                                                    <label key={line.key} class={line.css}>
+                                                        <input type="checkbox" data-number={line.number}
+                                                               checked={line.selected} disabled={line.disabled}
+                                                               onchange={handleToggleInstalment} />
+                                                        <span class="pf-surface__emi-pick-label">{line.label}</span>
+                                                        <template lwc:if={line.paid}>
+                                                            <span class="pf-surface__emi-paid">{line.status}</span>
+                                                        </template>
+                                                        <span class="pf-surface__emi-value">{line.amount}</span>
+                                                    </label>
+                                                </template>
+                                            </div>
+                                            <p class="pf-surface__emi-note">{selectedSummary}</p>
+
+                                            <template lwc:if={showAutoPayOption}>
+                                                <label class="pf-surface__emi-autopay">
+                                                    <input type="checkbox" checked={autoPayEmi}
+                                                           disabled={busy} onchange={handleToggleAutoPay} />
+                                                    <span>Automatically pay my remaining EMI instalments</span>
+                                                </label>
+                                                <p class="pf-surface__emi-autopay-note">
+                                                    This card will be charged {autoPayNextAmount} on
+                                                    {autoPayNextDate} and each month after, until the plan
+                                                    is fully paid. You can stop this any time by contacting
+                                                    the merchant.
+                                                </p>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </template>
+
+                                <!-- payment methods ----------------------------------------- -->
+                                <template lwc:if={row.isMethods}>
+                                    <template lwc:if={hasMethodChips}>
+                                        <!--
+                                            Real buttons, not decoration: the payer picks one and the
+                                            fields below follow. Only the card methods can be filled
+                                            in here - see handleMethodPick on what the others do.
+                                        -->
+                                        <div class="pf-surface__methods" role="radiogroup" aria-label="Payment method">
+                                            <template for:each={methodChips} for:item="chip">
+                                                <button key={chip.key} type="button" class={chip.css}
+                                                        data-method={chip.label} role="radio"
+                                                        aria-checked={chip.selected} disabled={inputsDisabled}
+                                                        onclick={handleMethodPick}>{chip.label}</button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                    <template lwc:if={hasNoMethods}>
+                                        <p class="pf-surface__methods-empty">No payment methods enabled yet.</p>
+                                    </template>
+                                </template>
+
+                                <!-- customer ------------------------------------------------ -->
+                                <template lwc:if={row.isCustomer}>
+                                    <label class="pf-surface__field">
+                                        <span class="pf-surface__field-label">Customer</span>
+                                        <template lwc:if={designMode}>
+                                            <span class="pf-surface__field-box pf-is-sample">John Smith</span>
+                                        </template>
+                                        <template lwc:else>
+                                            <input class="pf-surface__field-box" type="text"
+                                                   name="customer" autocomplete="name"
+                                                   placeholder="Your name" value={customerName}
+                                                   disabled={inputsDisabled} oninput={handleCustomerInput} />
+                                        </template>
+                                    </label>
+                                </template>
+
+                                <!-- Authorize.Net's card number, expiry and CVV - or, when ACH is
+                                     picked, routing number, account number, account type and bank
+                                     name - in one block that takes this row's place. They are
+                                     tokenised by the same press of "Pay securely" below - see
+                                     handleCommit. Stripe's mount points, next, are not rendered
+                                     for this gateway. ---------------------------------------- -->
+                                <template lwc:if={row.isAuthNetCard}>
+                                    <c-payforce-authorize-net-button
+                                        public-client-key={gatewayPublicKey}
+                                        api-login-id={authorizeNetApiLoginId}
+                                        environment={gatewayEnvironment}
+                                        theme={acceptJsTheme}
+                                        mode={authNetMode}
+                                        disabled={inputsDisabled}
+                                        onaccepttoken={handleAcceptToken}
+                                        onaccepterror={handleAcceptError}
+                                    ></c-payforce-authorize-net-button>
+                                </template>
+
+                                <!-- Razorpay has no embedded fields: the payer pays in Razorpay's own window,
+                                     opened over this page by Pay securely below. This note takes the card
+                                     number row's place, and the expiry and name rows are not rendered. ----- -->
+                                <template lwc:if={row.isRazorpayNote}>
+                                    <p class="pf-surface__upi-note">
+                                        You'll complete this payment in Razorpay's secure window, opened on this page.
+                                    </p>
+                                </template>
+
+                                <!-- PayPal's card number, expiry and CVV for a GUEST payer, in one block
+                                     that takes this row's place the way Authorize.Net's does: they
+                                     live in a frame (see payforcePayPalFields), so the expiry row
+                                     below is not rendered. Pay securely submits them. ----------- -->
+                                <template lwc:if={row.isPayPalCard}>
+                                    <c-payforce-pay-pal-fields
+                                        theme={acceptJsTheme}
+                                        disabled={inputsDisabled}
+                                    ></c-payforce-pay-pal-fields>
+                                </template>
+
+                                <!-- card number, or PayPal Card Fields' own number field, or the
+                                     routing/account number fields when ACH is picked ------------ -->
+                                <template lwc:if={row.isCardNumber}>
+                                    <!--
+                                        THE CARD FIELD IS OURS. THE INPUT INSIDE IT IS THE GATEWAY'S.
+
+                                        The label, the box, the border, the colours and the position
+                                        in the card are all ours, arranged by the merchant. What
+                                        mounts inside is the gateway's own cardNumber element - Stripe's
+                                        or, for PayPal, Card Fields' NumberField - its own iframe on its
+                                        own origin, so a card number never enters ours.
+
+                                        THE BANK ACCOUNT FIELDS ARE GENUINELY OURS - NOT AN IFRAME
+                                        Stripe's hosted bank-account UI (the Payment Element's
+                                        Financial Connections flow) registers a browser-level
+                                        securitypolicyviolation listener as part of its own init, and
+                                        Salesforce's Lightning Web Security refuses that call outright
+                                        rather than ignoring it - the exception is fatal to the
+                                        element's mount, which is why the box rendered empty before
+                                        this was found. stripe.confirmUsBankAccountPayment is Stripe's
+                                        own documented alternative for exactly this: it takes a raw
+                                        routing and account number and confirms the PaymentIntent
+                                        directly, no Element and no iframe involved - the same shape as
+                                        confirmCardPayment, which is why card mounting was never
+                                        affected by this. Routing and account numbers are not PCI
+                                        DSS-regulated the way a card PAN is, and this is Stripe's own
+                                        documented pattern for collecting them without Financial
+                                        Connections - but it is still a genuine change from the rest of
+                                        this page: these two values are read by our own JS and handed
+                                        directly to Stripe's API, never touching Salesforce at any
+                                        point, but not invisible to this page's own code the way a
+                                        card number is. PayPal is never on this branch - Card Fields
+                                        has no ACH chip to select.
+
+                                        Card Number and the bank fields share this one row rather than
+                                        being two separate rows: a payer only ever needs one at a time,
+                                        and giving the bank fields their own row id would mean teaching
+                                        PayForceCheckoutDesign's row order a second thing to agree with
+                                        this component about. isAchSelected alone decides which shows -
+                                        the row itself never moves.
+
+                                        In designMode nothing is collected and the sample below stands
+                                        in, because arranging a layout must not create live payments.
+                                    -->
+                                    <template lwc:if={isPayPal}>
+                                        <label class="pf-surface__field">
+                                            <span class="pf-surface__field-label">Card Number</span>
+                                            <template lwc:if={designMode}>
+                                                <span class="pf-surface__field-box pf-is-sample">4242 4242 4242 4242</span>
+                                            </template>
+                                            <template lwc:else>
+                                                <div id="pf-paypal-number" class="pf-surface__field-box pf-surface__mount"
+                                                     data-paypal="number" lwc:dom="manual"></div>
+                                            </template>
+                                        </label>
+                                        <template lwc:if={instrumentPending}>
+                                            <p class="pf-surface__field-pending" aria-live="polite">Loading secure payment field&hellip;</p>
+                                        </template>
+                                    </template>
+                                    <template lwc:elseif={isAchSelected}>
+                                        <div class="pf-surface__pair">
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">Routing Number</span>
+                                                <template lwc:if={designMode}>
+                                                    <span class="pf-surface__field-box pf-is-sample">110000000</span>
+                                                </template>
+                                                <template lwc:else>
+                                                    <input class="pf-surface__field-box" type="text"
+                                                           inputmode="numeric" autocomplete="off" maxlength="9"
+                                                           placeholder="9-digit number"
+                                                           value={routingNumber} disabled={inputsDisabled}
+                                                           oninput={handleRoutingNumberInput} />
+                                                </template>
+                                            </label>
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">Account Number</span>
+                                                <template lwc:if={designMode}>
+                                                    <span class="pf-surface__field-box pf-is-sample">000123456789</span>
+                                                </template>
+                                                <template lwc:else>
+                                                    <input class="pf-surface__field-box" type="text"
+                                                           inputmode="numeric" autocomplete="off" maxlength="20"
+                                                           placeholder="Account number"
+                                                           value={accountNumber} disabled={inputsDisabled}
+                                                           oninput={handleAccountNumberInput} />
+                                                </template>
+                                            </label>
+                                        </div>
+                                        <template lwc:if={hasAchFieldError}>
+                                            <p class="pf-surface__error" role="alert">{achFieldError}</p>
+                                        </template>
+                                    </template>
+                                    <template lwc:elseif={isUpiSelected}>
+                                        <label class="pf-surface__field">
+                                            <span class="pf-surface__field-label">Address</span>
+                                            <template lwc:if={designMode}>
+                                                <span class="pf-surface__field-box pf-is-sample">12 MG Road, Mumbai</span>
+                                            </template>
+                                            <template lwc:else>
+                                                <!-- Stripe requires a billing street address for UPI (not for
+                                                     cards or ACH). Only the street line is sent. -->
+                                                <input class="pf-surface__field-box" type="text"
+                                                       autocomplete="street-address" maxlength="200"
+                                                       placeholder="Street address"
+                                                       value={upiAddress} disabled={inputsDisabled}
+                                                       oninput={handleUpiAddressInput} />
+                                            </template>
+                                        </label>
+                                        <template lwc:if={hasUpiFieldError}>
+                                            <p class="pf-surface__error" role="alert">{upiAddressError}</p>
+                                        </template>
+                                    </template>
+                                    <template lwc:elseif={isApplePaySelected}>
+                                        <label class="pf-surface__field">
+                                            <span class="pf-surface__field-label">Apple Pay</span>
+                                            <template lwc:if={designMode}>
+                                                <span class="pf-surface__field-box pf-is-sample"> Pay</span>
+                                            </template>
+                                            <template lwc:else>
+                                                <div class="pf-surface__mount pf-surface__mount--button"
+                                                     data-stripe="applePayButton" lwc:dom="manual"></div>
+                                            </template>
+                                        </label>
+                                        <template lwc:if={instrumentPending}>
+                                            <p class="pf-surface__field-pending" aria-live="polite">Loading secure payment field&hellip;</p>
+                                        </template>
+                                    </template>
+                                    <template lwc:else>
+                                        <label class="pf-surface__field">
+                                            <span class="pf-surface__field-label">Card Number</span>
+                                            <template lwc:if={designMode}>
+                                                <span class="pf-surface__field-box pf-is-sample">4242 4242 4242 4242</span>
+                                            </template>
+                                            <template lwc:else>
+                                                <div class="pf-surface__field-box pf-surface__mount"
+                                                     data-stripe="cardNumber" lwc:dom="manual"></div>
+                                            </template>
+                                        </label>
+                                        <template lwc:if={instrumentPending}>
+                                            <p class="pf-surface__field-pending" aria-live="polite">Loading secure payment field&hellip;</p>
+                                        </template>
+                                    </template>
+                                </template>
+
+                                <!-- expiry and cvv - Stripe's or PayPal Card Fields' own - or an
+                                     email address for ACH's mandate and microdeposit-verification
+                                     notices ---------------------------------------------------- -->
+                                <template lwc:if={row.isExpiry}>
+                                    <template lwc:if={isPayPal}>
+                                        <div class="pf-surface__pair">
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">MM / YY</span>
+                                                <template lwc:if={designMode}>
+                                                    <span class="pf-surface__field-box pf-is-sample">12 / 28</span>
+                                                </template>
+                                                <template lwc:else>
+                                                    <div id="pf-paypal-expiry" class="pf-surface__field-box pf-surface__mount"
+                                                         data-paypal="expiry" lwc:dom="manual"></div>
+                                                </template>
+                                            </label>
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">CVV</span>
+                                                <template lwc:if={designMode}>
+                                                    <span class="pf-surface__field-box pf-is-sample">123</span>
+                                                </template>
+                                                <template lwc:else>
+                                                    <div id="pf-paypal-cvv" class="pf-surface__field-box pf-surface__mount"
+                                                         data-paypal="cvv" lwc:dom="manual"></div>
+                                                </template>
+                                            </label>
+                                        </div>
+                                    </template>
+                                    <template lwc:elseif={isAchSelected}>
+                                        <!-- Braintree's us-bank-account tokenizer needs an account type and a
+                                             billing address on top of the routing and account numbers, and
+                                             requires the mandate text to be shown. The email field below is
+                                             Stripe's (micro-deposit notices) and means nothing to Braintree. -->
+                                        <template lwc:if={isBraintree}>
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">Account Type</span>
+                                                <select class="pf-surface__field-box" disabled={inputsDisabled}
+                                                        onchange={handleAchAccountTypeInput}>
+                                                    <option value="checking" selected={isAchChecking}>Checking</option>
+                                                    <option value="savings" selected={isAchSavings}>Savings</option>
+                                                </select>
+                                            </label>
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">Billing Address</span>
+                                                <input class="pf-surface__field-box" type="text" autocomplete="street-address"
+                                                       maxlength="100" placeholder="Street address"
+                                                       value={achStreet} disabled={inputsDisabled}
+                                                       oninput={handleAchStreetInput} />
+                                            </label>
+                                            <div class="pf-surface__pair">
+                                                <label class="pf-surface__field">
+                                                    <span class="pf-surface__field-label">City</span>
+                                                    <input class="pf-surface__field-box" type="text" autocomplete="address-level2"
+                                                           maxlength="50" placeholder="City"
+                                                           value={achCity} disabled={inputsDisabled}
+                                                           oninput={handleAchCityInput} />
+                                                </label>
+                                                <label class="pf-surface__field">
+                                                    <span class="pf-surface__field-label">State</span>
+                                                    <input class="pf-surface__field-box" type="text" autocomplete="address-level1"
+                                                           maxlength="2" placeholder="CA"
+                                                           value={achState} disabled={inputsDisabled}
+                                                           oninput={handleAchStateInput} />
+                                                </label>
+                                            </div>
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">ZIP Code</span>
+                                                <input class="pf-surface__field-box" type="text" inputmode="numeric"
+                                                       autocomplete="postal-code" maxlength="5" placeholder="94105"
+                                                       value={achZip} disabled={inputsDisabled}
+                                                       oninput={handleAchZipInput} />
+                                            </label>
+                                            <template lwc:if={hasBraintreeAddressError}>
+                                                <p class="pf-surface__error" role="alert">{braintreeAddressError}</p>
+                                            </template>
+                                            <p class="pf-surface__upi-note">{braintreeMandateText}</p>
+                                        </template>
+                                        <template lwc:else>
+                                        <label class="pf-surface__field">
+                                            <span class="pf-surface__field-label">Email (optional)</span>
+                                            <template lwc:if={designMode}>
+                                                <span class="pf-surface__field-box pf-is-sample">jane@example.com</span>
+                                            </template>
+                                            <template lwc:else>
+                                                <!--
+                                                    Stripe emails the mandate confirmation and the
+                                                    micro-deposit verification link to this address
+                                                    when it is given; without it the payer must return
+                                                    to a Stripe-hosted verification link instead. Never
+                                                    required by this page - Stripe itself only requires
+                                                    a name.
+                                                -->
+                                                <input class="pf-surface__field-box" type="email"
+                                                       autocomplete="email" placeholder="you@example.com"
+                                                       value={achEmail} disabled={inputsDisabled}
+                                                       oninput={handleAchEmailInput} />
+                                            </template>
+                                        </label>
+                                        <template lwc:if={hasAchEmailError}>
+                                            <p class="pf-surface__error" role="alert">{achEmailError}</p>
+                                        </template>
+                                        </template>
+                                    </template>
+                                    <template lwc:elseif={isUpiSelected}>
+                                        <!-- UPI has no expiry or CVV equivalent - this row carries a
+                                             short explanation of what happens next instead. -->
+                                        <p class="pf-surface__upi-note">
+                                            You'll scan a QR code or open your UPI app to approve this payment.
+                                        </p>
+                                        <template lwc:if={upiQr}>
+                                            <div class="pf-surface__upi-qr">
+                                                <img src={upiQr.imageUrl} alt="UPI QR code" width="180" height="180" />
+                                                <a href={upiQr.payUrl} target="_blank" rel="noopener noreferrer">
+                                                    Open your UPI app
+                                                </a>
+                                                <p class="pf-surface__confirmation">Waiting for your payment&hellip;</p>
+                                            </div>
+                                        </template>
+                                    </template>
+                                    <template lwc:elseif={isApplePaySelected}>
+                                        <!-- Apple Pay has no expiry or CVV equivalent either - same
+                                             treatment as the UPI note above. -->
+                                        <p class="pf-surface__upi-note">
+                                            You'll confirm this payment with Face ID, Touch ID or your passcode.
+                                        </p>
+                                    </template>
+                                    <template lwc:else>
+                                        <div class="pf-surface__pair">
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">MM / YY</span>
+                                                <template lwc:if={designMode}>
+                                                    <span class="pf-surface__field-box pf-is-sample">12 / 28</span>
+                                                </template>
+                                                <template lwc:else>
+                                                    <div class="pf-surface__field-box pf-surface__mount"
+                                                         data-stripe="cardExpiry" lwc:dom="manual"></div>
+                                                </template>
+                                            </label>
+                                            <label class="pf-surface__field">
+                                                <span class="pf-surface__field-label">CVV</span>
+                                                <template lwc:if={designMode}>
+                                                    <span class="pf-surface__field-box pf-is-sample">123</span>
+                                                </template>
+                                                <template lwc:else>
+                                                    <div class="pf-surface__field-box pf-surface__mount"
+                                                         data-stripe="cardCvc" lwc:dom="manual"></div>
+                                                </template>
+                                            </label>
+                                        </div>
+                                    </template>
+                                </template>
+
+                                <!-- name on card, or account holder name for ACH -------------- -->
+                                <template lwc:if={row.isName}>
+                                    <label class="pf-surface__field">
+                                        <span class="pf-surface__field-label">{nameFieldLabel}</span>
+                                        <template lwc:if={designMode}>
+                                            <span class="pf-surface__field-box pf-is-sample">John Smith</span>
+                                        </template>
+                                        <template lwc:else>
+                                            <!-- Ours, not Stripe's: a name is not card or bank
+                                                 data. It travels as billing_details.name. -->
+                                            <input class="pf-surface__field-box" type="text"
+                                                   name="ccname" autocomplete="cc-name"
+                                                   placeholder={nameFieldPlaceholder} value={cardholderName}
+                                                   disabled={inputsDisabled} oninput={handleCardholderInput} />
+                                        </template>
+                                    </label>
+                                    <template lwc:if={hasInstrumentError}>
+                                        <p class="pf-surface__error" role="alert">{instrumentError}</p>
+                                    </template>
+                                </template>
+
+                                <!-- the button ---------------------------------------------- -->
+                                <template lwc:if={row.isButton}>
+                                    <!-- Every method switched off in Config Hub: say why the button is dead, right above it. -->
+                                    <template lwc:if={noMethodsAvailable}>
+                                        <p class="pf-surface__notice" role="alert" id="pf-no-methods">{noMethodsMessage}</p>
+                                    </template>
+                                    <div class="pf-surface__commit">
+                                        <template lwc:if={designMode}>
+                                            <!-- A drawing of the button, not the button. In the
+                                                 Config Hub there is nothing to pay. -->
+                                            <span class="pf-surface__btn">{payLabel}</span>
+                                        </template>
+                                        <template lwc:else>
+                                            <c-payforce-capture-button
+                                                label="Pay securely"
+                                                loading-label="Authorising"
+                                                done-label={doneLabel}
+                                                disabled={payDisabled}
+                                                onpfcommit={handleCommit}
+                                            ></c-payforce-capture-button>
+                                            <template lwc:if={busy}>
+                                                <c-payforce-orbit size="30" label="Awaiting gateway"></c-payforce-orbit>
+                                            </template>
+                                        </template>
+                                    </div>
+                                    <template lwc:if={hasError}>
+                                        <p class="pf-surface__error" role="alert">{errorMessage}</p>
+                                    </template>
+                                    <template lwc:if={authorized}>
+                                        <p class="pf-surface__confirmation" role="status">
+                                            {confirmationText}
+                                        </p>
+                                    </template>
+                                </template>
+
+                                <!-- disclaimer ---------------------------------------------- -->
+                                <template lwc:if={row.isDisclaimer}>
+                                    <span class="pf-surface__disclaimer">{disclaimerText}</span>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- ============================ footer ============================ -->
+                <template lwc:if={section.isFooter}>
+                    <template lwc:if={showFooter}>
+                        <div class="pf-surface__footer" style={footerStyle}>
+                            <template lwc:if={designMode}>
+                                <span class="pf-surface__handle" aria-hidden="true">&#8942;&#8942;</span>
+                            </template>
+                            <template lwc:if={showFooterLogo}>
+                                <img class="pf-surface__logo pf-surface__logo--sm" src={design.logoUrl} alt="" />
+                            </template>
+                            <template lwc:if={hasFooterText}>
+                                <span>{design.footerText}</span>
+                            </template>
+                            <template lwc:if={hasCopyright}>
+                                <span class="pf-surface__footer-sub">{design.copyrightText}</span>
+                            </template>
+                            <template lwc:if={hasSocialLinks}>
+                                <span class="pf-surface__footer-sub">{design.socialLinks}</span>
+                            </template>
+                        </div>
+                    </template>
+                </template>
+            </div>
+        </template>
+    </div>
+</template>

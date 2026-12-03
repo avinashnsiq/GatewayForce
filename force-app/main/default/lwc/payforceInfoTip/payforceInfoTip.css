@@ -1,0 +1,60 @@
+/*
+ * Highlighted rather than a neutral grey dot, so a field with more to say is noticeable at a
+ * glance instead of only on hover. The bubble opens down-and-right and stays compact, matching
+ * the section-header tooltip's escape from ancestor overflow:hidden - see payforceConfigHub.css.
+ */
+.pf-tip {
+    position: relative;
+    display: inline-flex;
+    vertical-align: middle;
+    flex: none;
+    margin-left: 5px;
+}
+.pf-tip-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--hub-now-bg, #eef2ff);
+    color: var(--hub-now, #2d5bff);
+    cursor: help;
+}
+.pf-tip-trigger:hover,
+.pf-tip-trigger:focus-visible {
+    background: var(--hub-now, #2d5bff);
+    color: #ffffff;
+    outline: none;
+}
+.pf-tip-bubble {
+    position: absolute;
+    top: calc(100% + 7px);
+    left: 0;
+    z-index: 20;
+    width: 240px;
+    max-width: 80vw;
+    padding: 9px 11px;
+    border: 1px solid var(--hub-line, #e9ebf0);
+    border-radius: 9px;
+    background: #ffffff;
+    box-shadow: 0 2px 4px rgba(16, 18, 24, 0.05), 0 18px 40px -22px rgba(16, 18, 24, 0.34);
+    font-size: 11.5px;
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--hub-ink-2, #4a5160);
+    white-space: normal;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition: opacity 0.12s, transform 0.12s, visibility 0.12s;
+    pointer-events: none;
+}
+.pf-tip:hover .pf-tip-bubble,
+.pf-tip-trigger:focus-visible + .pf-tip-bubble {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
+}

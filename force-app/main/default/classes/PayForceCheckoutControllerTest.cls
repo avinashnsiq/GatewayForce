@@ -135,7 +135,7 @@ private class PayForceCheckoutControllerTest {
             'The invoice reference must be the Payment_Request__c auto number.'
         );
         System.assertEquals(Date.today().addDays(14), context.dueDate, 'The due date must come from the Payment_Request__c.');
-        System.assertEquals('Manual', context.captureType, 'GatewayForce authorises and holds, so the capture type is Manual.');
+        System.assertEquals('Auto', context.captureType, 'Capture is automatic, so the checkout says the money is taken at once.');
         System.assertEquals('Single Card', context.layout, 'The layout must come from Checkout_Layout__c.');
     }
 
@@ -148,7 +148,14 @@ private class PayForceCheckoutControllerTest {
         Test.stopTest();
 
         Map<String, String> theme = context.theme;
-        System.assertEquals(7, theme.size(), 'The theme map carries seven keys: ground, card, ink, btnInk, muted, accent, font.');
+        System.assertEquals(
+            8,
+            theme.size(),
+            'The theme map carries eight keys: ground, card, ink, pageInk, btnInk, muted, accent, font. '
+                + 'pageInk joined them when the checkout gained chrome outside the card - a header and a '
+                + 'footer sit on the ground, not on the card, and reusing the card ink there is unreadable '
+                + 'the moment the two colours differ.'
+        );
         System.assertEquals(INVERTED_GROUND, theme.get('ground'), 'ground comes from Background_Color__c.');
         System.assertEquals(INVERTED_CARD, theme.get('card'), 'card comes from Primary_Color__c.');
         /*
@@ -225,7 +232,7 @@ private class PayForceCheckoutControllerTest {
         System.assertEquals(INVALID_LINK_MESSAGE, emptyToken.invalidReason, 'A whitespace token reports the generic rejection.');
         System.assertEquals(null, nullToken.amount, 'A rejected context discloses no amount.');
         System.assertEquals(null, nullToken.merchantName, 'A rejected context discloses no merchant name.');
-        System.assertEquals(7, nullToken.theme.size(), 'A rejected context still carries the theme so the page stays on brand.');
+        System.assertEquals(8, nullToken.theme.size(), 'A rejected context still carries the theme so the page stays on brand.');
         System.assertNotEquals(
             nullToken.theme.get('card'),
             nullToken.theme.get('ink'),
@@ -737,5 +744,185 @@ private class PayForceCheckoutControllerTest {
 
         Assert.areEqual(0, context.emiInstalments.size());
         Assert.isNull(context.emiAmountDue);
+    }
+
+    // ------------------------------------------------------------------ dual capture mode
+
+    /** Routes by endpoint: the intent creation POST and the capture POST are different calls. */
+    private class DualModeMock implements HttpCalloutMock {
+        String intentBody;
+        Integer captureStatus;
+        String captureBody;
+        Integer captureCalls = 0;
+
+        DualModeMock(String intentBody, Integer captureStatus, String captureBody) {
+            this.intentBody = intentBody;
+            this.captureStatus = captureStatus;
+            this.captureBody = captureBody;
+        }
+
+        public HttpResponse respond(HttpRequest request) {
+            HttpResponse response = new HttpResponse();
+            response.setHeader('Content-Type', 'application/json');
+            if (request.getEndpoint().contains('/capture')) {
+                captureCalls++;
+                response.setStatusCode(captureStatus);
+                response.setBody(captureBody);
+            } else {
+                response.setStatusCode(200);
+                response.setBody(intentBody);
+            }
+            return response;
+        }
+    }
+
+    @isTest
+    static void authorizePaymentCapturesAutomaticallyWhenStripeAllowsIt() {
+        Scenario s = scenario(false, true);
+        s.gateway = PayForceTestDataFactory.gateway(s.merchant, true, 'Stripe');
+        DualModeMock mock = new DualModeMock(
+            '{"id":"' + TRANSACTION_TOKEN + '","status":"requires_capture"}', 200,
+            '{"id":"' + TRANSACTION_TOKEN + '","status":"succeeded"}'
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result = PayForceCheckoutController.authorizePayment(
+            LIVE_TOKEN,
+            PAYMENT_METHOD_TOKEN
+        );
+        Test.stopTest();
+
+        Assert.areEqual(1, mock.captureCalls, 'A held intent is captured automatically, exactly once.');
+        List<Payment__c> payments = allPayments();
+        Assert.areEqual('Captured', payments[0].Status__c, 'Automatic capture took the money.');
+        Assert.areEqual('Auto', payments[0].Capture_Type__c, 'Nobody pressed Capture for this one.');
+    }
+
+    @isTest
+    static void authorizePaymentFallsBackToManualCaptureWhenStripeDeclinesIt() {
+        Scenario s = scenario(false, true);
+        s.gateway = PayForceTestDataFactory.gateway(s.merchant, true, 'Stripe');
+        DualModeMock mock = new DualModeMock(
+            '{"id":"' + TRANSACTION_TOKEN + '","status":"requires_capture"}', 402,
+            '{"error":{"code":"card_declined","message":"The card was declined on capture."}}'
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result = PayForceCheckoutController.authorizePayment(
+            LIVE_TOKEN,
+            PAYMENT_METHOD_TOKEN
+        );
+        Test.stopTest();
+
+        Assert.areEqual(1, mock.captureCalls, 'Automatic capture is still attempted.');
+        List<Payment__c> payments = allPayments();
+        Assert.areEqual('Authorized', payments[0].Status__c,
+            'The authorisation stands - the card was never declined, only the automatic capture was.');
+        Assert.areEqual('Manual', payments[0].Capture_Type__c,
+            'Automatic capture failed, so this one waits for the Capture button.');
+        Assert.areEqual('AUTO_CAPTURE_FAILED', payments[0].Gateway_Response_Code__c,
+            'An operator opening this payment must see why it still needs a hand.');
+        Assert.isTrue(payments[0].Gateway_Error_Message__c.contains('card_declined'),
+            'Stripe\'s own reason is kept, not replaced with something generic.');
+    }
+
+    // ================================================================ authorizeBankPayment (eCheck)
+
+    private static final String AUTHNET_APPROVED_BODY =
+        '{"transactionResponse":{"responseCode":"1","transId":"80060000123",' +
+        '"messages":[{"code":"1","description":"This transaction has been approved."}]},' +
+        '"messages":{"resultCode":"Ok","message":[{"code":"I00001","text":"Successful."}]}}';
+    private static final String AUTHNET_DECLINED_BODY =
+        '{"transactionResponse":{"responseCode":"2","transId":"0",' +
+        '"errors":[{"errorCode":"2","errorText":"This transaction has been declined."}]},' +
+        '"messages":{"resultCode":"Error","message":[{"code":"E00027","text":"The transaction was unsuccessful."}]}}';
+
+    /** A scenario whose merchant is on Authorize.Net with credentials saved. */
+    private static Scenario bankScenario() {
+        Scenario s = scenario(false, true);
+        Gateway_Connection__c g = PayForceTestDataFactory.gateway(s.merchant, true, 'Authorize.Net');
+        g.Authorize_Net_Api_Login_Id__c = 'testLoginId';
+        g.Authorize_Net_Transaction_Key__c = 'testTransactionKey';
+        update g;
+        s.gateway = g;
+        return s;
+    }
+
+    @isTest
+    static void authorizeBankPaymentRecordsAPendingBankPaymentAndSpendsTheLink() {
+        Scenario s = bankScenario();
+        PayForceGatewayMock mock = installMock(200, AUTHNET_APPROVED_BODY);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceCheckoutController.authorizeBankPayment(LIVE_TOKEN, 'opaque_bank_token_1', 'Jane Payer', 'Test Bank');
+        Test.stopTest();
+
+        Assert.isTrue(result.success, 'An accepted debit is a success.');
+        Assert.areEqual(1, mock.callCount, 'One callout: a bank debit has no capture step, so PayForceAutoCapture must not run.');
+
+        List<Payment__c> payments = allPayments();
+        Assert.areEqual(1, payments.size(), 'One Payment__c is written.');
+        Assert.areEqual('Pending', payments[0].Status__c, 'Accepted for processing is not Captured: it has not settled.');
+        Assert.areEqual('Auto', payments[0].Capture_Type__c, 'There is no manual capture to do.');
+        Assert.areEqual('ACH', payments[0].Payment_Method_Type__c, 'The method is recorded as ACH.');
+        Assert.areEqual('80060000123', payments[0].Gateway_Transaction_Token__c, 'The transaction id is stored.');
+        Assert.areEqual(null, payments[0].Gateway_Error_Message__c, 'A success writes no error.');
+        Assert.areEqual(result.paymentId, payments[0].Id, 'The result names the payment for the receipt.');
+
+        Assert.areEqual(1, reloadLink(s.link.Id).Use_Count__c.intValue(), 'The link is spent: the debit was submitted.');
+        Assert.areEqual('Paid', reloadRequest(s.request.Id).Status__c, 'The request moves to Paid.');
+    }
+
+    @isTest
+    static void authorizeBankPaymentRecordsADeclineAsFailedAndLeavesTheLinkLive() {
+        Scenario s = bankScenario();
+        installMock(200, AUTHNET_DECLINED_BODY);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceCheckoutController.authorizeBankPayment(LIVE_TOKEN, 'opaque_bank_token_1', 'Jane Payer', null);
+        Test.stopTest();
+
+        Assert.isFalse(result.success, 'A declined debit is not a success.');
+        List<Payment__c> payments = allPayments();
+        Assert.areEqual(1, payments.size(), 'A decline is still recorded.');
+        Assert.areEqual('Failed', payments[0].Status__c, 'A declined debit is Failed.');
+        Assert.areEqual('2', payments[0].Gateway_Response_Code__c, 'The gateway code is kept.');
+        Assert.areEqual(0, reloadLink(s.link.Id).Use_Count__c.intValue(), 'A decline does not spend the link.');
+    }
+
+    @isTest
+    static void authorizeBankPaymentRefusesAMerchantNotOnAuthorizeNetWithoutRecordingAnything() {
+        scenario(true, true);
+        PayForceGatewayMock mock = installMock(200, AUTHNET_APPROVED_BODY);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceCheckoutController.authorizeBankPayment(LIVE_TOKEN, 'opaque_bank_token_1', 'Jane Payer', null);
+        Test.stopTest();
+
+        Assert.isFalse(result.success, 'A merchant that cannot take bank debits gets a refusal.');
+        Assert.isTrue(result.errorMessage.contains('only wired for Authorize.Net'), 'The reason is stated.');
+        Assert.areEqual(0, mock.callCount, 'Nothing is sent to the gateway.');
+        Assert.areEqual(0, allPayments().size(), 'No payment is recorded for a debit that was never attempted.');
+    }
+
+    @isTest
+    static void authorizeBankPaymentRefusesABlankOrUnknownLink() {
+        bankScenario();
+        PayForceGatewayMock mock = installMock(200, AUTHNET_APPROVED_BODY);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult blank = PayForceCheckoutController.authorizeBankPayment('', 'opaque_bank_token_1', null, null);
+        PayForceGatewayService.AuthResult unknown = PayForceCheckoutController.authorizeBankPayment(UNKNOWN_TOKEN, 'opaque_bank_token_1', null, null);
+        Test.stopTest();
+
+        Assert.isFalse(blank.success, 'A blank token is refused.');
+        Assert.isFalse(unknown.success, 'An unknown token is refused.');
+        Assert.areEqual(0, mock.callCount, 'No callout for a link that does not resolve.');
+        Assert.areEqual(0, allPayments().size(), 'Nothing is recorded.');
     }
 }

@@ -147,10 +147,14 @@ export default class PayforceRefunds extends LightningElement {
     async run(refundId, action, successMessage) {
         this.busyId = refundId;
         this.error = undefined;
+        window.clearTimeout(this._noticeTimer);
         this.notice = undefined;
         try {
             await action({ refundId });
             this.notice = successMessage;
+            this._noticeTimer = window.setTimeout(() => {
+                this.notice = undefined;
+            }, 5000);
             await refreshApex(this._wiredPage);
         } catch (e) {
             this.error = this.readError(e);
@@ -159,8 +163,14 @@ export default class PayforceRefunds extends LightningElement {
         }
     }
 
+    handleDismissNotice() {
+        window.clearTimeout(this._noticeTimer);
+        this.notice = undefined;
+    }
+
     disconnectedCallback() {
         window.clearTimeout(this._debounce);
+        window.clearTimeout(this._noticeTimer);
     }
 
     // ------------------------------------------------------------------ formatting

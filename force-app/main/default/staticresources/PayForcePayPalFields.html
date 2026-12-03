@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<!--
+    PayForcePayPalFields
+    ====================
+    PayPal Card Fields (number, expiry, CVV), drawn inline in the GUEST checkout and submitted by the
+    page's own "Pay securely" button - so a guest payer pays on OUR page, as a Community payer does.
+
+    WHY A FRAME AT ALL
+    On the guest page PayPal's SDK, loaded by the checkout component, is told the page's address is
+    "about://" (Lightning Web Security runs the script in a sandbox whose own location is about:blank),
+    so its field iframes never answer the page and the boxes stay empty until the page gives up and
+    redirects to PayPal. In this document the SDK runs in an ordinary browsing context and sees the real
+    address. Same reasoning, and the same shape, as PayForceAcceptJsFields.
+
+    WHAT THIS DOES NOT CHANGE
+    The card number is still typed into PayPal's own iframes (the three boxes below are only their
+    containers), so it never touches this page, the checkout component or Apex. Only an order id and
+    the payer's name cross this frame's boundary.
+
+    WHAT CROSSES THE FRAME BOUNDARY
+    parent -> here  {source:'payforce-paypal-cmd', type:'init',  theme, fieldStyle, disabled}
+                    {source:'payforce-paypal-cmd', type:'orderResult', id, orderId | error}
+                    {source:'payforce-paypal-cmd', type:'submit', id, cardholderName}
+    here -> parent  {source:'payforce-paypal', type:'hello' | 'ready' | 'ineligible' | 'loaderror'}
+                    {source:'payforce-paypal', type:'height', value}
+                    {source:'payforce-paypal', type:'createOrder', id}
+                    {source:'payforce-paypal', type:'approve', orderId}
+                    {source:'payforce-paypal', type:'error', message, rendered}
+                    {source:'payforce-paypal', type:'submitDone' | 'submitError', id, message}
+    Commands are accepted only from window.parent. clientId and currency arrive as URL query
+    parameters; the Client ID is public by design, like a Stripe publishable key.
+-->
+<html>
+<head>
+    <meta charset="utf-8" />
+    <style type="text/css">
+        :root {
+            --ink: #f7f8f0;
+            --line: rgba(156, 213, 255, 0.28);
+            --accent: #9cd5ff;
+            --muted: #7aaace;
+            --danger: #e5484d;
+            --font: system-ui, sans-serif;
+            --size: 14px;
+        }
+        html, body { margin: 0; padding: 0; background: transparent; }
+        /* 2px so a focus ring is never clipped by the frame's edge. */
+        body { padding: 2px; font-family: var(--font); font-size: var(--size); color: var(--ink); }
+
+        /* The same metrics as .pf-surface__field-label / __field-box in payforceCheckoutSurface.css. */
+        .field { display: block; min-width: 0; }
+        .label {
+            display: block; margin-bottom: 0.3rem;
+            font-size: 0.78em; font-weight: 700; color: var(--ink);
+        }
+        /*
+         * The box is OURS - border, radius, colours - the same as every other field on the form. PayPal
+         * draws its own bordered input inside it and its style API cannot remove that border, so the slot
+         * the field mounts into is larger than the box and centred in it: the field's own border and its
+         * spare height fall outside the box and are clipped away, leaving only the text line.
+         */
+        .box {
+            position: relative; box-sizing: border-box; width: 100%; height: 2.5rem;
+            border: 1px solid var(--line); border-radius: 0.55rem;
+            background: transparent; overflow: hidden;
+        }
+        .slot {
+            position: absolute; left: -8px; right: -8px; top: 50%;
+            height: 52px; margin-top: -26px;
+        }
+        .box.focused { border-color: var(--accent); box-shadow: 0 0 0 2px var(--line); }
+        .box.invalid { border-color: var(--danger); }
+        .pair { display: flex; gap: 0.7rem; margin-top: 0.85rem; }
+        .pair > .field { flex: 1; }
+    </style>
+</head>
+<body>
+    <div id="form">
+        <div class="field">
+            <span class="label">Card Number</span>
+            <div class="box" id="boxNumber"><div class="slot" id="cardNumber"></div></div>
+        </div>
+        <div class="pair">
+            <div class="field">
+                <span class="label">MM / YY</span>
+                <div class="box" id="boxExpiry"><div class="slot" id="expiry"></div></div>
+            </div>
+            <div class="field">
+                <span class="label">CVV</span>
+                <div class="box" id="boxCvv"><div class="slot" id="cvv"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        var params = new URLSearchParams(window.location.search);
+        var clientId = params.get('clientId') || '';
+        var currency = params.get('currency') || 'USD';
+
+        var ORDER_TIMEOUT_MS = 30000;
+
+        var sdkReady = false;
+        var initDone = false;
+        var started = false;
+        var rendered = false;
+        var fieldStyle = {};
+        var cardField = null;
+        var orderWaiters = {};
+        var orderSeq = 0;
+
+        function parentOrigin() {
+            try {
+                return document.referrer ? new URL(document.referrer).origin : '*';
+            } catch (e) {
+                return '*';
+            }
+        }
+
+        function post(message) {
+            message.source = 'payforce-paypal';
+            window.parent.postMessage(message, parentOrigin());
+        }
+
+        function messageOf(error, fallback) {
+            return (error && (error.message || (typeof error === 'string' && error))) || fallback;
+        }
+
+        /* The form's own height, so the parent can size the frame to the fields and nothing else. */
+        var lastHeight = 0;
+        function reportHeight() {
+            var form = document.getElementById('form');
+            var height = Math.ceil(form.getBoundingClientRect().bottom) + 4;
+            if (height !== lastHeight) {
+                lastHeight = height;
+                post({ type: 'height', value: height });
+            }
+        }
+
+        function applyTheme(theme) {
+            var root = document.documentElement.style;
+            var map = { ink: '--ink', line: '--line', accent: '--accent', muted: '--muted', font: '--font', fontSize: '--size' };
+            Object.keys(map).forEach(function (key) {
+                if (theme && theme[key]) {
+                    root.setProperty(map[key], String(theme[key]));
+                }
+            });
+        }
+
+        /* PayPal asks the page for an order id when the payer presses Pay; the parent owns the Apex call. */
+        function createOrder() {
+            return new Promise(function (resolve, reject) {
+                var id = String(++orderSeq);
+                var timer = setTimeout(function () {
+                    delete orderWaiters[id];
+                    reject(new Error('The payment could not be started. Please try again.'));
+                }, ORDER_TIMEOUT_MS);
+                orderWaiters[id] = { resolve: resolve, reject: reject, timer: timer };
+                post({ type: 'createOrder', id: id });
+            });
+        }
+
+        /* Which of our three boxes a PayPal field event belongs to. */
+        function boxFor(name) {
+            var key = String(name || '').toLowerCase();
+            if (key.indexOf('number') >= 0) { return document.getElementById('boxNumber'); }
+            if (key.indexOf('expir') >= 0) { return document.getElementById('boxExpiry'); }
+            if (key.indexOf('cvv') >= 0 || key.indexOf('cvc') >= 0 || key.indexOf('security') >= 0) { return document.getElementById('boxCvv'); }
+            return null;
+        }
+
+        /* PayPal draws its own focus ring inside the clipped part, so ours is drawn on the box. */
+        function setFocus(data, on) {
+            var box = boxFor(data && data.emittedBy);
+            if (box) { box.classList.toggle('focused', on); }
+        }
+
+        /* A field that has something in it which can no longer become valid gets the red border. */
+        function showValidity(data) {
+            var fields = (data && data.fields) || {};
+            var map = { cardNumberField: 'boxNumber', cardExpiryField: 'boxExpiry', cardCvvField: 'boxCvv' };
+            Object.keys(map).forEach(function (key) {
+                var state = fields[key];
+                if (!state) { return; }
+                var bad = !state.isEmpty && state.isPotentiallyValid === false;
+                document.getElementById(map[key]).classList.toggle('invalid', bad);
+            });
+        }
+
+        /*
+         * The slot overhangs the box by 8px each side (see .slot), so the text would start 8px too far
+         * left. PayPal's input padding is widened by the same amount to put it back where the other
+         * fields' text starts.
+         */
+        function insetStyle(style) {
+            var copy = JSON.parse(JSON.stringify(style || {}));
+            copy.input = copy.input || {};
+            delete copy.input.padding;
+            copy.input['padding-top'] = '10px';
+            copy.input['padding-bottom'] = '10px';
+            copy.input['padding-left'] = '20px';
+            copy.input['padding-right'] = '20px';
+            return copy;
+        }
+
+        function start() {
+            if (started || !sdkReady || !initDone || !window.paypal || !window.paypal.CardFields) {
+                return;
+            }
+            started = true;
+            try {
+                cardField = window.paypal.CardFields({
+                    style: insetStyle(fieldStyle),
+                    createOrder: createOrder,
+                    onApprove: function (data) {
+                        post({ type: 'approve', orderId: data && data.orderID });
+                    },
+                    onError: function (error) {
+                        post({ type: 'error', message: messageOf(error, ''), rendered: rendered });
+                    },
+                    inputEvents: {
+                        onChange: function (data) { showValidity(data); },
+                        onFocus: function (data) { setFocus(data, true); },
+                        onBlur: function (data) { setFocus(data, false); }
+                    }
+                });
+                if (!cardField.isEligible()) {
+                    post({ type: 'ineligible' });
+                    return;
+                }
+                Promise.all([
+                    cardField.NumberField().render('#cardNumber'),
+                    cardField.ExpiryField().render('#expiry'),
+                    cardField.CVVField().render('#cvv')
+                ]).then(function () {
+                    rendered = true;
+                    post({ type: 'ready' });
+                    reportHeight();
+                }).catch(function (error) {
+                    post({ type: 'loaderror', message: messageOf(error, '') });
+                });
+            } catch (error) {
+                post({ type: 'loaderror', message: messageOf(error, '') });
+            }
+        }
+
+        function submit(id, cardholderName) {
+            if (!cardField || !rendered) {
+                post({ type: 'submitError', id: id, message: 'The card form is not ready yet.' });
+                return;
+            }
+            var options = cardholderName ? { cardholderName: cardholderName } : undefined;
+            cardField.submit(options).then(function () {
+                post({ type: 'submitDone', id: id });
+            }).catch(function (error) {
+                post({ type: 'submitError', id: id, message: messageOf(error, '') });
+            });
+        }
+
+        window.addEventListener('message', function (event) {
+            // Only the checkout that embeds this frame may drive it.
+            if (event.source !== window.parent || !event.data || event.data.source !== 'payforce-paypal-cmd') {
+                return;
+            }
+            var data = event.data;
+            if (data.type === 'init') {
+                applyTheme(data.theme);
+                fieldStyle = data.fieldStyle || fieldStyle;
+                initDone = true;
+                reportHeight();
+                start();
+            } else if (data.type === 'orderResult') {
+                var waiter = orderWaiters[data.id];
+                if (!waiter) {
+                    return;
+                }
+                clearTimeout(waiter.timer);
+                delete orderWaiters[data.id];
+                if (data.orderId) {
+                    waiter.resolve(data.orderId);
+                } else {
+                    waiter.reject(new Error(data.error || 'The payment could not be started. Please try again.'));
+                }
+            } else if (data.type === 'submit') {
+                submit(data.id, data.cardholderName);
+            }
+        });
+
+        (function loadSdk() {
+            if (!clientId) {
+                post({ type: 'loaderror', message: 'No PayPal Client ID.' });
+                return;
+            }
+            var query = new URLSearchParams({
+                'client-id': clientId,
+                currency: currency,
+                components: 'card-fields',
+                intent: 'capture'
+            });
+            var script = document.createElement('script');
+            script.src = 'https://www.paypal.com/sdk/js?' + query.toString();
+            script.async = true;
+            script.onload = function () {
+                sdkReady = true;
+                start();
+            };
+            script.onerror = function () {
+                post({ type: 'loaderror', message: 'The PayPal SDK could not be loaded.' });
+            };
+            document.body.appendChild(script);
+        })();
+
+        // The listener is registered above; tell the parent so it can send the theme.
+        post({ type: 'hello' });
+        reportHeight();
+        if (window.ResizeObserver) {
+            new ResizeObserver(reportHeight).observe(document.getElementById('form'));
+        }
+    </script>
+</body>
+</html>

@@ -294,7 +294,8 @@ public with sharing class PayForceRefundController {
         'Processed_Date__c, Gateway_Refund_Id__c, Requester__c, Approver__c, CreatedDate, ' +
         'Payment__c, Payment__r.Name, Payment__r.Amount__c, Payment__r.Currency__c, ' +
         'Payment__r.Status__c, Payment__r.Total_Refunded__c, ' +
-        'Payment__r.Merchant__c, Payment__r.Merchant__r.Name, Payment__r.Gateway_Transaction_Token__c';
+        'Payment__r.Merchant__c, Payment__r.Merchant__r.Name, Payment__r.Gateway_Transaction_Token__c, ' +
+        'Payment__r.Gateway_Connection__c';
 
     /** Newest first, with the refund number as a deterministic tie-break for same-instant rows. */
     private static final String ROW_ORDER_BY = ' ORDER BY CreatedDate DESC, Name DESC';
@@ -302,7 +303,7 @@ public with sharing class PayForceRefundController {
     /** Everything submitRefund needs to decide whether a refund is legal, and to describe it. */
     private static final String PAYMENT_FIELDS =
         'Id, Name, Amount__c, Currency__c, Status__c, Total_Refunded__c, Merchant__c, Merchant__r.Name, ' +
-        'Gateway_Transaction_Token__c, Payment_Method_Type__c';
+        'Gateway_Transaction_Token__c, Payment_Method_Type__c, Gateway_Connection__c, Gateway_Connection__r.Gateway_Name__c';
 
     // Bind keys. Named constants so a clause fragment and its bind can never drift apart.
     private static final String BIND_SEARCH_PATTERN = 'searchPattern';
@@ -356,6 +357,14 @@ public with sharing class PayForceRefundController {
 
     /** Contract wording, exactly. Do not reword - the refunds LWC and its tests assert on it. */
     private static final String EXCEEDS_BALANCE_TEMPLATE = 'A refund cannot exceed the remaining refundable balance of {0}.';
+
+    private static final String BRAINTREE_FULL_ONLY_TEMPLATE =
+        'Braintree refunds are for the full amount only. Refund {0} to return this payment.';
+
+    private static Boolean isBraintree(Payment__c payment) {
+        return payment.Gateway_Connection__r != null
+            && PayForceBraintreeAdapter.GATEWAY_NAME.equalsIgnoreCase(payment.Gateway_Connection__r.Gateway_Name__c);
+    }
 
     private static final String SUBMIT_FAILED_MESSAGE = 'That refund could not be submitted. Please try again, and contact your administrator if it keeps failing.';
 
@@ -518,6 +527,17 @@ public with sharing class PayForceRefundController {
         if (requested > remaining) {
             throw auraError(
                 String.format(EXCEEDS_BALANCE_TEMPLATE, new List<String>{ formatMoney(remaining, payment.Currency__c) })
+            );
+        }
+
+        /*
+         * Braintree can return only the whole payment before it settles (by cancelling it), so a Braintree
+         * refund is always the full remaining balance. The refund form locks the amount to match; this is
+         * the same rule for any caller that does not go through that form.
+         */
+        if (isBraintree(payment) && requested != remaining) {
+            throw auraError(
+                String.format(BRAINTREE_FULL_ONLY_TEMPLATE, new List<String>{ formatMoney(remaining, payment.Currency__c) })
             );
         }
 
@@ -921,8 +941,14 @@ public with sharing class PayForceRefundController {
             return failed;
         }
         try {
+            // What is already refunded goes into the gateway's request key, so a second refund of the same
+            // amount is a new request rather than a replay of the first - see PayForcePayPalAdapter.refundCapture.
+            // The gateway that took the payment, not whichever is active today: after a gateway switch the
+            // old payments belong to the old gateway, and its transaction id means nothing to the new one.
             return PayForceGatewayService.refund(
-                payment.Merchant__c, payment.Gateway_Transaction_Token__c, amount, payment.Currency__c
+                payment.Merchant__c, payment.Gateway_Connection__c, payment.Gateway_Transaction_Token__c,
+                amount, payment.Currency__c,
+                String.valueOf(payment.Total_Refunded__c == null ? 0 : payment.Total_Refunded__c)
             );
         } catch (PayForceGatewayService.GatewayException e) {
             PayForceGatewayService.AuthResult failed = new PayForceGatewayService.AuthResult();

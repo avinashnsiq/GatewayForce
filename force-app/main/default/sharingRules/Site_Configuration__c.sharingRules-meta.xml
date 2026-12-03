@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!--
+        The merchant's branding. This is what makes the guest checkout look identical to the
+        Community one: same ground, card, ink, accent, muted and font, resolved from the same row.
+        Without it a guest link renders in the Inverted defaults and a merchant's own colours are
+        silently dropped for exactly the audience most likely to be a stranger to them.
+
+        Active configurations only. Nothing on this object is a secret: colours, fonts, a logo URL
+        and the site's own public address.
+    -->
+    <sharingGuestRules>
+        <fullName>PayForce_Guest_Site_Configurations</fullName>
+        <accessLevel>Read</accessLevel>
+        <description>Lets the Payment Checkout site's Guest User read the active site configuration, so the guest checkout renders in the merchant's own colours and font rather than the defaults.</description>
+        <label>PayForce Guest Site Configurations</label>
+        <sharedTo>
+            <guestUser>Payment_Checkout</guestUser>
+        </sharedTo>
+        <criteriaItems>
+            <field>Is_Active__c</field>
+            <operation>equals</operation>
+            <value>true</value>
+        </criteriaItems>
+    </sharingGuestRules>
+</SharingRules>

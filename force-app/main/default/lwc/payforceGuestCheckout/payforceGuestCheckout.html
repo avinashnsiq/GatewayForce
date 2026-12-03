@@ -1,0 +1,128 @@
+<template>
+    <!--
+        Three mutually exclusive states, in a single chain so exactly one can ever be on screen:
+        waiting for the wire, a valid link, or a rejected link. The rejection branch is the last
+        one for a reason - if the context is anything other than explicitly valid, the payer
+        gets the reason and nothing else.
+
+        The valid branch is ONE component. Everything a payer sees - chrome, card, rows, order,
+        colours, typography - is drawn by c/payforceCheckoutSurface, which is the same component
+        the Community checkout and the Config Hub's Live Portal preview draw with. That is what
+        makes "the preview matches the checkout" true by construction rather than by upkeep.
+    -->
+    <div class="pf-checkout">
+        <!--
+            ACH microdeposit verification - see payforceCheckout.html's own copy of this comment for
+            the full reasoning. Checked ahead of every other branch, because reaching it means the
+            payer already passed isValid and is mid-payment, not starting over.
+        -->
+        <template lwc:if={verificationPending}>
+            <section class="pf-checkout__verify" role="group" aria-label="Verify your bank account">
+                <p class="pf-checkout__verify-title">Verify your bank account</p>
+                <p class="pf-checkout__verify-copy">
+                    Stripe sent a small deposit to the account you entered, carrying a 6-character
+                    code starting with "SM". Enter it below to finish the payment.
+                </p>
+                <input
+                    class="pf-checkout__verify-input"
+                    type="text"
+                    maxlength="6"
+                    placeholder="SM____"
+                    value={verificationCode}
+                    disabled={isBusy}
+                    oninput={handleVerificationCodeInput}
+                />
+                <button
+                    type="button"
+                    class="pf-checkout__verify-btn"
+                    disabled={verifyDisabled}
+                    onclick={submitVerificationCode}
+                >Verify and pay</button>
+                <template lwc:if={hasVerificationError}>
+                    <p class="pf-checkout__verify-error" role="alert">{verificationError}</p>
+                </template>
+                <p class="pf-checkout__verify-fallback">
+                    Don't have the code yet? Stripe emailed it to you as well - or
+                    <a href={verificationHostedUrl} target="_blank" rel="noopener noreferrer">verify on Stripe's own page</a>
+                    once it arrives.
+                </p>
+            </section>
+        </template>
+
+        <template lwc:elseif={isLoading}>
+            <!--
+                The wire has not answered. The Orbit alone: no panel skeleton, because a skeleton
+                the shape of a payment card implies an amount that has not been resolved yet.
+            -->
+            <div class="pf-checkout__waiting">
+                <c-payforce-orbit size="52" label={orbitLabel}></c-payforce-orbit>
+            </div>
+        </template>
+
+        <template lwc:elseif={showCheckoutSurface}>
+            <c-payforce-checkout-surface
+                paypal-in-frame
+                design={design}
+                merchant-name={merchantName}
+                amount={amount}
+                currency-code={currencyCode}
+                invoice-reference={invoiceReference}
+                due-date={dueDate}
+                expires-on={expiresOn}
+                methods={paymentMethods}
+                gateway-name={gatewayName}
+                gateway-public-key={gatewayPublicKey}
+                gateway-environment={gatewayEnvironment}
+                authorize-net-api-login-id={authorizeNetApiLoginId}
+                emi-months={emiMonths}
+                emi-principal={emiPrincipal}
+                emi-monthly-amount={emiMonthlyAmount}
+                emi-final-amount={emiFinalAmount}
+                emi-total-payable={emiTotalPayable}
+                emi-total-interest={emiTotalInterest}
+                emi-interest-rate={emiInterestRate}
+                emi-no-cost={emiNoCost}
+                emi-instalments={emiInstalments}
+                selected-instalments={selectedInstalments}
+                busy={isBusy}
+                authorized={isAuthorized}
+                error-message={errorMessage}
+                instrument-error={instrumentError}
+                instrument-pending={instrumentPending}
+                card-ready={cardReady}
+                upi-qr={upiQr}
+                onpfcommit={handleCommit}
+                onpfinstalments={handleInstalmentsChanged}
+                onpfmethod={handleMethodChanged}
+            ></c-payforce-checkout-surface>
+        </template>
+
+        <template lwc:elseif={isRazorpayCompleted}>
+            <section class="pf-checkout__invalid" role="status">
+                <p class="pf-checkout__invalid-text">Payment completed. Your receipt is ready.</p>
+            </section>
+        </template>
+
+        <template lwc:else>
+            <!--
+                The reason, in a plain panel, and nothing else. No amount, no merchant name, no
+                invoice reference, no card block and no button - the controller withholds the order
+                details for a rejected link, and this branch would have nothing to render even if
+                it tried.
+            -->
+            <section class="pf-checkout__invalid" role="alert">
+                <p class="pf-checkout__invalid-text">{invalidReason}</p>
+            </section>
+        </template>
+
+        <!-- ==================================================== the receipt, right after payment -->
+        <c-payforce-receipt
+            raw-receipt={receiptData}
+            loading={receiptLoading}
+            error={receiptError}
+            onclose={handleReceiptClosed}
+        ></c-payforce-receipt>
+
+        <c-payforce-razorpay-modal></c-payforce-razorpay-modal>
+    </div>
+</template>

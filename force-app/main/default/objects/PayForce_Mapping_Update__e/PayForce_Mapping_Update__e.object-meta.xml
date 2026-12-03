@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Raised when a Payment__c transitions to Captured, so its mapped source record (Payment_Object_Mapping__c) can have its amount field reduced by what was just paid. A separate event from PayForce_Settlement__e because that one only fires from the two checkout controllers; this one fires from every place a payment is captured - cash, EMI auto-charge, recurring billing, the general webhook, and the manual Capture button - via a Payment__c trigger, so none of those existing callers need to know this feature exists.</description>
+    <eventType>HighVolume</eventType>
+    <label>PayForce Mapping Update</label>
+    <pluralLabel>PayForce Mapping Updates</pluralLabel>
+    <publishBehavior>PublishAfterCommit</publishBehavior>
+</CustomObject>

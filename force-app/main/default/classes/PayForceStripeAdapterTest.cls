@@ -88,7 +88,7 @@ private class PayForceStripeAdapterTest {
         Assert.areEqual('1234', form.get('amount'), 'The amount must be in cents.');
         Assert.areEqual('usd', form.get('currency'), 'Stripe wants a lowercase currency.');
         Assert.areEqual(PM_TOKEN, form.get('payment_method'), 'The opaque token identifies the instrument.');
-        Assert.areEqual('manual', form.get('capture_method'), 'An authorization must not take the money.');
+        Assert.areEqual('manual', form.get('capture_method'), 'An authorization must not take the money; PayForceAutoCapture does that next.');
         Assert.areEqual('true', form.get('confirm'), 'The intent has to be confirmed to hold funds.');
         Assert.areEqual(
             'never', form.get('automatic_payment_methods[allow_redirects]'),
@@ -185,6 +185,26 @@ private class PayForceStripeAdapterTest {
     }
 
     // ------------------------------------------------------------------ refund
+
+    @IsTest
+    static void aSecondRefundOfTheSameAmountIsADifferentRequestToStripe() {
+        // Stripe replays the first answer for a repeated Idempotency-Key, so a second $5 refund on the same
+        // intent used to be silently dropped. What was already refunded now goes into the key.
+        PayForceGatewayMock mock = new PayForceGatewayMock(200, '{"id":"re_1Abc","object":"refund","status":"succeeded"}');
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceStripeAdapter.refund(NC, INTENT, 5.00, 'USD', '0.00');
+        String first = mock.lastRequest.getHeader('Idempotency-Key');
+        PayForceStripeAdapter.refund(NC, INTENT, 5.00, 'USD', '5.00');
+        String second = mock.lastRequest.getHeader('Idempotency-Key');
+        PayForceStripeAdapter.refund(NC, INTENT, 5.00, 'USD', '5.00');
+        String again = mock.lastRequest.getHeader('Idempotency-Key');
+        Test.stopTest();
+
+        Assert.areNotEqual(first, second, 'The same amount after something was refunded must be a new request.');
+        Assert.areEqual(second, again, 'A retry in the same state must keep its key, so it replays instead of refunding twice.');
+    }
 
     @IsTest
     static void refundPostsAgainstThePaymentIntent() {
@@ -296,5 +316,232 @@ private class PayForceStripeAdapterTest {
             'A card-shaped digit run must be redacted before it can reach a field: ' + result.errorMessage
         );
         Assert.isTrue(result.errorMessage.contains('[redacted]'), 'The redaction should be visible, not silent.');
+    }
+
+    // ------------------------------------------------------------------ Auto Pay EMI
+
+    private static final String CUSTOMER_ID = 'cus_test_4c1d90ab';
+    private static final String PAYMENT_METHOD_ID = 'pm_test_2f9a64de';
+
+    /** Routes by endpoint: createPaymentIntent's saveForFutureUse path makes two different calls. */
+    private class CustomerAndIntentMock implements HttpCalloutMock {
+        Integer customerCalls = 0;
+        Integer intentCalls = 0;
+        HttpRequest lastCustomerRequest;
+        HttpRequest lastIntentRequest;
+
+        public HttpResponse respond(HttpRequest request) {
+            HttpResponse response = new HttpResponse();
+            response.setHeader('Content-Type', 'application/json');
+            response.setStatusCode(200);
+            if (request.getEndpoint().contains('/v1/customers')) {
+                customerCalls++;
+                lastCustomerRequest = request;
+                response.setBody('{"id":"' + CUSTOMER_ID + '","object":"customer"}');
+            } else {
+                intentCalls++;
+                lastIntentRequest = request;
+                response.setBody(
+                    '{"id":"' + INTENT + '","object":"payment_intent","status":"requires_capture",' +
+                        '"client_secret":"' + INTENT + '_secret_test","amount":1234}'
+                );
+            }
+            return response;
+        }
+    }
+
+    @IsTest
+    static void createCustomerMintsAStripeCustomer() {
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, '{"id":"' + CUSTOMER_ID + '","object":"customer"}'));
+
+        Test.startTest();
+        PayForceStripeAdapter.CustomerResult result = PayForceStripeAdapter.createCustomer(NC, 'payer@example.com');
+        Test.stopTest();
+
+        Assert.isTrue(result.success, 'Stripe answered with a customer id.');
+        Assert.areEqual(CUSTOMER_ID, result.customerId);
+    }
+
+    @IsTest
+    static void createCustomerReportsAStripeError() {
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(400, '{"error":{"message":"Invalid email."}}'));
+
+        Test.startTest();
+        PayForceStripeAdapter.CustomerResult result = PayForceStripeAdapter.createCustomer(NC, 'not-an-email');
+        Test.stopTest();
+
+        Assert.isFalse(result.success);
+        Assert.areEqual('Invalid email.', result.errorMessage);
+    }
+
+    @IsTest
+    static void savingForFutureUseMintsACustomerAndAsksStripeToKeepTheCard() {
+        CustomerAndIntentMock mock = new CustomerAndIntentMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceStripeAdapter.IntentResult result = PayForceStripeAdapter.createPaymentIntent(
+            NC, 10, 'USD', 'EMI instalment', 'link_token_x', 'pk_test', 'scope', true, null, 'payer@example.com'
+        );
+        Test.stopTest();
+
+        Assert.areEqual(1, mock.customerCalls, 'No existing customer was given, so one is minted.');
+        Assert.areEqual(1, mock.intentCalls);
+        Assert.areEqual(CUSTOMER_ID, result.customerId, 'The new customer id is handed back to the caller to store.');
+        Map<String, String> form = formOf(mock.lastIntentRequest);
+        Assert.areEqual(CUSTOMER_ID, form.get('customer'));
+        Assert.areEqual('off_session', form.get('setup_future_usage'));
+    }
+
+    @IsTest
+    static void savingForFutureUseReusesAnExistingCustomer() {
+        CustomerAndIntentMock mock = new CustomerAndIntentMock();
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceStripeAdapter.createPaymentIntent(
+            NC, 10, 'USD', 'EMI instalment', 'link_token_x', 'pk_test', 'scope', true, CUSTOMER_ID, null
+        );
+        Test.stopTest();
+
+        Assert.areEqual(0, mock.customerCalls, 'A customer id was already given - nothing to mint.');
+        Assert.areEqual(CUSTOMER_ID, formOf(mock.lastIntentRequest).get('customer'));
+    }
+
+    @IsTest
+    static void anOrdinaryIntentAsksForNothingStripeWouldRemember() {
+        PayForceGatewayMock mock = new PayForceGatewayMock(
+            200, '{"id":"' + INTENT + '","client_secret":"x_secret","status":"requires_capture"}'
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceStripeAdapter.createPaymentIntent(NC, 10, 'USD', 'Payment', 'link_token_x', 'pk_test', 'scope');
+        Test.stopTest();
+
+        Map<String, String> form = formOf(mock.lastRequest);
+        Assert.isFalse(form.containsKey('customer'), 'Every caller before Auto Pay EMI existed must see no customer param.');
+        Assert.isFalse(form.containsKey('setup_future_usage'));
+    }
+
+    @IsTest
+    static void bankIntentAsksStripeForUsBankAccountOnlyRatherThanAutomaticMethods() {
+        PayForceGatewayMock mock = new PayForceGatewayMock(
+            200, '{"id":"' + INTENT + '","client_secret":"x_secret","status":"requires_capture"}'
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceStripeAdapter.IntentResult result = PayForceStripeAdapter.createBankPaymentIntent(
+            NC, 10, 'USD', 'Payment', 'link_token_x', 'pk_test', 'scope'
+        );
+        Test.stopTest();
+
+        Assert.isTrue(result.success);
+        Map<String, String> form = formOf(mock.lastRequest);
+        Assert.areEqual('us_bank_account', form.get('payment_method_types[0]'));
+        Assert.areEqual(
+            'microdeposits', form.get('payment_method_options[us_bank_account][verification_method]'),
+            'Financial Connections crashes under Lightning Web Security - manual entry only.'
+        );
+        Assert.isFalse(
+            form.containsKey('capture_method'),
+            'Stripe refuses capture_method=manual outright for us_bank_account - this method must take Stripe\'s automatic default.'
+        );
+        Assert.isFalse(
+            form.containsKey('automatic_payment_methods[enabled]'),
+            'payment_method_types and automatic_payment_methods are mutually exclusive on Stripe\'s API.'
+        );
+    }
+
+    @IsTest
+    static void bankIntentIdempotencyNeverCollidesWithACardIntentForTheSameLinkAndAmount() {
+        PayForceGatewayMock mock = new PayForceGatewayMock(
+            200, '{"id":"' + INTENT + '","client_secret":"x_secret","status":"requires_capture"}'
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceStripeAdapter.createPaymentIntent(NC, 10, 'USD', 'Payment', 'link_token_x', 'pk_test', 'scope');
+        String cardKey = mock.lastRequest.getHeader('Idempotency-Key');
+        PayForceStripeAdapter.createBankPaymentIntent(NC, 10, 'USD', 'Payment', 'link_token_x', 'pk_test', 'scope');
+        String bankKey = mock.lastRequest.getHeader('Idempotency-Key');
+        Test.stopTest();
+
+        Assert.areNotEqual(cardKey, bankKey,
+            'A payer switching from Card to ACH on the same link must mint a fresh, bank-only intent, ' +
+                'not replay the card one Stripe would otherwise recognise by an identical key.');
+    }
+
+    @IsTest
+    static void retrievingAnIntentReadsBackTheSavedCardAndCustomer() {
+        Test.setMock(
+            HttpCalloutMock.class,
+            new PayForceGatewayMock(200,
+                '{"id":"' + INTENT + '","status":"requires_capture","amount":1234,"currency":"usd",' +
+                    '"payment_method":"' + PAYMENT_METHOD_ID + '","customer":"' + CUSTOMER_ID + '"}'
+            )
+        );
+
+        Test.startTest();
+        PayForceStripeAdapter.IntentResult result = PayForceStripeAdapter.retrievePaymentIntent(NC, INTENT);
+        Test.stopTest();
+
+        Assert.areEqual(PAYMENT_METHOD_ID, result.paymentMethodId);
+        Assert.areEqual(CUSTOMER_ID, result.customerId);
+    }
+
+    @IsTest
+    static void retrievingAConfirmedBankIntentSucceedsWhileItIsStillProcessing() {
+        // What a confirmed ACH intent reports here instead of requires_capture - see
+        // createBankPaymentIntent's header on why this method has no held, manual-capture state.
+        Test.setMock(
+            HttpCalloutMock.class,
+            new PayForceGatewayMock(200, '{"id":"' + INTENT + '","status":"processing","amount":1234}')
+        );
+
+        Test.startTest();
+        PayForceStripeAdapter.IntentResult result = PayForceStripeAdapter.retrievePaymentIntent(NC, INTENT);
+        Test.stopTest();
+
+        Assert.isTrue(result.success,
+            'A confirmed ACH debit is legitimately still processing - it must not be refused as incomplete.');
+    }
+
+    @IsTest
+    static void chargingOffSessionAsksStripeToConfirmWithNobodyPresent() {
+        PayForceGatewayMock mock = new PayForceGatewayMock(
+            200, '{"id":"' + INTENT + '","status":"requires_capture","amount":1234}'
+        );
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceStripeAdapter.chargeOffSession(NC, CUSTOMER_ID, PAYMENT_METHOD_ID, 12.34, 'USD', 'scope-1');
+        Test.stopTest();
+
+        Assert.isTrue(result.success, 'requires_capture is a healthy authorisation.');
+        Map<String, String> form = formOf(mock.lastRequest);
+        Assert.areEqual(CUSTOMER_ID, form.get('customer'));
+        Assert.areEqual(PAYMENT_METHOD_ID, form.get('payment_method'));
+        Assert.areEqual('true', form.get('off_session'));
+        Assert.areEqual('true', form.get('confirm'));
+        Assert.areEqual('manual', form.get('capture_method'), 'PayForceAutoCapture takes the money next, not this call.');
+    }
+
+    @IsTest
+    static void chargingOffSessionReportsACardStripeRefusesWithNobodyPresent() {
+        Test.setMock(
+            HttpCalloutMock.class,
+            new PayForceGatewayMock(402, '{"error":{"code":"card_declined","message":"Your card was declined."}}')
+        );
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceStripeAdapter.chargeOffSession(NC, CUSTOMER_ID, PAYMENT_METHOD_ID, 12.34, 'USD', 'scope-1');
+        Test.stopTest();
+
+        Assert.isFalse(result.success);
+        Assert.areEqual('card_declined', result.responseCode);
     }
 }

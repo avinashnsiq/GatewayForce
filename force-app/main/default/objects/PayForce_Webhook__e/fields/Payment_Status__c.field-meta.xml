@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Payment_Status__c</fullName>
+    <label>Payment Status</label>
+    <description>The Payment__c.Status__c the event implies, decided by the endpoint from the gateway's answer. Blank to leave the payment alone.</description>
+    <externalId>false</externalId>
+    <isNameField>false</isNameField>
+    <length>40</length>
+    <required>false</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

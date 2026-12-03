@@ -4,9 +4,58 @@
         waiting for the wire, a valid link, or a rejected link. The rejection branch is the last
         one for a reason - if the context is anything other than explicitly valid, the payer
         gets the reason and nothing else.
+
+        The valid branch is ONE component. Everything a payer sees - chrome, card, rows, order,
+        colours, typography - is drawn by c/payforceCheckoutSurface, which is the same component
+        the Guest checkout and the Config Hub's Live Portal preview draw with. That is what makes
+        "the preview matches the checkout" true by construction rather than by upkeep, and it is
+        why a Community payer and a Guest payer see exactly the same page.
     -->
     <div class="pf-checkout">
-        <template lwc:if={isLoading}>
+        <!--
+            ACH microdeposit verification. Stripe has accepted the bank account (a Pending Payment__c
+            already exists - see recordConfirmedPayment) but needs the payer to prove they own it
+            before anything can be captured. Checked ahead of every other branch, because reaching it
+            means the payer already passed isValid and is mid-payment, not starting over.
+
+            stripe.verifyMicrodepositsForPayment runs this entirely on our own page rather than
+            sending the payer to Stripe's hosted page and losing them to a "you may now close this
+            page" screen with no way back to our receipt - see submitVerificationCode's own header.
+        -->
+        <template lwc:if={verificationPending}>
+            <section class="pf-checkout__verify" role="group" aria-label="Verify your bank account">
+                <p class="pf-checkout__verify-title">Verify your bank account</p>
+                <p class="pf-checkout__verify-copy">
+                    Stripe sent a small deposit to the account you entered, carrying a 6-character
+                    code starting with "SM". Enter it below to finish the payment.
+                </p>
+                <input
+                    class="pf-checkout__verify-input"
+                    type="text"
+                    maxlength="6"
+                    placeholder="SM____"
+                    value={verificationCode}
+                    disabled={isBusy}
+                    oninput={handleVerificationCodeInput}
+                />
+                <button
+                    type="button"
+                    class="pf-checkout__verify-btn"
+                    disabled={verifyDisabled}
+                    onclick={submitVerificationCode}
+                >Verify and pay</button>
+                <template lwc:if={hasVerificationError}>
+                    <p class="pf-checkout__verify-error" role="alert">{verificationError}</p>
+                </template>
+                <p class="pf-checkout__verify-fallback">
+                    Don't have the code yet? Stripe emailed it to you as well - or
+                    <a href={verificationHostedUrl} target="_blank" rel="noopener noreferrer">verify on Stripe's own page</a>
+                    once it arrives.
+                </p>
+            </section>
+        </template>
+
+        <template lwc:elseif={isLoading}>
             <!--
                 The wire has not answered. The Orbit alone: no panel skeleton, because a skeleton
                 the shape of a payment card implies an amount that has not been resolved yet.
@@ -17,153 +66,70 @@
         </template>
 
         <template lwc:elseif={isValid}>
-            <!--
-                Behaviour 3: the panel, with the capture button in its slot. Every value comes
-                from the context Apex resolved from the token - nothing about the order is held
-                in this component's own state, and nothing about it came from the URL.
-            -->
-            <c-payforce-payment-panel
+            <c-payforce-checkout-surface
+                design={design}
+                merchant-name={merchantName}
                 amount={amount}
                 currency-code={currencyCode}
                 invoice-reference={invoiceReference}
                 due-date={dueDate}
-                merchant-name={merchantName}
+                expires-on={expiresOn}
+                methods={paymentMethods}
+                gateway-name={gatewayName}
+                gateway-public-key={gatewayPublicKey}
+                gateway-environment={gatewayEnvironment}
+                authorize-net-api-login-id={authorizeNetApiLoginId}
+                emi-months={emiMonths}
+                emi-principal={emiPrincipal}
+                emi-monthly-amount={emiMonthlyAmount}
+                emi-final-amount={emiFinalAmount}
+                emi-total-payable={emiTotalPayable}
+                emi-total-interest={emiTotalInterest}
+                emi-interest-rate={emiInterestRate}
+                emi-no-cost={emiNoCost}
+                emi-instalments={emiInstalments}
+                selected-instalments={selectedInstalments}
+                auto-pay-available
+                auto-pay-emi={autoPayEmi}
+                auto-pay-next-amount={autoPayNextAmount}
+                auto-pay-next-date={autoPayNextDate}
                 busy={isBusy}
-            >
-                <div slot="action" class="pf-checkout__action">
-                    <!--
-                        The instalment plan, above the card block rather than below the button: it
-                        is part of what the payer is agreeing to, and a schedule that appears after
-                        the thing you press is a schedule nobody read.
-                    -->
-                    <template lwc:if={hasEmiPlan}>
-                        <div class="pf-checkout__emi" role="group" aria-label="Instalment plan">
-                            <div class="pf-checkout__emi-head">
-                                <span class="pf-checkout__emi-title">{emiHeading}</span>
-                                <span class="pf-checkout__emi-badge">{emiBadge}</span>
-                            </div>
-                            <template for:each={emiRows} for:item="row">
-                                <div key={row.key} class={row.css}>
-                                    <span>{row.label}</span>
-                                    <span class="pf-checkout__emi-value">{row.value}</span>
-                                </div>
-                            </template>
-
-                            <!--
-                                The instalments, one tickable row each. Checkboxes rather than a
-                                single "pay one / pay all" choice, because a payer settling two of
-                                four is an ordinary thing to want and neither option covers it.
-                            -->
-                            <div class="pf-checkout__emi-picks">
-                                <div class="pf-checkout__emi-picks-head">
-                                    <span class="pf-checkout__emi-title">Pay now</span>
-                                    <button type="button" class="pf-checkout__emi-all"
-                                            onclick={handleToggleAllInstalments} disabled={selectAllDisabled}>
-                                        {selectAllLabel}
-                                    </button>
-                                </div>
-
-                                <template for:each={instalmentRows} for:item="row">
-                                    <label key={row.key} class={row.css}>
-                                        <input type="checkbox" data-number={row.number}
-                                               checked={row.selected} disabled={row.disabled}
-                                               onchange={handleToggleInstalment} />
-                                        <span class="pf-checkout__emi-pick-label">{row.label}</span>
-                                        <template lwc:if={row.paid}>
-                                            <span class="pf-checkout__emi-paid">{row.status}</span>
-                                        </template>
-                                        <span class="pf-checkout__emi-value">{row.amount}</span>
-                                    </label>
-                                </template>
-                            </div>
-
-                            <p class="pf-checkout__emi-note">{selectedSummary}</p>
-                        </div>
-                    </template>
-
-                    <template lwc:if={showInstrumentBlock}>
-                        <!--
-                            THE CARD BLOCK IS A PLACEHOLDER, NOT A FIELD.
-
-                            There is no <input> here, and there is none anywhere else in this
-                            bundle. In production the gateway's hosted field renders in this box
-                            from the gateway's own origin, so the card number never enters this
-                            page's DOM, this page's memory or this page's network traffic. What
-                            this component sends is an opaque payment method token and nothing
-                            besides.
-
-                            role="group" with an aria-label, rather than a labelled field: it is
-                            a region describing where card entry happens, and announcing it as
-                            an input would promise a control that deliberately does not exist.
-                        -->
-                        <div class="pf-checkout__instrument" role="group" aria-label="Card details">
-                            <div class="pf-checkout__instrument-head">
-                                <span class="pf-checkout__instrument-label">Card</span>
-                                <span class="pf-checkout__instrument-badge">Hosted by gateway</span>
-                            </div>
-
-                            <!-- Decorative. The note below is what a screen
-                                 reader gets, not sixteen bullets. -->
-                            <span class="pf-checkout__mask" aria-hidden="true">
-                                &#8226;&#8226;&#8226;&#8226; &#8226;&#8226;&#8226;&#8226;
-                                &#8226;&#8226;&#8226;&#8226; &#8226;&#8226;&#8226;&#8226;
-                            </span>
-
-                            <p class="pf-checkout__instrument-note"> 
-                                Card details are entered in the gateway's own
-                                secure field. This page never receives, stores
-                                or transmits a card number.
-                            </p>
-                        </div>
-                    </template>
-
-                    <div class="pf-checkout__commit">
-                        <!--
-                            Behaviour 4. The button fires pfcommit and changes nothing about
-                            itself; payforceCheckout.handleCommit drives startLoading, then
-                            markDone or reset, around the imperative Apex call.
-                        -->
-                        <c-payforce-capture-button
-                            label="Pay securely"
-                            loading-label="Authorising"
-                            done-label="Held"
-                            onpfcommit={handleCommit}
-                        ></c-payforce-capture-button>
-
-                        <template lwc:if={isBusy}>
-                            <!-- On screen for exactly as long as the callout is in flight. -->
-                            <c-payforce-orbit size="30" label={orbitLabel}></c-payforce-orbit>
-                        </template>
-                    </div>
-
-                    <template lwc:if={hasError}>
-                        <!--
-                            role="alert" so the failure is announced the moment it lands: focus
-                            is still on the button the payer just pressed, and a silent message
-                            below it would never be discovered.
-                        -->
-                        <p class="pf-checkout__error" role="alert">{errorMessage}</p>
-                    </template>
-
-                    <template lwc:if={isAuthorized}>
-                        <p class="pf-checkout__confirmation" role="status">
-                            The amount above is authorised and held. It has not been captured yet.
-                        </p>
-                    </template>
-                </div>
-            </c-payforce-payment-panel>
+                authorized={isAuthorized}
+                confirmation-message={confirmationMessage}
+                error-message={errorMessage}
+                instrument-error={instrumentError}
+                instrument-pending={instrumentPending}
+                card-ready={cardReady}
+                upi-qr={upiQr}
+                onpfcommit={handleCommit}
+                onpfinstalments={handleInstalmentsChanged}
+                onpfmethod={handleMethodChanged}
+                onpfautopay={handleAutoPayChanged}
+            ></c-payforce-checkout-surface>
         </template>
 
         <template lwc:else>
             <!--
-                Behaviour 5: the reason, in a plain panel, and nothing else. No amount, no
-                merchant name, no invoice reference, no card block and no button - the
-                controller withholds the order details for a rejected link, and this branch
-                would have nothing to render even if it tried.
+                The reason, in a plain panel, and nothing else. No amount, no merchant name, no
+                invoice reference, no card block and no button - the controller withholds the order
+                details for a rejected link, and this branch would have nothing to render even if
+                it tried.
             -->
             <section class="pf-checkout__invalid" role="alert">
                 <p class="pf-checkout__invalid-text">{invalidReason}</p>
             </section>
         </template>
+
+        <!-- ==================================================== the receipt, right after payment -->
+        <c-payforce-receipt
+            raw-receipt={receiptData}
+            loading={receiptLoading}
+            error={receiptError}
+            continue-label={receiptContinueLabel}
+            onclose={handleReceiptClosed}
+            oncontinue={handleReceiptContinue}
+        ></c-payforce-receipt>
+
+        <c-payforce-razorpay-modal></c-payforce-razorpay-modal>
     </div>
 </template>

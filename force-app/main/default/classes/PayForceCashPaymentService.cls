@@ -187,7 +187,7 @@ public with sharing class PayForceCashPaymentService {
         out.methodType = payment.Payment_Method_Type__c;
         out.processedOn = payment.Processed_Date__c;
 
-        for (Payment__c saved : [SELECT Name FROM Payment__c WHERE Id = :payment.Id LIMIT 1]) {
+        for (Payment__c saved : [SELECT Name FROM Payment__c WHERE Id = :payment.Id WITH USER_MODE LIMIT 1]) {
             out.paymentName = saved.Name;
         }
         return out;

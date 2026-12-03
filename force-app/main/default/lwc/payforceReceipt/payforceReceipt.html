@@ -1,0 +1,89 @@
+<template>
+    <!--
+        A native <dialog>, shown with .showModal() - the same top-layer trick
+        payforceTransactionDetail uses, and for the same reason: it is the one element that reliably
+        escapes a host page's own tab-switch/transition transform in both Lightning Experience and
+        an Experience Cloud site.
+
+        SHARED BY every place a payer sees the outcome of a payment: the cash console
+        (payforceGenerateLink), the Community checkout (payforceCheckout), the Guest checkout
+        (payforceGuestCheckout), and the Print action on the Community payer's own transaction list
+        (payforceMyPayments). Each parent fetches its own receipt - a different Apex method for each
+        audience - and hands the raw result to rawReceipt; the shaping and the markup live once, here.
+    -->
+    <dialog class="pr-dialog" onclose={handleDialogClosed}>
+        <div class="pr-panel">
+            <button class="pr-close" type="button" onclick={handleCloseClick} aria-label="Close">&times;</button>
+
+            <template if:true={loading}>
+                <div class="pr-loading"><span class="pr-spinner"></span>Loading receipt…</div>
+            </template>
+
+            <template if:true={error}>
+                <p class="pr-error">{error}</p>
+            </template>
+
+            <template if:true={hasReceipt}>
+                <div class="pr-body">
+                    <template if:true={hasLogo}>
+                        <img class="pr-logo" src={logoUrl} alt="" />
+                    </template>
+
+                    <div class={statusIconClass}>
+                        <template if:false={isFailed}>
+                            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M20 6L9 17l-5-5"></path>
+                            </svg>
+                        </template>
+                        <template if:true={isFailed}>
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                 stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M18 6L6 18M6 6l12 12"></path>
+                            </svg>
+                        </template>
+                    </div>
+
+                    <h2 class="pr-headline">{headline}</h2>
+                    <p class="pr-date">{receipt.dateText}</p>
+                    <p class="pr-amount">{receipt.amountText}</p>
+
+                    <div class="pr-card">
+                        <p class="pr-merchant">{receipt.merchantDisplay}</p>
+
+                        <dl class="pr-rows">
+                            <div class="pr-row">
+                                <dt>Reference</dt>
+                                <dd>{receipt.referenceDisplay}</dd>
+                            </div>
+                            <div class="pr-row">
+                                <dt>Payment Method</dt>
+                                <dd>{receipt.methodDisplay}</dd>
+                            </div>
+                            <div class="pr-row">
+                                <dt>Transaction ID</dt>
+                                <dd class="pr-mono">{receipt.transactionDisplay}</dd>
+                            </div>
+                            <div class="pr-row">
+                                <dt>Status</dt>
+                                <dd>{receipt.status}</dd>
+                            </div>
+                        </dl>
+
+                        <p class="pr-paidby-label">Paid by</p>
+                        <p class="pr-paidby">{receipt.payerDisplay}</p>
+                    </div>
+
+                    <div class="pr-actions">
+                        <button type="button" class="pr-btn pr-btn-ghost" onclick={handlePrintClick}>Print</button>
+                        <template if:true={showContinue}>
+                            <button type="button" class="pr-btn pr-btn-primary" onclick={handleContinueClick}>
+                                {continueLabel}
+                            </button>
+                        </template>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </dialog>
+</template>

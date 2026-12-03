@@ -155,4 +155,232 @@ private class PayForceMyPaymentsControllerTest {
 
         Assert.areEqual(0, plans.size(), 'EMI_Months__c is what makes a request a plan.');
     }
+
+    // ------------------------------------------------------------------ getMyPendingPayments (QA BUG-058)
+
+    @IsTest
+    static void anUnpaidLinkSentToMeIsListedWithItsToken() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment_Request__c request = requestFor(m, MINE, 125);
+        PayForceTestDataFactory.link(request, 'tok_pending_1');
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.MyPendingRow> rows = PayForceMyPaymentsController.getMyPendingPayments();
+        Test.stopTest();
+
+        Assert.areEqual(1, rows.size(), 'An opened-then-abandoned link must still be there when the payer returns.');
+        Assert.areEqual(request.Id, rows[0].requestId);
+        Assert.areEqual(125, rows[0].amount);
+        Assert.areEqual('tok_pending_1', rows[0].linkToken, 'Pay now needs the token.');
+    }
+
+    @IsTest
+    static void anUnpaidLinkSentToSomebodyElseIsNotListed() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.link(requestFor(m, SOMEBODY_ELSE, 125), 'tok_pending_2');
+        PayForceTestDataFactory.link(requestFor(m, 'not-' + MINE, 125), 'tok_pending_3');
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.MyPendingRow> rows = PayForceMyPaymentsController.getMyPendingPayments();
+        Test.stopTest();
+
+        Assert.areEqual(0, rows.size(), 'Neither another address nor one that merely contains mine is mine.');
+    }
+
+    @IsTest
+    static void aRequestThatHasBeenPaidIsNotListed() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment__c payment = PayForceTestDataFactory.capturedPayment(m, null, 80);
+        Payment_Request__c request = requestFor(m, MINE, 80);
+        PayForceTestDataFactory.link(request, 'tok_pending_4');
+        update new Payment_Request__c(Id = request.Id, Payment__c = payment.Id, Status__c = 'Paid');
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.MyPendingRow> rows = PayForceMyPaymentsController.getMyPendingPayments();
+        Test.stopTest();
+
+        Assert.areEqual(0, rows.size());
+    }
+
+    /** An attempt is a Payment__c and already shows under its own status, so it must not show twice. */
+    @IsTest
+    static void aRequestWithAnAttemptAgainstItsLinkIsNotListedAgain() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment_Request__c request = requestFor(m, MINE, 60);
+        Payment_Link__c link = PayForceTestDataFactory.link(request, 'tok_pending_5');
+        Payment__c attempt = PayForceTestDataFactory.payment(m, null, 60, 'Pending');
+        update new Payment__c(Id = attempt.Id, Payment_Link__c = link.Id);
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.MyPendingRow> rows = PayForceMyPaymentsController.getMyPendingPayments();
+        Test.stopTest();
+
+        Assert.areEqual(0, rows.size());
+    }
+
+    @IsTest
+    static void aLinkThatNoLongerWorksIsNotOfferedForPayment() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment_Link__c voided = PayForceTestDataFactory.link(requestFor(m, MINE, 10), 'tok_pending_6');
+        update new Payment_Link__c(Id = voided.Id, Status__c = 'Voided');
+        Payment_Link__c expired = PayForceTestDataFactory.link(requestFor(m, MINE, 20), 'tok_pending_7');
+        update new Payment_Link__c(Id = expired.Id, Expiry_Date__c = System.now().addDays(-1));
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.MyPendingRow> rows = PayForceMyPaymentsController.getMyPendingPayments();
+        Test.stopTest();
+
+        Assert.areEqual(0, rows.size(), 'A Pay now that leads to a refusal is worse than no button.');
+    }
+
+    @IsTest
+    static void anInstalmentPlanIsLeftToItsOwnSection() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        emiRequestFor(m, MINE, 3, 100, 300, null);
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.MyPendingRow> rows = PayForceMyPaymentsController.getMyPendingPayments();
+        Test.stopTest();
+
+        Assert.areEqual(0, rows.size(), 'Plans are listed under Instalments, not as a one-off request.');
+    }
+
+    // ------------------------------------------------------------------ getRecentActivity (the bell)
+
+    /** An ordinary (non-EMI) request addressed to whoever is asked for, with a live link on it. */
+    private static Payment_Request__c requestFor(Merchant__c merchant, String email, Decimal amount) {
+        Payment_Request__c request = PayForceTestDataFactory.request(merchant, amount);
+        update new Payment_Request__c(Id = request.Id, Recipient_Email__c = email);
+        return request;
+    }
+
+    @IsTest
+    static void aLinkRaisedSinceTheCutoffIsReported() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment_Request__c request = requestFor(m, MINE, 250);
+        PayForceTestDataFactory.link(request, 'tok_activity_link_1');
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(System.now().addMinutes(-5));
+        Test.stopTest();
+
+        Assert.areEqual(1, activity.size());
+        Assert.areEqual('Link', activity[0].kind);
+        Assert.areEqual(250, activity[0].amount);
+        Assert.isNotNull(activity[0].linkToken);
+    }
+
+    @IsTest
+    static void aLinkRaisedForSomebodyElseIsNotReported() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment_Request__c request = requestFor(m, SOMEBODY_ELSE, 250);
+        PayForceTestDataFactory.link(request, 'tok_activity_link_2');
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(System.now().addMinutes(-5));
+        Test.stopTest();
+
+        Assert.areEqual(0, activity.size());
+    }
+
+    @IsTest
+    static void aLinkRaisedBeforeTheCutoffIsNotReported() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment_Request__c request = requestFor(m, MINE, 250);
+        PayForceTestDataFactory.link(request, 'tok_activity_link_3');
+        update payer(MINE);
+
+        Test.startTest();
+        // The link was just created, so "since a minute from now" must exclude it.
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(System.now().addMinutes(1));
+        Test.stopTest();
+
+        Assert.areEqual(0, activity.size(), 'Already seen, so it must not be reported again.');
+    }
+
+    @IsTest
+    static void aCapturedPaymentOfMineIsReported() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment__c payment = PayForceTestDataFactory.capturedPayment(m, null, 99.50);
+        Payment_Request__c request = requestFor(m, MINE, 99.50);
+        update new Payment_Request__c(Id = request.Id, Payment__c = payment.Id);
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(System.now().addMinutes(-5));
+        Test.stopTest();
+
+        Assert.areEqual(1, activity.size());
+        Assert.areEqual('Payment', activity[0].kind);
+        Assert.areEqual(payment.Id, activity[0].paymentId);
+        Assert.areEqual(99.50, activity[0].amount);
+    }
+
+    @IsTest
+    static void anAuthorizedPaymentIsNotYetReportedAsComplete() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment__c payment = PayForceTestDataFactory.payment(m, null, 60, 'Authorized');
+        Payment_Request__c request = requestFor(m, MINE, 60);
+        update new Payment_Request__c(Id = request.Id, Payment__c = payment.Id);
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(System.now().addMinutes(-5));
+        Test.stopTest();
+
+        Assert.areEqual(0, activity.size(), 'Only Captured counts as complete.');
+    }
+
+    @IsTest
+    static void linksAndPaymentsComeBackNewestFirst() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Payment__c payment = PayForceTestDataFactory.capturedPayment(m, null, 40);
+        Payment_Request__c paid = requestFor(m, MINE, 40);
+        update new Payment_Request__c(Id = paid.Id, Payment__c = payment.Id);
+
+        Payment_Request__c linked = requestFor(m, MINE, 70);
+        PayForceTestDataFactory.link(linked, 'tok_activity_order');
+        update payer(MINE);
+
+        Test.startTest();
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(System.now().addMinutes(-5));
+        Test.stopTest();
+
+        Assert.areEqual(2, activity.size());
+        Assert.isTrue(
+            activity[0].occurredOn >= activity[1].occurredOn,
+            'Newest activity leads, so the bell does not bury what just happened.'
+        );
+    }
+
+    @IsTest
+    static void withNoSinceGivenTheDefaultLookbackStillScopesToTheCaller() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.link(requestFor(m, SOMEBODY_ELSE, 250), 'tok_activity_noemail');
+        update payer(MINE);
+
+        Test.startTest();
+        // A null since falls back to a 30-day lookback rather than throwing - proven here by a
+        // payer with nothing of their own still getting a clean empty list, not an error.
+        List<PayForceMyPaymentsController.ActivityItem> activity =
+            PayForceMyPaymentsController.getRecentActivity(null);
+        Test.stopTest();
+
+        Assert.isNotNull(activity);
+        Assert.areEqual(0, activity.size());
+    }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Stripe_Payment_Method_Id__c</fullName>
+    <description>The Stripe PaymentMethod (pm_...) PayForceEmiAutoChargeBatch charges off-session for this plan's remaining instalments. An opaque token only - it authorises a charge through this merchant's own Stripe account and cannot be used to read a card number.</description>
+    <externalId>false</externalId>
+    <inlineHelpText>The saved card token Auto Pay EMI charges each month. Opaque - not a card number.</inlineHelpText>
+    <label>Stripe Payment Method Id</label>
+    <length>255</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

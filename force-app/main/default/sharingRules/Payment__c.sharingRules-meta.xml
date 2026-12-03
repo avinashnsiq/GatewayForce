@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!--
+        Guest access to a payment, on the same footing as PayForce_Guest_Payment_Links on
+        Payment_Link__c (see that rule's own header for the general reasoning - this is the missing
+        other half of it).
+
+        WHY IT IS NEEDED
+          A Guest User inserting its own Payment__c row (PayForceGuestCheckoutController.
+          persistOutcome, Create only) has never needed to read one back - until
+          PayForceGuestCheckoutController.getReceipt, which does, for the guest success/receipt
+          screen. `without sharing` does not lift Guest User record access, the same way it does not
+          for Payment_Link__c: verified live, the exact same getReceipt call returns the payment when
+          run without the Guest User's own restrictions and returns nothing under them, for a payment
+          that demonstrably exists and matches. No sharing rule for this object had ever been created,
+          because nothing before the receipt feature needed one.
+
+        NOT SCOPED TO THE GUEST-AUDIENCE CRITERION Payment_Link__c's OWN RULE USES, UNLIKE THAT ONE
+          Guest sharing rule criteria can only test fields on the shared object itself - a Salesforce
+          metadata restriction, confirmed by a refused deploy ("no CustomField named ...
+          Payment_Link__c.Recipient_User_Type__c found") when a cross-object criterion was tried here.
+          Payment__c carries no field of its own recording which audience its link was raised for, so
+          this rule instead matches Initiation_Channel__c = 'Payment Link' - persistOutcome's own
+          constant for every payment this class ever inserts, Guest or Community alike. (A criterion-
+          free "every row" guest rule was tried first and Salesforce refused it outright with an
+          unhelpful internal error, not a validation message - a guest sharing rule apparently must
+          name at least one criterion.)
+
+        WHY A COMMUNITY-ORIGINATED PAYMENT BEING INCLUDED TOO IS STILL SAFE
+          Read only, which is all a guest user sharing rule may grant, and nothing Guest-reachable can
+          list this object freely to make use of it: PayForceGuestCheckoutController.getReceipt is
+          `without sharing` but still requires the caller to present the matching Payment_Link__c's own
+          256 bit token, checked with a bound WHERE clause, before any Payment__c row is queried at all
+          - see that class's own SECURITY POSTURE note. Being readable in principle to anyone who
+          already holds a live, valid token for the specific link a payment belongs to is not the same
+          as this object becoming enumerable, and nothing exposed to Guest can enumerate it.
+    -->
+    <sharingGuestRules>
+        <fullName>PayForce_Guest_Payments</fullName>
+        <accessLevel>Read</accessLevel>
+        <description>Lets the Payment Checkout site's Guest User read its own payments back, so the guest receipt/success screen can load one - gated in practice by the matching Payment_Link__c's own token, not by this rule's own criteria.</description>
+        <label>PayForce Guest Payments</label>
+        <sharedTo>
+            <guestUser>Payment_Checkout</guestUser>
+        </sharedTo>
+        <criteriaItems>
+            <field>Initiation_Channel__c</field>
+            <operation>equals</operation>
+            <value>Payment Link</value>
+        </criteriaItems>
+    </sharingGuestRules>
+</SharingRules>

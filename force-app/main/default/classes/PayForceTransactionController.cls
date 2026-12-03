@@ -120,6 +120,23 @@ public with sharing class PayForceTransactionController {
         public DateTime capturedDate;
 
         /**
+         * Who paid, best available: the name they typed at checkout, or - when nothing was typed,
+         * which is every payment older than this field and any payer who left it blank - the
+         * Community account the link was addressed to. Null for a Guest payment where neither is
+         * known; the LWC renders that as "—" rather than guessing.
+         */
+        @AuraEnabled
+        public String payerName;
+
+        /**
+         * The internal user who generated the payment link this payment went through, or null for
+         * anything not raised from a link at all - a cash payment, a recurring charge, a refund's
+         * originating payment predating Payment_Link__c below.
+         */
+        @AuraEnabled
+        public String linkCreatedByName;
+
+        /**
          * Builds a row from a Payment__c queried with ROW_FIELDS. Every read below is direct field
          * access, so the GatewayForce prefix is resolved by the compiler; a record queried with a
          * narrower field list would throw SObjectException here, which is why the capture path
@@ -138,6 +155,10 @@ public with sharing class PayForceTransactionController {
             this.relatedReference = resolveRelatedReference(payment);
             this.createdDate = payment.CreatedDate;
             this.capturedDate = payment.Processed_Date__c;
+            this.payerName = resolvePayerName(payment);
+            this.linkCreatedByName = (payment.Payment_Link__r == null || payment.Payment_Link__r.CreatedBy == null)
+                ? null
+                : payment.Payment_Link__r.CreatedBy.Name;
         }
     }
 
@@ -177,6 +198,185 @@ public with sharing class PayForceTransactionController {
 
         @AuraEnabled
         public Decimal refundedAmount;
+    }
+
+    /**
+     * One refund line inside a transaction's detail panel. A small, deliberately narrow wrapper -
+     * an operator opening one payment's detail wants to know what came back and why, not the whole
+     * Refund__c record.
+     */
+    public class RefundRow {
+        @AuraEnabled
+        public Id id;
+
+        @AuraEnabled
+        public Decimal amount;
+
+        @AuraEnabled
+        public String status;
+
+        @AuraEnabled
+        public String reasonCode;
+
+        @AuraEnabled
+        public DateTime processedDate;
+
+        public RefundRow(Refund__c refund) {
+            this.id = refund.Id;
+            this.amount = refund.Refund_Amount__c;
+            this.status = refund.Status__c;
+            this.reasonCode = refund.Reason_Code__c;
+            this.processedDate = refund.Processed_Date__c;
+        }
+    }
+
+    /**
+     * The full story of one payment: every field the table's row carries, in full rather than
+     * truncated for a cell, plus what the row cannot show - the gateway's own decline detail, the
+     * payment link this ran through and who created it, the Community account it was addressed to,
+     * and any refunds raised against it.
+     *
+     * A DIFFERENT TYPE FROM TransactionRow, ON PURPOSE
+     *   Not a subclass, and not TransactionRow with a few fields bolted on. This class is read once,
+     *   when an operator opens a single row, and TransactionRow is read hundreds of times per page
+     *   load; keeping them separate means paging through the table never carries a refund subquery
+     *   or a gateway error message it does not need, and this class stays free to grow without
+     *   widening what every row in the table costs to fetch.
+     */
+    public class TransactionDetail {
+        @AuraEnabled
+        public Id id;
+        @AuraEnabled
+        public String name;
+        @AuraEnabled
+        public String merchantName;
+
+        /** The merchant's active checkout logo, for the receipt - null when none is configured. */
+        @AuraEnabled
+        public String merchantLogoUrl;
+
+        /**
+         * The merchant's own postal address and contact email, for the printed receipt's letterhead -
+         * see PayForceMyPaymentsController.getPaymentDetail, the only caller that currently populates
+         * these. Null for every other caller, same as every other optional field on this class.
+         */
+        @AuraEnabled
+        public String merchantAddress;
+        @AuraEnabled
+        public String merchantContactEmail;
+
+        /** The human-readable Payment Request this payment settled, e.g. "PR-06104". */
+        @AuraEnabled
+        public String paymentRequestName;
+
+        @AuraEnabled
+        public Decimal amount;
+        @AuraEnabled
+        public String currencyCode;
+        @AuraEnabled
+        public String status;
+        @AuraEnabled
+        public String methodType;
+        @AuraEnabled
+        public String captureType;
+        @AuraEnabled
+        public String initiationChannel;
+        @AuraEnabled
+        public String gatewayName;
+        @AuraEnabled
+        public String transactionToken;
+        @AuraEnabled
+        public String gatewayResponseCode;
+        @AuraEnabled
+        public String gatewayErrorMessage;
+        @AuraEnabled
+        public Decimal totalRefunded;
+        @AuraEnabled
+        public String relatedReference;
+        @AuraEnabled
+        public DateTime createdDate;
+        @AuraEnabled
+        public DateTime capturedDate;
+
+        @AuraEnabled
+        public String payerName;
+
+        /** The Community account the link was addressed to, when there is one. Null for a Guest link. */
+        @AuraEnabled
+        public String payerAccountName;
+
+        @AuraEnabled
+        public Id paymentLinkId;
+        @AuraEnabled
+        public String paymentLinkName;
+        @AuraEnabled
+        public String paymentLinkToken;
+        @AuraEnabled
+        public String paymentLinkStatus;
+        @AuraEnabled
+        public String paymentLinkRecipientType;
+        @AuraEnabled
+        public String linkCreatedByName;
+        @AuraEnabled
+        public DateTime linkCreatedDate;
+
+        @AuraEnabled
+        public List<RefundRow> refunds = new List<RefundRow>();
+
+        /**
+         * Lets a caller outside this class build one field-by-field, for a payer-scoped view that
+         * cannot safely run the constructor below - see PayForceMyPaymentsController.getPaymentDetail,
+         * which deliberately queries Payment__c without Related_Record__c (a lookup to
+         * Source_Record__c, an object no Community licence is ever granted access to). The
+         * constructor below reads Related_Record__r unconditionally, which throws SObjectException
+         * against a row queried without it - this constructor is how that method avoids needing it.
+         */
+        public TransactionDetail() {
+        }
+
+        /** Built from a Payment__c queried with DETAIL_FIELDS - see that constant for the shape. */
+        public TransactionDetail(Payment__c payment) {
+            this.id = payment.Id;
+            this.name = payment.Name;
+            this.merchantName = (payment.Merchant__r == null) ? null : payment.Merchant__r.Name;
+            this.merchantLogoUrl = PayForceCheckoutDesign.logoUrlFor(payment.Merchant__c);
+            this.amount = payment.Amount__c;
+            this.currencyCode = payment.Currency__c;
+            this.status = payment.Status__c;
+            this.methodType = payment.Payment_Method_Type__c;
+            this.captureType = payment.Capture_Type__c;
+            this.initiationChannel = payment.Initiation_Channel__c;
+            this.gatewayName = resolveGatewayName(payment);
+            this.transactionToken = payment.Gateway_Transaction_Token__c;
+            this.gatewayResponseCode = payment.Gateway_Response_Code__c;
+            this.gatewayErrorMessage = payment.Gateway_Error_Message__c;
+            this.totalRefunded = payment.Total_Refunded__c;
+            this.relatedReference = resolveRelatedReference(payment);
+            this.createdDate = payment.CreatedDate;
+            this.capturedDate = payment.Processed_Date__c;
+            this.payerName = resolvePayerName(payment);
+
+            if (payment.Payment_Link__r != null) {
+                this.payerAccountName = (payment.Payment_Link__r.Payer_Account__r == null)
+                    ? null
+                    : payment.Payment_Link__r.Payer_Account__r.Name;
+                this.paymentLinkId = payment.Payment_Link__r.Id;
+                this.paymentLinkName = payment.Payment_Link__r.Name;
+                this.paymentLinkToken = payment.Payment_Link__r.Link_Token__c;
+                this.paymentLinkStatus = payment.Payment_Link__r.Status__c;
+                this.paymentLinkRecipientType = payment.Payment_Link__r.Recipient_User_Type__c;
+                this.linkCreatedByName = (payment.Payment_Link__r.CreatedBy == null)
+                    ? null
+                    : payment.Payment_Link__r.CreatedBy.Name;
+                this.linkCreatedDate = payment.Payment_Link__r.CreatedDate;
+            }
+
+            if (payment.Refunds__r != null) {
+                for (Refund__c refund : payment.Refunds__r) {
+                    this.refunds.add(new RefundRow(refund));
+                }
+            }
+        }
     }
 
     // ================================================================================
@@ -240,7 +440,27 @@ public with sharing class PayForceTransactionController {
         'Gateway_Transaction_Token__c, Processed_Date__c, CreatedDate, ' +
         'Merchant__c, Merchant__r.Name, ' +
         'Gateway_Connection__c, Gateway_Connection__r.Name, Gateway_Connection__r.Gateway_Name__c, ' +
-        'Related_Record_Id__c, Related_Record__c, Related_Record__r.Name, Related_Record__r.Name__c';
+        'Related_Record_Id__c, Related_Record__c, Related_Record__r.Name, Related_Record__r.Name__c, ' +
+        'Payer_Name__c, ' +
+        'Payment_Link__c, Payment_Link__r.CreatedById, Payment_Link__r.CreatedBy.Name, ' +
+        'Payment_Link__r.Payer_Account__c, Payment_Link__r.Payer_Account__r.Name';
+
+    /**
+     * ROW_FIELDS plus the columns only the detail panel needs: the full gateway story (capture
+     * type, initiation channel, a decline's own code and message, anything refunded back), the
+     * link's own identity rather than just who created it, and the refunds raised against this
+     * payment. Kept separate from ROW_FIELDS so paging through hundreds of rows for the table does
+     * not also fetch a refund subquery for every one of them - the detail panel opens one row at a
+     * time and can afford the extra weight that the list cannot.
+     */
+    private static final String DETAIL_FIELDS =
+        ROW_FIELDS +
+        ', Capture_Type__c, Initiation_Channel__c, Gateway_Response_Code__c, Gateway_Error_Message__c, ' +
+        'Total_Refunded__c, ' +
+        'Payment_Link__r.Name, Payment_Link__r.Link_Token__c, Payment_Link__r.Status__c, ' +
+        'Payment_Link__r.Recipient_User_Type__c, Payment_Link__r.CreatedDate, ' +
+        '(SELECT Id, Refund_Amount__c, Status__c, Reason_Code__c, Processed_Date__c ' +
+        ' FROM Refunds__r ORDER BY CreatedDate DESC)';
 
     /** Newest first, with the payment number as a deterministic tie-break for same-instant rows. */
     private static final String ROW_ORDER_BY = ' ORDER BY CreatedDate DESC, Name DESC';
@@ -261,6 +481,8 @@ public with sharing class PayForceTransactionController {
         ' OR Gateway_Transaction_Token__c LIKE :' +
         BIND_SEARCH_PATTERN +
         ' OR Merchant__r.Name LIKE :' +
+        BIND_SEARCH_PATTERN +
+        ' OR Payer_Name__c LIKE :' +
         BIND_SEARCH_PATTERN +
         ')';
     private static final String STATUS_CLAUSE = 'Status__c = :' + BIND_STATUS;
@@ -459,6 +681,48 @@ public with sharing class PayForceTransactionController {
                 'PayForceTransactionController.getTransactionKpis failed - ' + e.getTypeName() + ': ' + e.getMessage()
             );
             throw auraError(KPIS_FAILED_MESSAGE);
+        }
+    }
+
+    // ================================================================================
+    // getTransactionDetail
+    // ================================================================================
+
+    /**
+     * Everything one row's "view details" click needs, in one round trip: every field the table
+     * shows in full rather than truncated, plus the payer, the payment link this ran through, who
+     * created that link, and any refunds raised against it.
+     *
+     * Cacheable, and safe to be one: this only reads, and USER_MODE means an operator sees exactly
+     * what their own profile grants - opening this panel can never show a field, or a related
+     * record, that browsing the table itself could not have shown them already.
+     */
+    @AuraEnabled(cacheable=true)
+    public static TransactionDetail getTransactionDetail(Id paymentId) {
+        if (paymentId == null) {
+            throw auraError(PAYMENT_ID_REQUIRED_MESSAGE);
+        }
+        try {
+            List<Payment__c> found = (List<Payment__c>) Database.queryWithBinds(
+                'SELECT ' + DETAIL_FIELDS + ' FROM Payment__c WHERE Id = :' + BIND_PAYMENT_ID + ' LIMIT 1',
+                new Map<String, Object>{ BIND_PAYMENT_ID => paymentId },
+                AccessLevel.USER_MODE
+            );
+            if (found.isEmpty()) {
+                // Deleted, or filtered out by sharing - the same message either way, exactly as
+                // loadPaymentForCapture reasons below: telling an operator which of the two it was
+                // tells them a record they cannot see exists.
+                throw auraError(PAYMENT_NOT_FOUND_MESSAGE);
+            }
+            return new TransactionDetail(found[0]);
+        } catch (AuraHandledException e) {
+            throw e;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'PayForceTransactionController.getTransactionDetail failed - ' + e.getTypeName() + ': ' + e.getMessage()
+            );
+            throw auraError(PAYMENT_LOAD_FAILED_MESSAGE);
         }
     }
 
@@ -740,6 +1004,22 @@ public with sharing class PayForceTransactionController {
             }
         }
         return payment.Related_Record_Id__c;
+    }
+
+    /**
+     * The best available name for who paid. Payer_Name__c - what the payer actually typed - wins
+     * whenever it is there; the fallback is the Community account the link was addressed to, which
+     * exists on plenty of payments this field predates. Null when neither is known, which is the
+     * honest answer for a Guest payer who left both fields blank.
+     */
+    private static String resolvePayerName(Payment__c payment) {
+        if (String.isNotBlank(payment.Payer_Name__c)) {
+            return payment.Payer_Name__c;
+        }
+        if (payment.Payment_Link__r != null && payment.Payment_Link__r.Payer_Account__r != null) {
+            return payment.Payment_Link__r.Payer_Account__r.Name;
+        }
+        return null;
     }
 
     private static Integer countFor(Map<String, Integer> countByStatus, String status) {

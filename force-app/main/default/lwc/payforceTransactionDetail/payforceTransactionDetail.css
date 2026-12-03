@@ -1,0 +1,340 @@
+/*
+ * Self-contained on purpose: this component is hosted by two different parents with two different
+ * design systems (payforceTransactions imports payforceStyles' --pf-* tokens; payforceMyPayments
+ * has its own --mp-* tokens) and CSS custom properties inherit through the shadow boundary between
+ * a host and this child - relying on either parent's tokens would make this view look right in one
+ * home and wrong, or blank, in the other. Every value below is local to :host, so the modal renders
+ * identically wherever it is used, which is the entire point of sharing one component.
+ */
+:host {
+    --ptd-radius: 14px;
+    --ptd-radius-sm: 8px;
+    --ptd-shadow: 0 6px 16px rgba(3, 45, 96, 0.1), 0 2px 4px rgba(3, 45, 96, 0.06);
+    --ptd-surface: #ffffff;
+    --ptd-line: #e3e4e8;
+    --ptd-line-2: #ecedf1;
+    --ptd-ink: #16171a;
+    --ptd-ink-2: #3e3e3c;
+    --ptd-ink-3: #706e6b;
+    --ptd-danger: #ba0517;
+    --ptd-danger-bg: #fdeaea;
+    --ptd-danger-line: #f5c6c6;
+    --ptd-ok: #04763f;
+    --ptd-ok-bg: #e4f6ec;
+    --ptd-ok-line: #bfe9d2;
+    --ptd-warn: #a15c00;
+    --ptd-warn-bg: #fff3e0;
+    --ptd-warn-line: #fbdda8;
+    --ptd-info: #0b6bb8;
+    --ptd-info-bg: #eaf5fe;
+    --ptd-info-line: #c6e4fb;
+    --ptd-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+    --ptd-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+/*
+ * A native <dialog>, opened with .showModal() - not a styled div. See the HTML comment for why a
+ * dialog is the one element that reliably escapes a host page's own tab-switch/transition
+ * transform. Sized as a centered card rather than a full-bleed page: a transaction record, not a
+ * payer-facing surface, is what is being shown.
+ */
+dialog.pf-detail-dialog {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    margin: 0;
+    width: min(640px, calc(100vw - 32px));
+    max-height: calc(100vh - 64px);
+    padding: 0;
+    border: 0;
+    border-radius: var(--ptd-radius);
+    box-shadow: var(--ptd-shadow);
+    background: var(--ptd-surface);
+    overflow: hidden;
+    font-family: var(--ptd-font);
+    animation: pf-detail-pop-in 0.15s ease;
+}
+dialog.pf-detail-dialog::backdrop {
+    background: rgba(3, 45, 96, 0.45);
+    backdrop-filter: blur(2px);
+}
+@keyframes pf-detail-pop-in {
+    from {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.97);
+    }
+    to {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    dialog.pf-detail-dialog {
+        animation: none;
+    }
+}
+@media (max-width: 480px) {
+    dialog.pf-detail-dialog {
+        width: calc(100vw - 20px);
+        max-height: calc(100vh - 32px);
+    }
+}
+
+.pf-detail {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 64px);
+    color: var(--ptd-ink);
+    font-size: 14px;
+}
+
+.pf-detail-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 20px 22px 16px;
+    border-bottom: 1px solid var(--ptd-line);
+    flex: none;
+}
+.pf-detail-eyebrow {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #014486;
+    margin-bottom: 4px;
+}
+.pf-detail-head h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--ptd-ink);
+}
+.pf-detail-close {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 50%;
+    background: #f4f5f7;
+    color: var(--ptd-ink-3);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.pf-detail-close:hover {
+    background: var(--ptd-line-2);
+    color: var(--ptd-ink);
+}
+.pf-detail-close:focus-visible {
+    outline: 2px solid #0176d3;
+    outline-offset: 2px;
+}
+
+.pf-detail-loading,
+.pf-detail-error {
+    margin: 0;
+    padding: 24px 22px;
+    font-size: 13.5px;
+}
+.pf-detail-loading {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    color: var(--ptd-ink-3);
+    font-weight: 600;
+}
+.pf-detail-spinner {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 2.5px solid var(--ptd-line);
+    border-top-color: #0176d3;
+    animation: pf-detail-spin 0.8s linear infinite;
+}
+@keyframes pf-detail-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .pf-detail-spinner {
+        animation-duration: 0.01ms;
+        animation-iteration-count: 1;
+    }
+}
+.pf-detail-error {
+    color: var(--ptd-danger);
+    background: var(--ptd-danger-bg);
+    border-left: 3px solid var(--ptd-danger);
+    font-weight: 500;
+}
+
+.pf-detail-body {
+    padding: 20px 22px 24px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.pf-detail-headline {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.pf-detail-amount {
+    font-family: var(--ptd-mono);
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--ptd-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.pf-detail-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 99px;
+    font-size: 12.5px;
+    font-weight: 700;
+    border: 1px solid transparent;
+    white-space: nowrap;
+    background: #f1f1f0;
+    color: var(--ptd-ink-2);
+    border-color: var(--ptd-line);
+}
+.pf-detail-badge.pf-detail-ok {
+    background: var(--ptd-ok-bg);
+    color: var(--ptd-ok);
+    border-color: var(--ptd-ok-line);
+}
+.pf-detail-badge.pf-detail-warn {
+    background: var(--ptd-warn-bg);
+    color: var(--ptd-warn);
+    border-color: var(--ptd-warn-line);
+}
+.pf-detail-badge.pf-detail-danger {
+    background: var(--ptd-danger-bg);
+    color: var(--ptd-danger);
+    border-color: var(--ptd-danger-line);
+}
+.pf-detail-badge.pf-detail-info {
+    background: var(--ptd-info-bg);
+    color: var(--ptd-info);
+    border-color: var(--ptd-info-line);
+}
+
+.pf-detail-grid {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px 20px;
+}
+.pf-detail-item {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.pf-detail-item dt {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ptd-ink-3);
+}
+.pf-detail-item dd {
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--ptd-ink);
+    word-break: break-word;
+}
+@media (max-width: 480px) {
+    .pf-detail-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.pf-detail-section {
+    padding-top: 16px;
+    border-top: 1px solid var(--ptd-line-2);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.pf-detail-section-label {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ptd-ink-3);
+}
+.pf-detail-mono {
+    font-family: var(--ptd-mono);
+    font-size: 12.5px;
+    color: var(--ptd-ink-3);
+}
+.pf-detail-token {
+    word-break: break-all;
+}
+
+.pf-detail-section-danger {
+    padding: 12px 14px;
+    margin-top: -2px;
+    border: 1px solid var(--ptd-danger-line);
+    border-radius: var(--ptd-radius-sm);
+    background: var(--ptd-danger-bg);
+}
+.pf-detail-section-danger .pf-detail-section-label {
+    color: var(--ptd-danger);
+}
+.pf-detail-decline {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ptd-ink-2);
+    line-height: 1.5;
+}
+
+table.pf-detail-refunds {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+}
+.pf-detail-refunds th {
+    text-align: left;
+    padding: 8px 10px;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ptd-ink-3);
+    font-weight: 700;
+    background: #fafaf9;
+    border-bottom: 1px solid var(--ptd-line);
+    white-space: nowrap;
+}
+.pf-detail-refunds td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--ptd-line-2);
+    color: var(--ptd-ink);
+}
+.pf-detail-refunds tbody tr:last-child td {
+    border-bottom: 0;
+}
+.pf-detail-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

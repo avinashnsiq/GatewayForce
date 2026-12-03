@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>PayPal_Client_Id__c</fullName>
+    <label>PayPal Client ID</label>
+    <description>PayPal's OAuth2 client_credentials token endpoint (POST /v1/oauth2/token) needs the Client ID and Secret together as an HTTP Basic Authorization header - the one auth shape the Named Credential's automatic secret injection cannot build from a Custom-protocol External Credential, because Apex can never read either value back out of it (see PayForceCredentialService header comment, "ONE DOCUMENTED EXCEPTION: Authorize.Net" - this is the second such exception). This field, and PayPal_Client_Secret__c beside it, exist so PayForcePayPalAdapter can build that header directly, exactly as Authorize_Net_Api_Login_Id__c does for Authorize.Net's body auth. Plain Text rather than EncryptedText for the same reason given on that field: this org's EncryptedText returns masked asterisks to Apex/SOQL even with View Encrypted Data granted, char-code compared, not a debug-log artifact. Hidden from every profile's UI via Field-Level Security.</description>
+    <inlineHelpText>PayPal Developer Dashboard: Apps &amp; Credentials, your app, Client ID.</inlineHelpText>
+    <externalId>false</externalId>
+    <length>100</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

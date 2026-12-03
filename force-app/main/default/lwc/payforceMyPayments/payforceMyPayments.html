@@ -4,6 +4,51 @@
             <div class="pf-mp-brand">
                 <c-payforce-icon name="wallet" size="20"></c-payforce-icon>
                 <span class="pf-mp-brand-name">GatewayForce</span>
+
+                <div class="pf-mp-activity">
+                    <button type="button" class="pf-mp-activity-bell" onclick={handleToggleActivity}
+                            aria-haspopup="true" aria-expanded={activityOpen}
+                            aria-label="Notifications">
+                        <c-payforce-icon name="bell" size="18"></c-payforce-icon>
+                        <template if:true={showActivityBadge}>
+                            <span class="pf-mp-activity-badge">{activityBadgeText}</span>
+                        </template>
+                    </button>
+
+                    <template if:true={activityOpen}>
+                        <div class={activityPanelClass} role="dialog" aria-label="Recent activity">
+                            <div class="pf-mp-activity-head">
+                                <span>Recent activity</span>
+                                <button type="button" class="pf-mp-activity-close"
+                                        onclick={handleCloseActivity} aria-label="Close">
+                                    <c-payforce-icon name="close" size="14"></c-payforce-icon>
+                                </button>
+                            </div>
+                            <template if:false={hasActivity}>
+                                <p class="pf-mp-activity-empty">Nothing new since you last checked.</p>
+                            </template>
+                            <template if:true={hasActivity}>
+                                <ul class="pf-mp-activity-list">
+                                    <template for:each={activityItems} for:item="item">
+                                        <li key={item.key}>
+                                            <button type="button" class="pf-mp-activity-row"
+                                                    data-kind={item.kind} data-token={item.linkToken}
+                                                    data-id={item.paymentId} onclick={handleActivityItemClick}>
+                                                <c-payforce-icon name={item.icon} size="16"></c-payforce-icon>
+                                                <span class="pf-mp-activity-row-body">
+                                                    <span class="pf-mp-activity-row-title">{item.title}</span>
+                                                    <span class="pf-mp-activity-row-meta">
+                                                        {item.amountText} · {item.whenText}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </template>
+                        </div>
+                    </template>
+                </div>
             </div>
 
             <div class="pf-mp-nav">
@@ -88,28 +133,39 @@
                             </button>
                         </div>
 
-                        <div class="pf-mp-thead" aria-hidden="true">
-                            <span class="pf-mp-th">Reference</span>
-                            <span class="pf-mp-th">Merchant</span>
-                            <span class="pf-mp-th">Date</span>
-                            <span class="pf-mp-th pf-mp-th-r">Amount</span>
-                            <span class="pf-mp-th">Status</span>
-                        </div>
+                        <div class="pf-mp-table-wrap">
+                            <div class="pf-mp-thead pf-mp-thead-home" aria-hidden="true">
+                                <span class="pf-mp-th">Reference</span>
+                                <span class="pf-mp-th">Merchant</span>
+                                <span class="pf-mp-th">Paid By</span>
+                                <span class="pf-mp-th">Link Created</span>
+                                <span class="pf-mp-th">Date</span>
+                                <span class="pf-mp-th pf-mp-th-r">Amount</span>
+                                <span class="pf-mp-th">Status</span>
+                                <span class="pf-mp-th">Method</span>
+                                <span class="pf-mp-th">Transaction No</span>
+                            </div>
 
-                        <ul class="pf-mp-list">
-                            <template for:each={homeRows} for:item="row">
-                                <li class="pf-mp-row" key={row.key}>
-                                    <div class="pf-mp-main">
-                                        <span class="pf-mp-ref">{row.reference}</span>
-                                    </div>
-                                    <span class="pf-mp-cellt">{row.merchantName}</span>
-                                    <span class="pf-mp-date">{row.paidOnText}</span>
-                                    <span class="pf-mp-amount">{row.amountText}</span>
-                                    <span class={row.statusClass}>{row.status}</span>
-                                    <span class="pf-mp-meta">{row.metaText}</span>
-                                </li>
-                            </template>
-                        </ul>
+                            <ul class="pf-mp-list">
+                                <template for:each={homeRows} for:item="row">
+                                    <li class="pf-mp-row pf-mp-row-home" key={row.key} data-id={row.paymentId}
+                                        role="button" tabindex="0" onclick={handleOpenRow} onkeydown={handleRowKeydown}>
+                                        <div class="pf-mp-main">
+                                            <span class="pf-mp-ref">{row.reference}</span>
+                                        </div>
+                                        <span class="pf-mp-cellt">{row.merchantName}</span>
+                                        <span class="pf-mp-cellt">{row.payerDisplay}</span>
+                                        <span class="pf-mp-cellt">{row.linkCreatedByDisplay}</span>
+                                        <span class="pf-mp-date">{row.paidOnText}</span>
+                                        <span class="pf-mp-amount">{row.amountText}</span>
+                                        <span class={row.statusClass}>{row.status}</span>
+                                        <span class="pf-mp-cellt">{row.methodDisplay}</span>
+                                        <span class="pf-mp-token">{row.tokenShort}</span>
+                                        <span class="pf-mp-meta">{row.metaText}</span>
+                                    </li>
+                                </template>
+                            </ul>
+                        </div>
                     </div>
                 </template>
 
@@ -122,28 +178,57 @@
                             </button>
                         </div>
 
-                        <template for:each={emiPlans} for:item="plan">
-                            <div class="pf-mp-prow" key={plan.key}>
-                                <div class="pf-mp-main">
-                                    <span class="pf-mp-plan-ref">{plan.reference}</span>
-                                    <span class="pf-mp-plan-terms">{plan.summaryText}</span>
+                        <div class="pf-mp-table-wrap">
+                            <div class="pf-mp-thead pf-mp-thead-plan" aria-hidden="true">
+                                <span class="pf-mp-th">Plan</span>
+                                <span class="pf-mp-th pf-mp-th-r">Principal</span>
+                                <span class="pf-mp-th pf-mp-th-r">Total Payable</span>
+                                <span class="pf-mp-th">Status</span>
+                                <span class="pf-mp-th">Progress</span>
+                                <span class="pf-mp-th pf-mp-th-r">Amount Due</span>
+                                <span class="pf-mp-th pf-mp-th-r">Action</span>
+                            </div>
+
+                            <template for:each={pagedEmiPlans} for:item="plan">
+                                <div class="pf-mp-prow" key={plan.key}>
+                                    <div class="pf-mp-main">
+                                        <span class="pf-mp-plan-ref">{plan.reference}</span>
+                                        <span class="pf-mp-plan-terms">{plan.summaryText}</span>
+                                    </div>
+
+                                    <span class="pf-mp-amount pf-mp-cell-muted">{plan.principalText}</span>
+                                    <span class="pf-mp-amount pf-mp-cell-muted">{plan.totalText}</span>
+                                    <span class={plan.planStatusClass}>{plan.planStatusText}</span>
+
+                                    <div class="pf-mp-progress">
+                                        <span class="pf-mp-progress-l">{plan.progressText}</span>
+                                        <span class="pf-mp-meter">
+                                            <span class="pf-mp-meter-fill" style={plan.meterStyle}></span>
+                                        </span>
+                                    </div>
+
+                                    <span class="pf-mp-amount">{plan.dueText}</span>
+
+                                    <div class="pf-mp-plan-action">
+                                        <template if:true={plan.hasNextPay}>
+                                            <button type="button" class="pf-mp-pay" data-token={plan.linkToken}
+                                                    data-number={plan.nextPayNumber} onclick={handlePayInstalment}>
+                                                {plan.nextPayLabel}
+                                            </button>
+                                        </template>
+                                    </div>
                                 </div>
-
-                                <div class="pf-mp-progress">
-                                    <span class="pf-mp-progress-l">{plan.progressText}</span>
-                                    <span class="pf-mp-meter">
-                                        <span class="pf-mp-meter-fill" style={plan.meterStyle}></span>
-                                    </span>
+                            </template>
+                        </div>
+                        <template if:true={showEmiPagination}>
+                            <div class="pf-mp-pager">
+                                <span class="pf-mp-pager-info">{emiPageSummary}</span>
+                                <div class="pf-mp-pager-btns">
+                                    <button type="button" class="pf-mp-pager-btn" onclick={handlePrevEmiPage}
+                                            disabled={isFirstEmiPage}>&larr; Previous</button>
+                                    <button type="button" class="pf-mp-pager-btn" onclick={handleNextEmiPage}
+                                            disabled={isLastEmiPage}>Next &rarr;</button>
                                 </div>
-
-                                <span class="pf-mp-amount">{plan.dueText}</span>
-
-                                <template if:true={plan.hasNextPay}>
-                                    <button type="button" class="pf-mp-pay" data-token={plan.linkToken}
-                                            data-number={plan.nextPayNumber} onclick={handlePayInstalment}>
-                                        {plan.nextPayLabel}
-                                    </button>
-                                </template>
                             </div>
                         </template>
                     </div>
@@ -174,12 +259,14 @@
             </template>
 
             <template if:true={hasEmiPlans}>
-                <template for:each={emiPlans} for:item="plan">
-                    <section class="pf-mp-card pf-mp-plan" key={plan.key}>
-                        <div class="pf-mp-plan-head">
+                <template for:each={pagedEmiPlans} for:item="plan">
+                    <section class={plan.cardClass} key={plan.key}>
+                        <button type="button" class="pf-mp-plan-head" data-request={plan.requestId}
+                                onclick={handleTogglePlan} aria-expanded={plan.expanded}>
                             <div class="pf-mp-main">
                                 <span class="pf-mp-plan-ref">{plan.metaText}</span>
                                 <span class="pf-mp-plan-terms">{plan.termsText} · {plan.progressText}</span>
+                                <span class="pf-mp-plan-amount">Total EMI amount: {plan.principalText}</span>
                                 <span class="pf-mp-meter">
                                     <span class="pf-mp-meter-fill" style={plan.meterStyle}></span>
                                 </span>
@@ -188,35 +275,52 @@
                                 <span class="pf-mp-plan-due">{plan.dueText}</span>
                                 <span class="pf-mp-plan-of">still to pay of {plan.totalText}</span>
                             </div>
-                        </div>
+                            <c-payforce-icon name="chevronDown" size="16" class={plan.chevronClass}></c-payforce-icon>
+                        </button>
 
-                        <ul class="pf-mp-list">
-                            <template for:each={plan.instalmentRows} for:item="emi">
-                                <li class="pf-mp-erow" key={emi.key}>
-                                    <span class="pf-mp-emi">{emi.label}</span>
-                                    <span class="pf-mp-amount">{emi.amountText}</span>
-                                    <span class={emi.statusClass}>{emi.status}</span>
+                        <template if:true={plan.expanded}>
+                            <ul class="pf-mp-list">
+                                <template for:each={plan.instalmentRows} for:item="emi">
+                                    <li class="pf-mp-erow" key={emi.key}>
+                                        <span class="pf-mp-emi">{emi.label}</span>
+                                        <span class="pf-mp-amount">{emi.amountText}</span>
+                                        <span class={emi.statusClass}>{emi.status}</span>
 
-                                    <template if:true={emi.canPay}>
-                                        <button type="button" class="pf-mp-pay" data-token={emi.token}
-                                                data-number={emi.number} onclick={handlePayInstalment}>
-                                            Pay
-                                        </button>
-                                    </template>
-                                </li>
+                                        <template if:true={emi.canPay}>
+                                            <button type="button" class="pf-mp-pay" data-token={emi.token}
+                                                    data-number={emi.number} onclick={handlePayInstalment}>
+                                                Pay
+                                            </button>
+                                        </template>
+                                    </li>
+                                </template>
+                            </ul>
+
+                            <template if:true={plan.settled}>
+                                <p class="pf-mp-plan-note">Every instalment on this plan is paid.</p>
                             </template>
-                        </ul>
-
-                        <template if:true={plan.settled}>
-                            <p class="pf-mp-plan-note">Every instalment on this plan is paid.</p>
-                        </template>
-                        <template if:true={plan.stale}>
-                            <p class="pf-mp-plan-note">
-                                This plan's payment link is no longer open. Ask the sender for a new one
-                                to settle what is left.
-                            </p>
+                            <template if:true={plan.stale}>
+                                <p class="pf-mp-plan-note pf-mp-plan-note--expired">
+                                    <c-payforce-icon name="alert" size="15"></c-payforce-icon>
+                                    <span>
+                                        <strong>This payment link has expired.</strong> Ask the sender for a
+                                        new one to settle what is left.
+                                    </span>
+                                </p>
+                            </template>
                         </template>
                     </section>
+                </template>
+                <template if:true={showEmiPagination}>
+                    <div class="pf-mp-pager pf-mp-pager-card">
+                        <span class="pf-mp-pager-info">{emiPageSummary}</span>
+                        <div class="pf-mp-pager-btns">
+                            <button type="button" class="pf-mp-pager-btn" onclick={handlePrevEmiPage}
+                                    disabled={isFirstEmiPage}>&larr; Previous</button>
+                            <button type="button" class="pf-mp-pager-btn" onclick={handleNextEmiPage}
+                                    disabled={isLastEmiPage}>Next &rarr;</button>
+                        </div>
+                    </div>
                 </template>
             </template>
 
@@ -235,35 +339,96 @@
                         </template>
                     </div>
 
-                    <div class="pf-mp-thead" aria-hidden="true">
-                        <span class="pf-mp-th">Reference</span>
-                        <span class="pf-mp-th">Merchant</span>
-                        <span class="pf-mp-th">Date</span>
-                        <span class="pf-mp-th pf-mp-th-r">Amount</span>
-                        <span class="pf-mp-th">Status</span>
-                    </div>
+                    <div class="pf-mp-table-wrap">
+                        <div class="pf-mp-thead pf-mp-thead-wide" aria-hidden="true">
+                            <span class="pf-mp-th">Reference</span>
+                            <span class="pf-mp-th">Owner Name</span>
+                            <span class="pf-mp-th">Paid By</span>
+                            <span class="pf-mp-th">Link Created</span>
+                            <span class="pf-mp-th">Date</span>
+                            <span class="pf-mp-th pf-mp-th-r">Amount</span>
+                            <span class="pf-mp-th">Status</span>
+                            <span class="pf-mp-th">Method</span>
+                            <span class="pf-mp-th">Transaction No</span>
+                            <span class="pf-mp-th" style="text-align: center;">Action</span>
+                        </div>
 
-                    <ul class="pf-mp-list">
-                        <template for:each={visibleRows} for:item="row">
-                            <!--
-                                A button, not a div with a click handler: the whole row opens the
-                                payment, and a keyboard gets there the same way a mouse does.
-                            -->
-                            <li class="pf-mp-row-wrap" key={row.key}>
-                                <button type="button" class="pf-mp-row" data-id={row.paymentId}
-                                        onclick={handleOpenRow}>
-                                    <div class="pf-mp-main">
-                                        <span class="pf-mp-ref">{row.reference}</span>
+                        <ul class="pf-mp-list">
+                            <template for:each={pagedRows} for:item="row">
+                                <!--
+                                    The whole row opens the payment - role="button" and tabindex make
+                                    that reachable from a keyboard the same way a mouse reaches it - and
+                                    the View button does the identical thing explicitly, for whichever
+                                    payer looks for a button rather than a clickable row. No Capture
+                                    button here - capturing an authorised payment is the merchant's
+                                    action, not the payer's, so this list only ever offers View.
+                                -->
+                                <!--
+                                    A link the payer was sent and has not paid. No payment exists behind
+                                    it, so there is nothing to View or Print - only Pay now, which opens
+                                    the same checkout the bell's "new payment link" row does.
+                                -->
+                                <template if:true={row.isPending}>
+                                    <li class="pf-mp-row-wrap" key={row.key}>
+                                        <div class="pf-mp-row pf-mp-row-wide">
+                                            <div class="pf-mp-main">
+                                                <span class="pf-mp-ref">{row.reference}</span>
+                                            </div>
+                                            <span class="pf-mp-cellt">{row.merchantName}</span>
+                                            <span class="pf-mp-cellt">{row.payerDisplay}</span>
+                                            <span class="pf-mp-cellt">{row.linkCreatedByDisplay}</span>
+                                            <span class="pf-mp-date">{row.paidOnText}</span>
+                                            <span class="pf-mp-amount">{row.amountText}</span>
+                                            <span class={row.statusClass}>{row.status}</span>
+                                            <span class="pf-mp-cellt">{row.methodDisplay}</span>
+                                            <span class="pf-mp-token">{row.tokenShort}</span>
+                                            <span class="pf-mp-actions">
+                                                <button type="button" class="pf-mp-pay" data-token={row.linkToken}
+                                                        onclick={handlePayPending}>Pay now</button>
+                                            </span>
+                                            <span class="pf-mp-meta">{row.metaText}</span>
+                                        </div>
+                                    </li>
+                                </template>
+                                <template if:false={row.isPending}>
+                                <li class="pf-mp-row-wrap" key={row.key}>
+                                    <div class="pf-mp-row pf-mp-row-wide" data-id={row.paymentId} role="button"
+                                         tabindex="0" onclick={handleOpenRow} onkeydown={handleRowKeydown}>
+                                        <div class="pf-mp-main">
+                                            <span class="pf-mp-ref">{row.reference}</span>
+                                        </div>
+                                        <span class="pf-mp-cellt">{row.merchantName}</span>
+                                        <span class="pf-mp-cellt">{row.payerDisplay}</span>
+                                        <span class="pf-mp-cellt">{row.linkCreatedByDisplay}</span>
+                                        <span class="pf-mp-date">{row.paidOnText}</span>
+                                        <span class="pf-mp-amount">{row.amountText}</span>
+                                        <span class={row.statusClass}>{row.status}</span>
+                                        <span class="pf-mp-cellt">{row.methodDisplay}</span>
+                                        <span class="pf-mp-token">{row.tokenShort}</span>
+                                        <span class="pf-mp-actions">
+                                            <button type="button" class="pf-mp-view-btn" data-id={row.paymentId}
+                                                    onclick={handleOpenRow}>View</button>
+                                            <button type="button" class="pf-mp-print-btn" data-id={row.paymentId}
+                                                    onclick={handlePrintRow}>Print</button>
+                                        </span>
+                                        <span class="pf-mp-meta">{row.metaText}</span>
                                     </div>
-                                    <span class="pf-mp-cellt">{row.merchantName}</span>
-                                    <span class="pf-mp-date">{row.paidOnText}</span>
-                                    <span class="pf-mp-amount">{row.amountText}</span>
-                                    <span class={row.statusClass}>{row.status}</span>
-                                    <span class="pf-mp-meta">{row.metaText}</span>
-                                </button>
-                            </li>
-                        </template>
-                    </ul>
+                                </li>
+                                </template>
+                            </template>
+                        </ul>
+                    </div>
+                    <template if:true={showPagination}>
+                        <div class="pf-mp-pager">
+                            <span class="pf-mp-pager-info">{pageSummary}</span>
+                            <div class="pf-mp-pager-btns">
+                                <button type="button" class="pf-mp-pager-btn" onclick={handlePrevPage}
+                                        disabled={isFirstPage}>&larr; Previous</button>
+                                <button type="button" class="pf-mp-pager-btn" onclick={handleNextPage}
+                                        disabled={isLastPage}>Next &rarr;</button>
+                            </div>
+                        </div>
+                    </template>
                 </div>
             </template>
 
@@ -275,35 +440,30 @@
             </template>
 
             <!-- ================================================== one payment, opened -->
-            <template if:true={hasSelection}>
-                <div class="pf-mp-scrim" onclick={handleCloseRow} onkeydown={handleDetailKey}>
-                    <div class="pf-mp-sheet" role="dialog" aria-modal="true"
-                         aria-label="Payment detail" onclick={stopClick}>
-                        <div class="pf-mp-sheet-head">
-                            <div>
-                                <span class="pf-mp-sheet-ref">{selectedRow.reference}</span>
-                                <span class="pf-mp-sheet-sub">{selectedRow.merchantName}</span>
-                            </div>
-                            <button type="button" class="pf-mp-sheet-x" onclick={handleCloseRow}
-                                    aria-label="Close">&times;</button>
-                        </div>
+            <!--
+                The same detail modal payforceTransactions (the merchant console) uses - see that
+                component for the native <dialog> top-layer explanation. This page fetches its own
+                payer-scoped detail (getPaymentDetail) and hands it over; the shared component owns
+                the markup and the shaping of the raw Apex result into display-ready text.
+            -->
+            <c-payforce-transaction-detail
+                raw-detail={detailData}
+                loading={detailLoading}
+                error={detailError}
+                onclose={handleDetailClosed}
+            ></c-payforce-transaction-detail>
 
-                        <div class="pf-mp-sheet-amount">
-                            <span class="pf-mp-sheet-figure">{selectedRow.amountText}</span>
-                            <span class={selectedRow.statusClass}>{selectedRow.status}</span>
-                        </div>
-
-                        <dl class="pf-mp-sheet-list">
-                            <template for:each={detailRows} for:item="line">
-                                <div class="pf-mp-sheet-line" key={line.key}>
-                                    <dt>{line.label}</dt>
-                                    <dd>{line.value}</dd>
-                                </div>
-                            </template>
-                        </dl>
-                    </div>
-                </div>
-            </template>
+            <!--
+                A separate overlay from the one above: Print (handlePrintRow) opens this one and
+                sends it straight to the browser's print dialog, so a payer never has to find a print
+                action buried inside the full detail panel View opens.
+            -->
+            <c-payforce-receipt
+                raw-receipt={receiptData}
+                loading={receiptLoading}
+                error={receiptError}
+                onclose={handleReceiptClosed}
+            ></c-payforce-receipt>
         </div>
     </div>
 </template>

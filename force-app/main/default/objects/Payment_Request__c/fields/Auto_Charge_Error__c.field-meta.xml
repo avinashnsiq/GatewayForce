@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Auto_Charge_Error__c</fullName>
+    <description>Why the most recent automatic EMI charge did not go through - a decline, an expired card, Stripe requiring the payer's own authentication step. Cleared on the next successful automatic charge. Blank while Auto Pay EMI has never failed.</description>
+    <inlineHelpText>Why the last automatic EMI charge failed, so the payer knows to come back and pay by hand.</inlineHelpText>
+    <label>Auto Charge Error</label>
+    <length>500</length>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>LongTextArea</type>
+    <visibleLines>3</visibleLines>
+</CustomField>

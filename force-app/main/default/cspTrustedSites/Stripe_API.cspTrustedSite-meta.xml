@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CspTrustedSite xmlns="http://soap.sforce.com/2006/04/metadata">
+    <context>All</context>
+    <description>Stripe.js talks to api.stripe.com from the payer's browser when it tokenises a card and confirms a PaymentIntent. Our own Apex reaches Stripe through a Named Credential instead, never from the page.</description>
+    <endpointUrl>https://api.stripe.com</endpointUrl>
+    <isActive>true</isActive>
+</CspTrustedSite>

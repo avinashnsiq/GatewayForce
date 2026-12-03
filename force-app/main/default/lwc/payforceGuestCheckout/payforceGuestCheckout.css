@@ -1,0 +1,152 @@
+/* =============================================================================================
+ * payforceGuestCheckout
+ *
+ * Almost nothing. The checkout itself is styled by c/payforceCheckoutSurface, which is shared with
+ * the Community page and the Config Hub preview - putting rules here that belong to the card, the
+ * chrome or the rows would be the start of the same drift this refactor removed.
+ *
+ * What remains is the two states the surface never draws: waiting for the wire, and a refused link.
+ * ========================================================================================== */
+
+.pf-checkout {
+    box-sizing: border-box;
+    width: 100%;
+}
+
+/*
+ * FULL PAGE HEIGHT, so a merchant's background image covers the page.
+ *
+ * The surface paints the ground and the background image, and it can only paint as far as it is
+ * tall. Left to itself it is exactly as tall as the payment card, which rendered the image as a
+ * strip with bare page around it. The height starts here, on the page wrapper, and the surface is
+ * told to take all of it.
+ */
+.pf-checkout {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+
+c-payforce-checkout-surface {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+}
+
+
+.pf-checkout__waiting {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 16rem;
+    padding: 2rem 1rem;
+}
+
+/*
+ * A refused link, and nothing else on screen. Deliberately unbranded beyond the theme defaults:
+ * the controller withholds every order detail for a rejected link, so there is nothing to style.
+ */
+.pf-checkout__invalid {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 12rem;
+    margin: 1.1rem;
+    padding: 2rem 1.25rem;
+    border: 1px dashed var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 1.1rem;
+    background: var(--pf-card, #355872);
+    color: var(--pf-ink, #f7f8f0);
+    text-align: center;
+}
+
+.pf-checkout__invalid-text {
+    margin: 0;
+    font-family: var(--pf-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+/*
+ * ACH microdeposit verification. Same theme tokens as the invalid-link panel above, so it reads as
+ * part of the same branded checkout rather than a generic browser form.
+ */
+.pf-checkout__verify {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    max-width: 26rem;
+    margin: 2.5rem auto;
+    padding: 1.75rem;
+    border-radius: 1.1rem;
+    background: var(--pf-card, #355872);
+    color: var(--pf-ink, #f7f8f0);
+    font-family: var(--pf-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+}
+
+.pf-checkout__verify-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 800;
+}
+
+.pf-checkout__verify-copy {
+    margin: 0;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    opacity: 0.85;
+}
+
+.pf-checkout__verify-input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 0.6rem;
+    background: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    font-family: inherit;
+    font-size: 1.05rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+}
+
+.pf-checkout__verify-input::placeholder {
+    color: inherit;
+    opacity: 0.45;
+    letter-spacing: 0.1em;
+}
+
+.pf-checkout__verify-btn {
+    padding: 0.8rem 1rem;
+    border: none;
+    border-radius: 0.6rem;
+    background: var(--pf-btn, var(--pf-accent, #9cd5ff));
+    color: var(--pf-btn-ink, var(--pf-card, #355872));
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.pf-checkout__verify-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.pf-checkout__verify-error {
+    margin: 0;
+    font-size: 0.85rem;
+    color: #ffb4b4;
+}
+
+.pf-checkout__verify-fallback {
+    margin: 0;
+    font-size: 0.8rem;
+    opacity: 0.75;
+}
+
+.pf-checkout__verify-fallback a {
+    color: inherit;
+    text-decoration: underline;
+}

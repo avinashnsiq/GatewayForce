@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CspTrustedSite xmlns="http://soap.sforce.com/2006/04/metadata">
+    <context>All</context>
+    <description>Serves the UPI QR code image Stripe returns for a UPI payment, drawn on our own checkout page.</description>
+    <endpointUrl>https://qr.stripe.com</endpointUrl>
+    <isActive>true</isActive>
+</CspTrustedSite>

@@ -1,0 +1,712 @@
+/* =============================================================================================
+ * payforceCheckoutSurface
+ *
+ * One stylesheet for the checkout, wherever it is drawn: the Community page, the Guest page and
+ * the Config Hub's Live Portal preview. Every colour, font and weight below reads a --pf-* custom
+ * property written onto the root by surfaceStyle, so the three are styled by the same rules from
+ * the same Site_Configuration__c row and cannot diverge.
+ *
+ * The fallbacks in every var() are the Inverted defaults. They matter: the wire has not answered
+ * on first paint, and a checkout that flashes unstyled reads as broken on a payment page.
+ * ========================================================================================== */
+
+/*
+ * The host must be a full-height block, or the ground and the background image below only paint as
+ * far as the card reaches and the rest of the page shows whatever is behind the component. The
+ * page that places this component gives it the height; here it just refuses to be smaller.
+ */
+:host {
+    display: block;
+    min-height: 100%;
+}
+
+.pf-surface {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    /*
+     * THE BACKGROUND IS THE PAGE, NOT THE CARD.
+     *
+     * A merchant's background image has to cover everything behind the checkout, so this element
+     * stretches to its container rather than shrinking to its content. Without it the image
+     * renders as a strip the height of the payment card and the rest of the page is bare.
+     *
+     * flex:1 alongside min-height, because the pages that place this component make the host a
+     * column flex container. min-height:100% alone resolves against a parent with no definite
+     * height and the element quietly shrinks back to its content - measured at 518px inside a
+     * 606px host before this line existed.
+     */
+    flex: 1 0 auto;
+    min-height: 100%;
+    color: var(--pf-page-ink, #16171a);
+    font-family: var(--pf-font, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif);
+    font-size: var(--pf-font-size, 14px);
+    font-weight: var(--pf-body-weight, 400);
+    background-color: var(--pf-ground, #f7f8f0);
+    /* Set to none unless the merchant configured one - see surfaceStyle. */
+    background-image: var(--pf-bg-image, none);
+    background-size: cover;
+    background-position: center;
+}
+
+.pf-surface__section {
+    position: relative;
+}
+
+/*
+ * The card block absorbs the leftover height. Header and footer stay their own size, so a short
+ * checkout still paints its ground and background image all the way down the page.
+ */
+.pf-surface__section--card {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Header and footer
+ * ------------------------------------------------------------------------------------------ */
+
+.pf-surface__header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.85rem 1.1rem;
+    flex-wrap: wrap;
+}
+
+.pf-surface__header-text {
+    font-weight: var(--pf-heading-weight, 800);
+    letter-spacing: -0.01em;
+}
+
+.pf-surface__logo {
+    max-height: var(--pf-header-logo-max, 2.4rem);
+    max-width: 60%;
+    object-fit: contain;
+}
+
+.pf-surface__logo--sm {
+    max-height: 1.5rem;
+}
+
+.pf-surface__footer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.85rem 1.1rem;
+    font-size: 0.82em;
+}
+
+.pf-surface__footer-sub {
+    opacity: 0.8;
+    font-size: 0.92em;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The payment card
+ * ------------------------------------------------------------------------------------------ */
+
+.pf-surface__card {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    /*
+     * Centred with a ceiling rather than stretched edge to edge. The ground and any background
+     * image fill the page around it, which is the whole point of letting the card stop here.
+     */
+    width: 100%;
+    max-width: 30rem;
+    margin: 1.1rem auto;
+    padding: 1.2rem 1.25rem 1.35rem;
+    border-radius: 1.1rem;
+    background: var(--pf-card, #355872);
+    color: var(--pf-ink, #f7f8f0);
+    box-shadow: 0 18px 48px -24px var(--pf-glow, rgba(53, 88, 114, 0.5));
+}
+
+.pf-surface__row {
+    position: relative;
+}
+
+/*
+ * THE HEADER READS DOWN THE MIDDLE.
+ *
+ * Merchant, amount and the invoice/due pair are all centred, which is what makes the card read as
+ * a receipt rather than a form with a heading. The fields below stay left-aligned against their
+ * labels, because a label centred over an input is harder to scan, not easier.
+ */
+.pf-surface__merchant {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    text-align: center;
+}
+
+.pf-surface__card-logo {
+    max-height: 1.6rem;
+    max-width: 40%;
+    object-fit: contain;
+}
+
+.pf-surface__merchant-name {
+    /* The accent, not the ink: it names who is being paid without competing with the figure. */
+    color: var(--pf-accent, #9cd5ff);
+    font-weight: var(--pf-heading-weight, 800);
+}
+
+
+.pf-surface__label {
+    margin: 0;
+    text-align: center;
+    font-size: 0.68em;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__figure {
+    margin: 0.15rem 0 0;
+    text-align: center;
+    font-size: 2.1em;
+    font-weight: var(--pf-heading-weight, 800);
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+}
+
+.pf-surface__hairline {
+    height: 1px;
+    margin-top: 0.75rem;
+    background: var(--pf-line, rgba(156, 213, 255, 0.28));
+}
+
+.pf-surface__meta {
+    display: flex;
+    justify-content: center;
+    gap: 1.6rem;
+    margin: 0;
+    flex-wrap: wrap;
+    text-align: center;
+}
+
+.pf-surface__meta-item > * {
+    margin: 0;
+}
+
+.pf-surface__meta-key {
+    font-size: 0.64em;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__meta-value {
+    font-weight: 600;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Method chips. The first carries the selected look, so the row reads as a set of tabs.
+ * ------------------------------------------------------------------------------------------ */
+
+.pf-surface__methods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.pf-surface__method {
+    /* A real <button> now, so the browser's own chrome has to go before the design shows through. */
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    font-family: inherit;
+    padding: 0.42rem 0.75rem;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 999px;
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--pf-muted, #7aaace);
+    white-space: nowrap;
+}
+
+.pf-surface__method.pf-is-on {
+    border-color: var(--pf-accent, #9cd5ff);
+    color: var(--pf-accent, #9cd5ff);
+    font-weight: 700;
+}
+
+.pf-surface__method:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.pf-surface__methods-empty {
+    margin: 0;
+    font-size: 0.8em;
+    color: var(--pf-muted, #7aaace);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The payment fields
+ *
+ * A LABEL AND A BOX THAT ARE OURS, AROUND AN INPUT THAT IS STRIPE'S.
+ *
+ * .pf-surface__field-box is styled here whether it holds one of our own <input>s (customer, name on
+ * card) or a gateway's own iframe (Stripe's card number/expiry/CVV, or PayPal Card Fields' own
+ * number/expiry/CVV once mounted). That is what makes the five fields read as one form rather than
+ * as ours-plus-a-widget. The text INSIDE either gateway's iframe cannot be reached by this
+ * stylesheet - no stylesheet crosses that boundary - so its font and colour are set through
+ * payforceGatewayLoader's appearanceFromTheme (Stripe) and paypalStyleFromTheme (PayPal), which
+ * both read the same --pf-* properties used here.
+ * ------------------------------------------------------------------------------------------ */
+
+.pf-surface__field {
+    display: block;
+}
+
+.pf-surface__field-label {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.78em;
+    font-weight: 700;
+    color: var(--pf-ink, #f7f8f0);
+}
+
+.pf-surface__field-box {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    /*
+     * A fixed height, not padding alone. A Stripe iframe reports its own height and settles a beat
+     * after mount; without a floor the box visibly jumps as each of the three lands.
+     */
+    min-height: 2.5rem;
+    padding: 0.62rem 0.75rem;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 0.55rem;
+    background: transparent;
+    color: var(--pf-ink, #f7f8f0);
+    font-family: inherit;
+    font-size: 0.95em;
+    line-height: 1.25;
+}
+
+/* Our own inputs only. A Stripe iframe does not take a focus ring from here. */
+input.pf-surface__field-box:focus {
+    outline: none;
+    border-color: var(--pf-accent, #9cd5ff);
+    box-shadow: 0 0 0 2px var(--pf-line, rgba(156, 213, 255, 0.28));
+}
+
+input.pf-surface__field-box::placeholder {
+    color: var(--pf-muted, #7aaace);
+}
+
+input.pf-surface__field-box:disabled {
+    opacity: 0.6;
+}
+
+/* The sample text standing in for a field in the Config Hub, where nothing is mounted. */
+.pf-surface__field-box.pf-is-sample {
+    color: var(--pf-muted, #7aaace);
+    user-select: none;
+}
+
+/*
+ * Shown under the card field while its gateway's own iframe is still loading (or, for PayPal,
+ * while eligibility is being checked before a possible fallback to its hosted page). Without this
+ * the box sits there plain and empty for that whole stretch, which reads as broken or disabled
+ * rather than as "wait a moment" - see mountPayPalCardFields's own header for why that stretch can
+ * run a few seconds on this gateway specifically.
+ */
+.pf-surface__field-pending {
+    margin: -0.3rem 0 0;
+    font-size: 0.82em;
+    color: var(--pf-muted, #7aaace);
+}
+
+/* MM / YY beside CVV, as the design has them. */
+.pf-surface__pair {
+    display: flex;
+    gap: 0.7rem;
+}
+
+.pf-surface__pair > .pf-surface__field {
+    flex: 1;
+    min-width: 0;
+}
+
+/*
+ * One bordered card-details panel - Card Number on top, MM / YY and CVV split by a single divider
+ * line underneath - instead of the Card Number box and the MM/YY-CVV pair reading as two separate
+ * boxed rows with a gap between them. See wrapperClassFor's own header for why this is written as
+ * plain CSS adjacency (only firing when a --cardnumber row is IMMEDIATELY followed by a --expiry
+ * row) rather than a DOM restructuring: a merchant who drags another row between them in the
+ * Config Hub's design mode simply stops matching this rule, falling back to two ordinary boxed
+ * rows rather than a half-merged one. Never reached by Authorize.Net or by either gateway's ACH
+ * fields - wrapperClassFor only ever hands out these two classes for an actual card number and its
+ * expiry/CVV.
+ */
+.pf-surface__row--cardnumber .pf-surface__field-box {
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+    border-bottom: none;
+}
+
+.pf-surface__row--cardnumber + .pf-surface__row--expiry {
+    /*
+     * Pulls this row up over .pf-surface__card's own row gap (0.85rem), and 1px further so the
+     * two boxes' 1px borders overlap into a single line instead of doubling up.
+     */
+    margin-top: calc(-0.85rem + 1px);
+}
+
+.pf-surface__row--cardnumber + .pf-surface__row--expiry .pf-surface__pair {
+    /* The two fields meet at a shared edge now - their own divider border replaces this gap. */
+    gap: 0;
+}
+
+.pf-surface__row--cardnumber + .pf-surface__row--expiry .pf-surface__pair > .pf-surface__field:first-child .pf-surface__field-box {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    border-top: none;
+    border-right: none;
+}
+
+.pf-surface__row--cardnumber + .pf-surface__row--expiry .pf-surface__pair > .pf-surface__field:last-child .pf-surface__field-box {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    border-top: none;
+    /* The one divider left standing - between MM / YY and CVV. */
+    border-left: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+}
+
+/*
+ * Where a Stripe element, or a PayPal Card Fields field, mounts. Either gateway owns everything
+ * inside, so this styles the BOX and never the contents - the iframe is on the gateway's own
+ * origin and no rule here reaches into it.
+ */
+.pf-surface__mount {
+    /* The iframe is inline-level; this keeps it off the box's baseline and centred in the height. */
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    /*
+     * PayPal's Card Fields iframe is positioned by its own SDK (zoid) as an absolutely-positioned
+     * overlay synced to this box's own rect, not appended as an ordinary child the way Stripe's
+     * is - without a positioned ancestor of its own, that absolute positioning resolves against
+     * whichever ancestor further up the tree happens to be positioned, landing the field far from
+     * its box instead of inside it. relative costs nothing for Stripe, which never uses it.
+     */
+    position: relative;
+}
+
+/*
+ * Reverted once, on the theory that PayPal's own "the field fills the parent container" claim plus
+ * explicit padding/line-height in paypalStyleFromTheme would let it settle at the same 2.5rem every
+ * other field on this form uses. Tested live: it does not - the field measured 78px tall again,
+ * unchanged by either the container's own height or the style properties handed to it. Whatever
+ * "fills the parent container" means for this SDK, it is not "renders at the height given" in
+ * practice, at least not for the properties tried. So this box gets the room the field actually
+ * needs, same as before: without it the field overflows into the row underneath it, which is worse
+ * than a field taller than its neighbours - see createBodyPortal's own header on why clipping it
+ * with overflow: hidden was tried and removed rather than kept as a workaround for this.
+ */
+.pf-surface__mount[data-paypal] {
+    min-height: 5rem;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The instalment plan
+ * ------------------------------------------------------------------------------------------ */
+
+.pf-surface__emi {
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 0.85rem;
+}
+
+.pf-surface__emi-head,
+.pf-surface__emi-picks-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+
+.pf-surface__emi-title {
+    font-size: 0.72em;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__emi-badge {
+    font-size: 0.66em;
+    padding: 0.12rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    color: var(--pf-accent, #9cd5ff);
+    white-space: nowrap;
+}
+
+.pf-surface__emi-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.18rem 0;
+    font-size: 0.85em;
+}
+
+.pf-surface__emi-row.pf-is-total {
+    margin-top: 0.3rem;
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    font-weight: 700;
+}
+
+.pf-surface__emi-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.pf-surface__emi-picks {
+    margin-top: 0.7rem;
+}
+
+.pf-surface__emi-all {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-size: 0.72em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pf-accent, #9cd5ff);
+    cursor: pointer;
+}
+
+.pf-surface__emi-all[disabled] {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.pf-surface__emi-pick {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0;
+    font-size: 0.85em;
+    cursor: pointer;
+}
+
+.pf-surface__emi-pick.pf-is-paid {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.pf-surface__emi-pick-label {
+    flex: 1;
+}
+
+.pf-surface__emi-paid {
+    font-size: 0.8em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__emi-note {
+    margin: 0.55rem 0 0;
+    font-size: 0.76em;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__emi-autopay {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.7rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    font-size: 0.85em;
+    cursor: pointer;
+}
+
+.pf-surface__emi-autopay-note {
+    margin: 0.35rem 0 0;
+    font-size: 0.72em;
+    color: var(--pf-muted, #7aaace);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The button, and what follows it
+ * ------------------------------------------------------------------------------------------ */
+
+/*
+ * The button spans the card and its label sits in the middle. A column rather than a row, so the
+ * Orbit that appears beside it while a payment is in flight lands underneath instead of squeezing
+ * the button off-centre.
+ */
+.pf-surface__commit {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.25rem;
+}
+
+.pf-surface__commit c-payforce-capture-button {
+    display: block;
+    width: 100%;
+}
+
+/* designMode only: a drawing of the button, because there is nothing to pay in the Config Hub. */
+.pf-surface__btn {
+    /* designMode's drawing of the button, sized and centred exactly as the real one. */
+    display: block;
+    width: 100%;
+    text-align: center;
+    padding: 0.95rem 1.4rem;
+    border-radius: 0.7rem;
+    background: var(--pf-btn, #9cd5ff);
+    color: var(--pf-btn-ink, #355872);
+    font-weight: 700;
+}
+
+.pf-surface__error {
+    margin: 0.55rem 0 0;
+    font-size: 0.8em;
+    line-height: 1.45;
+    color: #ff4d4f;
+    font-weight: 700;
+}
+
+/* Every payment method switched off: a plain, readable explanation above the disabled button. Ink on a hairline box -
+   --pf-muted is decorative on these themes and is never used for text. */
+.pf-surface__notice {
+    margin: 0.25rem 0 0;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--pf-line, rgba(156, 213, 255, 0.28));
+    border-radius: 0.7rem;
+    font-size: 0.9em;
+    line-height: 1.45;
+    font-weight: 600;
+    text-align: center;
+    color: var(--pf-ink, #f7f8f0);
+}
+
+/* Sits where MM/YY and CVV would for a card - UPI has no equivalent of either. */
+.pf-surface__upi-note {
+    margin: 0;
+    padding: 0.62rem 0.75rem;
+    font-size: 0.85em;
+    line-height: 1.4;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__upi-qr {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+}
+
+.pf-surface__upi-qr img {
+    background: #fff;
+    border-radius: 0.5rem;
+    padding: 0.4rem;
+}
+
+.pf-surface__upi-qr a {
+    color: var(--pf-accent, #9cd5ff);
+    font-weight: 600;
+}
+
+/*
+ * Where Stripe's own Payment Request Button mounts. Unlike a card field, the button paints its own
+ * background and shape (Apple's own black rounded button) - the bordered/padded .pf-surface__field-box
+ * look would frame a button that already looks like one, so this gets its own, lighter box instead.
+ */
+.pf-surface__mount--button {
+    min-height: 2.75rem;
+    border: 0;
+    padding: 0;
+}
+
+.pf-surface__confirmation {
+    margin: 0.55rem 0 0;
+    text-align: center;
+    font-size: 0.8em;
+    color: var(--pf-muted, #7aaace);
+}
+
+.pf-surface__disclaimer {
+    display: block;
+    text-align: center;
+    font-size: 0.72em;
+    line-height: 1.45;
+    color: var(--pf-muted, #7aaace);
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * designMode only
+ *
+ * The drag affordance exists nowhere else: on a real checkout these handles are absent and the
+ * rows are not draggable, so nothing here can reach a payer.
+ * ------------------------------------------------------------------------------------------ */
+
+.pf-surface--design .pf-surface__row,
+.pf-surface--design .pf-surface__section {
+    border-radius: 0.5rem;
+}
+
+.pf-surface--design .pf-surface__row:hover,
+.pf-surface--design .pf-surface__section:hover {
+    outline: 1px dashed var(--pf-line, rgba(156, 213, 255, 0.28));
+    outline-offset: 3px;
+}
+
+.pf-surface__handle {
+    position: absolute;
+    top: 0.1rem;
+    left: -0.85rem;
+    font-size: 0.7em;
+    line-height: 1;
+    letter-spacing: -0.15em;
+    color: var(--pf-muted, #7aaace);
+    cursor: grab;
+    user-select: none;
+}
+
+.pf-surface--design .pf-is-dragover {
+    outline: 2px solid var(--pf-accent, #9cd5ff);
+    outline-offset: 3px;
+}
+
+/* --------------------------------------------------------------------------------------------
+ * Narrow screens. A payment page is opened on a phone more often than not.
+ * ------------------------------------------------------------------------------------------ */
+
+@media (max-width: 480px) {
+    .pf-surface__card {
+        margin: 0.7rem;
+        padding: 1rem;
+    }
+
+    .pf-surface__figure {
+        font-size: 1.8em;
+    }
+
+    .pf-surface__meta {
+        gap: 1rem;
+    }
+}

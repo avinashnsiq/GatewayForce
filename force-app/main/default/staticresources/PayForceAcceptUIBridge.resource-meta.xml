@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<StaticResource xmlns="http://soap.sforce.com/2006/04/metadata">
+    <cacheControl>Public</cacheControl>
+    <contentType>text/html</contentType>
+    <description>AcceptUI bridge for Authorize.Net checkout - see the file's own header for why it exists. Loaded in a hidden iframe by payforceAuthorizeNetButton; same-origin, so no CSP Trusted Site is needed for it.</description>
+</StaticResource>

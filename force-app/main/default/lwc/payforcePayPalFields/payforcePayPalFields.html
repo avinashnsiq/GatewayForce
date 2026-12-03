@@ -1,0 +1,18 @@
+<template>
+    <!--
+        The PayPal card fields, inline. The frame's own document holds the three containers PayPal's
+        field iframes mount into - see this component's header and the PayForcePayPalFields resource
+        for why they are not mounted from here. Its height follows what the frame reports, because the
+        form's font size is the merchant's to set.
+    -->
+    <template lwc:if={frameUrl}>
+        <iframe
+            src={frameUrl}
+            title="Card details"
+            class="pf-paypal-frame"
+            style={frameStyle}
+            scrolling="no"
+            onload={handleFrameLoad}
+        ></iframe>
+    </template>
+</template>

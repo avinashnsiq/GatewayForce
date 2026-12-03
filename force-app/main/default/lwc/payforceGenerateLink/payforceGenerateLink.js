@@ -1,12 +1,13 @@
 import { LightningElement, api, wire } from 'lwc';
-import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { refreshApex } from '@salesforce/apex';
 import getLinkContext from '@salesforce/apex/PayForceLinkService.getLinkContext';
 import getRelatedRequests from '@salesforce/apex/PayForceLinkService.getRelatedRequests';
 import getCommunityUsers from '@salesforce/apex/PayForceLinkService.getCommunityUsers';
 import generateLink from '@salesforce/apex/PayForceLinkService.generateLink';
 import generateEmiLink from '@salesforce/apex/PayForceLinkService.generateEmiLink';
+import resendLink from '@salesforce/apex/PayForceLinkService.resendLink';
 import recordCashPayment from '@salesforce/apex/PayForceCashPaymentService.recordCashPayment';
+import getTransactionDetail from '@salesforce/apex/PayForceTransactionController.getTransactionDetail';
 import refundPayment from '@salesforce/apex/PayForceRefundController.refundPayment';
 import schedulePayment from '@salesforce/apex/PayForceScheduledPaymentService.schedulePayment';
 import startRecurringPayment from '@salesforce/apex/PayForceRecurringPaymentService.startRecurringPayment';
@@ -74,11 +75,31 @@ const REQUEST_DOT = {
     Cancelled: 'pf-is-off'
 };
 
+/*
+ * The badge on each row says the state in words, so the row never has to be read from a colour alone.
+ * Only the statuses whose own name is not what a person would say are listed.
+ */
+const STATUS_BADGE_TEXT = {
+    Captured: 'Paid',
+    'Partially Refunded': 'Part refunded'
+};
+
 /** The statuses where money actually moved, and so the only ones the collected total counts. */
 const SETTLED_STATUSES = new Set(['Captured', 'Refunded', 'Partially Refunded']);
 
 /** Mirrors PayForceScheduledPaymentService.MIN_LEAD_MINUTES. Used only to word the hint under the picker. */
 const SCHEDULE_MIN_LEAD_MINUTES = 5;
+
+/** Mirrors PayForceScheduledPaymentService.MAX_AMOUNT - Payment_Request__c.Amount__c is a 16,2 Currency field. */
+const SCHEDULE_MAX_AMOUNT = 99999999999999.99;
+
+/**
+ * The digit cap every amount field on this page types under - well past any real invoice, but
+ * enough to stop a typo or a pasted string of repeated digits from producing a figure that reads
+ * back as billions and overflows the summary labels before the server ever gets a chance to
+ * refuse it.
+ */
+const MAX_AMOUNT_DIGITS = 10;
 
 /** The deployed Refund__c.Reason_Code__c values. Refund_Amount__c and Status__c are the only other writable fields. */
 const REFUND_REASONS = [
@@ -118,10 +139,18 @@ export default class PayforceGenerateLink extends LightningElement {
     error;
     result;
     cashResult;
+    /** The receipt overlay's own data - see openReceipt, called right after a cash payment records. */
+    receiptData;
+    receiptLoading = false;
+    receiptError;
     copied = false;
+    resendBusy = false;
+    resendNote;
 
     amount;
     days = '7';
+    // True only once somebody picks a window themselves. Until then the record's mapping decides.
+    daysChosen = false;
     recipients = [];
     recipientDraft = '';
     message = '';
@@ -131,7 +160,8 @@ export default class PayforceGenerateLink extends LightningElement {
     communityUsers = [];
     communityUsersLoaded = false;
     communityUsersError;
-    selectedCommunityUserIds = [];
+    /* Single-select, like Recurring's picker: one request goes to one payer. */
+    selectedCommunityUserId;
     communityDropdownOpen = false;
 
     requests = [];
@@ -139,6 +169,8 @@ export default class PayforceGenerateLink extends LightningElement {
     transactionsError;
     refreshing = false;
     expandedRowId;
+    /** The row whose actions menu is open, if any. */
+    openMenuId;
     transactionSearch = '';
     transactionPage = 1;
 
@@ -233,8 +265,16 @@ export default class PayforceGenerateLink extends LightningElement {
     wiredContext({ data, error }) {
         if (data) {
             this.context = data;
+            /* The mapping's window for this record's object - shown, never overriding a real choice. */
+            if (!this.daysChosen && data.defaultValidDays) {
+                this.days = String(data.defaultValidDays);
+            }
             if (this.amount === undefined && data.suggestedAmount) {
                 this.amount = Number(data.suggestedAmount).toFixed(2);
+            }
+            /* Only when nothing has been typed or picked yet, so this never overwrites a real choice. */
+            if (!this.recipients.length && !this.recipientDraft && (data.defaultRecipients || []).length) {
+                this.recipients = [...data.defaultRecipients];
             }
             this.isLoading = false;
         } else if (error) {
@@ -324,6 +364,21 @@ export default class PayforceGenerateLink extends LightningElement {
     /** Only the link needs a processor on the other end. */
     get gatewayReady() {
         return !!(this.context && this.context.gatewayReady);
+    }
+
+    /** Only the link needs somewhere to open - a paused site has nowhere to send a payer to. */
+    get siteReady() {
+        return !!(this.context && this.context.siteReady);
+    }
+
+    /**
+     * False when this record's object has no enabled Payment_Object_Mapping__c. Unlike
+     * gatewayReady/siteReady, this blocks every method here, Cash included: without a mapping
+     * there is no vetted amount field for this object, so nothing on this card can honestly charge
+     * anything against it - disableMapping's own message says exactly that.
+     */
+    get mappingReady() {
+        return !!(this.context && this.context.mappingReady);
     }
 
     get currencyCode() {
@@ -444,7 +499,7 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     get recipientPlaceholder() {
-        return this.recipients.length ? '' : 'Send to';
+        return this.recipients.length ? '' : "Enter the recipient's email address";
     }
 
     get hasRecipients() {
@@ -477,7 +532,7 @@ export default class PayforceGenerateLink extends LightningElement {
         this.sendToType = type;
         this.recipients = [];
         this.recipientDraft = '';
-        this.selectedCommunityUserIds = [];
+        this.selectedCommunityUserId = undefined;
         this.communityDropdownOpen = false;
         if (type === 'Community' && !this.communityUsersLoaded) {
             try {
@@ -497,14 +552,14 @@ export default class PayforceGenerateLink extends LightningElement {
         return (this.communityUsers || []).map((u) => ({
             id: u.id,
             label: u.name ? `${u.name} (${u.email})` : u.email,
-            css: this.selectedCommunityUserIds.includes(u.id)
+            css: u.id === this.selectedCommunityUserId
                 ? 'pf-gl-ms-option pf-is-selected'
                 : 'pf-gl-ms-option',
-            selected: this.selectedCommunityUserIds.includes(u.id)
+            selected: u.id === this.selectedCommunityUserId
         }));
     }
 
-    /* Chips already show selected users, so the open dropdown only offers the rest - no duplicate rows. */
+    /* The trigger button already shows the chosen user, so the open dropdown only offers the rest. */
     get communityDropdownOptions() {
         return this.communityUserOptions.filter((u) => !u.selected);
     }
@@ -518,11 +573,11 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     get communityDropdownLabel() {
-        const n = this.selectedCommunityUserIds.length;
-        if (n === 0) {
-            return 'Select community users';
+        const chosen = (this.communityUsers || []).find((u) => u.id === this.selectedCommunityUserId);
+        if (!chosen) {
+            return 'Select a community user';
         }
-        return `${n} user${n > 1 ? 's' : ''} selected`;
+        return chosen.name ? `${chosen.name} (${chosen.email})` : chosen.email;
     }
 
     get communityDropdownClass() {
@@ -533,30 +588,16 @@ export default class PayforceGenerateLink extends LightningElement {
         this.communityDropdownOpen = !this.communityDropdownOpen;
     }
 
+    /** One request goes to one payer, so picking a user replaces whoever was picked before. */
     handleSelectCommunityUser(event) {
         const id = event.currentTarget.dataset.id;
         const user = (this.communityUsers || []).find((u) => u.id === id);
         if (!user) {
             return;
         }
-        const already = this.selectedCommunityUserIds.includes(id);
-        this.selectedCommunityUserIds = already
-            ? this.selectedCommunityUserIds.filter((x) => x !== id)
-            : [...this.selectedCommunityUserIds, id];
-        this.recipients = this.selectedCommunityUserIds
-            .map((uid) => (this.communityUsers || []).find((u) => u.id === uid))
-            .filter((u) => !!u)
-            .map((u) => u.email);
-    }
-
-    handleRemoveCommunityUser(event) {
-        event.stopPropagation();
-        const id = event.currentTarget.dataset.id;
-        this.selectedCommunityUserIds = this.selectedCommunityUserIds.filter((x) => x !== id);
-        this.recipients = this.selectedCommunityUserIds
-            .map((uid) => (this.communityUsers || []).find((u) => u.id === uid))
-            .filter((u) => !!u)
-            .map((u) => u.email);
+        this.selectedCommunityUserId = id;
+        this.recipients = [user.email];
+        this.communityDropdownOpen = false;
     }
 
     // ---------------------------------------------------------------- message
@@ -614,34 +655,91 @@ export default class PayforceGenerateLink extends LightningElement {
      * payer can see - handleGenerate commits the draft before it sends anyway.
      */
     get cannotGenerate() {
-        return this.busy || !this.hasAmount || !this.gatewayReady || !this.hasRecipient;
+        return this.busy || !this.hasAmount || !this.gatewayReady || !this.siteReady
+            || !this.mappingReady || !this.hasRecipient || this.amountExceedsAvailable;
+    }
+
+    /**
+     * Mirrors the one check raiseLink itself makes server-side (PayForceLinkService.raiseLink,
+     * currentMappedAmount): a typed amount above the record's own mapped field is refused there
+     * regardless of what the client does. This is the same rule stated early, so a payer never
+     * presses Send only to have the round trip tell them what this page could already see.
+     * suggestedAmount is read once when the page loads though, so the server re-checks the live
+     * figure anyway rather than trusting this.
+     */
+    get amountExceedsAvailable() {
+        const available = Number(this.context && this.context.suggestedAmount);
+        return available > 0 && this.hasAmount && Number(this.amount) > available;
+    }
+
+    get amountError() {
+        if (!this.amountExceedsAvailable) {
+            return '';
+        }
+        const available = this.money(Number(this.context.suggestedAmount));
+        return `This asks for more than the ${available} still owed on this record. Lower the amount, or update the record's own amount first.`;
+    }
+
+    get hasAmountError() {
+        return Boolean(this.amountError);
     }
 
     get hasRecipient() {
         return this.hasRecipients || this.isValidEmail(this.recipientDraft);
     }
 
-    /* No gateway term, on purpose: notes changing hands need nothing to be reachable. */
+    /*
+     * No gateway or site term, on purpose: cash changing hands needs neither a processor nor a
+     * checkout page to open. mappingReady is the one thing that still stops it - without an
+     * enabled mapping there is no vetted amount field for this object, so recording a cash payment
+     * against it would be a number nobody signed off on, the same reason every other method here
+     * refuses it too. A recipient is still required - every action here raises a request against
+     * somebody, and the modal-based flows below pre-fill their email from this same recipient, so
+     * there has to be one to carry over before they can even open.
+     */
     get cannotPayCash() {
-        return this.busy || !this.hasAmount;
-    }
-
-    /* Opens a modal with its own amount field, so this button asks nothing of the page's own amount. */
-    get cannotSchedule() {
-        return this.busy;
+        return this.busy || !this.hasAmount || !this.hasRecipient || !this.mappingReady;
     }
 
     /*
-     * Its own getter rather than reusing cannotSchedule: both currently gate on nothing but busy,
-     * but Schedule and Recurring open two different modals with two different submit conditions, and
-     * a name that says "schedule" on the Recurring button read as a copy-paste rather than a choice.
+     * Opens a modal with its own amount field, so this button asks nothing of the page's own
+     * amount. It still needs siteReady and mappingReady though: a scheduled payment is a link
+     * raised for later, through the same checkoutUrl and the same vetted amount field a link
+     * raised right now would need, and a paused site or a disabled mapping leaves it with nowhere
+     * to send the payer or nothing trustworthy to charge them, just as surely as Generate Link's
+     * own checks do.
+     */
+    get cannotSchedule() {
+        return this.busy || !this.hasRecipient || !this.siteReady || !this.mappingReady
+            || this.amountEnteredButInvalid;
+    }
+
+    /**
+     * True only when the top amount field has something typed into it and that something is not a
+     * usable positive number (e.g. a negative value) - not when the field is simply empty. Schedule
+     * opens its own modal with its own amount field, so an empty top field is a legitimate "I'll
+     * type the amount in the modal instead" case and must not disable the button; a bad value typed
+     * into the top field is the actual reported bug (Schedule staying enabled next to a
+     * greyed-out Generate Link/Pay Cash) and should disable it the same way.
+     */
+    get amountEnteredButInvalid() {
+        return this.amount !== '' && this.amount !== null && this.amount !== undefined && !this.hasAmount;
+    }
+
+    /*
+     * Its own getter rather than reusing cannotSchedule: both gate on the same four conditions,
+     * but Schedule and Recurring open two different modals with two different submit conditions,
+     * and a name that says "schedule" on the Recurring button read as a copy-paste rather than a
+     * choice.
      */
     get cannotEmi() {
-        return this.busy;
+        return this.busy || !this.hasRecipient || !this.siteReady || !this.mappingReady
+            || this.amountEnteredButInvalid;
     }
 
     get cannotRecurring() {
-        return this.busy;
+        return this.busy || !this.hasRecipient || !this.siteReady || !this.mappingReady
+            || this.amountEnteredButInvalid;
     }
 
     get generateLabel() {
@@ -659,18 +757,31 @@ export default class PayforceGenerateLink extends LightningElement {
         return this.hasAmount ? `Pay ${this.money(Number(this.amount))} in cash` : 'Pay cash';
     }
 
-    /* Said under the buttons rather than over the card: it costs you one method, not the card. */
+    /*
+     * Said under the buttons rather than over the card: it costs you one method, not the card. Only
+     * true when Cash is genuinely still standing - a missing gateway or a paused site costs every
+     * method except Cash, but a disabled mapping (cannotPayCash's own mappingReady check) costs
+     * Cash too, and reassuring an admin it still works when it does not would be worse than saying
+     * nothing.
+     */
     get linkBlockedNote() {
-        return this.gatewayReady || !this.context ? undefined : 'Cash still works without a gateway.';
+        if (!this.context || (this.gatewayReady && this.siteReady) || !this.mappingReady) {
+            return undefined;
+        }
+        return 'Cash still works without a gateway.';
     }
 
     get copyLabel() {
         return this.copied ? 'Copied' : 'Copy';
     }
 
-    get amountLabel() {
-        const a = this.result && this.result.amount;
-        return a === undefined || a === null ? '' : Number(a).toFixed(2);
+    /* Nothing to resend to when the first send never reached anyone - Copy the link is the offer then. */
+    get canResend() {
+        return !!(this.result && this.result.sentTo && this.result.sentTo.length);
+    }
+
+    get resendLabel() {
+        return this.resendBusy ? 'Resending…' : 'Resend Email';
     }
 
     get expiryLabel() {
@@ -696,19 +807,46 @@ export default class PayforceGenerateLink extends LightningElement {
             const status = paid ? r.paymentStatus : r.requestStatus;
             const dot = paid ? PAYMENT_DOT[status] : REQUEST_DOT[status];
             const remaining = paid ? Math.max(0, (Number(r.amount) || 0) - (Number(r.refundedAmount) || 0)) : 0;
+            // A fully refunded payment keeps showing what it was for; the badge says it has gone back.
+            // Only a partial refund shows what is left, since that is what could still be refunded.
+            const showRemaining = paid && status !== 'Refunded';
+            const menuOpen = this.openMenuId === r.id;
             return {
                 id: r.id,
                 paymentId: r.paymentId,
                 name: r.name || '—',
                 status: status || 'Unknown',
-                dotClass: `pf-gl-dot ${dot || 'pf-is-off'}`,
+                badgeClass: `pf-gl-badge ${dot || 'pf-is-off'}`,
+                badgeText: STATUS_BADGE_TEXT[status] || status || 'Unknown',
                 note: this.describe(r, paid, status),
-                amountText: paid ? this.money(remaining, r.currencyCode) : this.money(r.amount, r.currencyCode),
+                listNote: this.describeForList(r, paid, status),
+                menuOpen,
+                menuExpanded: menuOpen ? 'true' : 'false',
+                amountText: showRemaining
+                    ? this.money(remaining, r.currencyCode)
+                    : this.money(r.amount, r.currencyCode),
                 originalAmount: r.amount,
+                // Braintree can return only the whole payment before it settles, so its refund amount is not editable.
+                fullRefundOnly: r.gatewayName === 'Braintree',
                 currencyCode: r.currencyCode,
                 remaining,
+                recipientEmail: r.recipientEmail,
                 // A Captured or Partially Refunded payment with balance left to return may be refunded.
                 canRefund: paid && (status === 'Captured' || status === 'Partially Refunded') && remaining > 0,
+                // Show quick Send icon only for eligible Sent requests (never Cash, completed, or failed).
+                showResendQuick:
+                    !paid &&
+                    status === 'Sent' &&
+                    status !== 'Paid' &&
+                    status !== 'Captured' &&
+                    status !== 'Partially Refunded' &&
+                    status !== 'Refunded' &&
+                    status !== 'Failed' &&
+                    status !== 'Expired' &&
+                    status !== 'Cancelled' &&
+                    r.paymentType !== 'Cash' &&
+                    r.methodType !== 'Cash',
+                hasMenuActions: paid && (status === 'Captured' || status === 'Partially Refunded') && remaining > 0,
                 expanded: this.expandedRowId === r.id,
                 details: this.rowDetails(r, paid, status, remaining)
             };
@@ -743,6 +881,19 @@ export default class PayforceGenerateLink extends LightningElement {
     /** True once a search is narrowing an otherwise non-empty list down to nothing. */
     get showsNoSearchMatches() {
         return this.hasTransactions && !this.hasFilteredTransactions;
+    }
+
+    /**
+     * "N results found" under the search box. The pager already states a count, but only once
+     * results overflow one page - a search narrowed to a handful of rows showed no count at all.
+     * Blank outside of an active search: the full unfiltered list does not need to state its own size.
+     */
+    get searchResultCountText() {
+        if (!this.transactionSearch.trim()) {
+            return '';
+        }
+        const count = this.filteredTransactionRows.length;
+        return `${count} ${count === 1 ? 'result' : 'results'} found`;
     }
 
     get transactionPageCount() {
@@ -829,6 +980,27 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     /**
+     * The line under the request number in the list. For a payment the badge already says what state
+     * it is in, so this drops that word and keeps the when and how: "Oct 1, credit card".
+     * A request that has not been paid keeps describe()'s wording, which says things the badge does not.
+     */
+    describeForList(r, paid, status) {
+        if (!paid) {
+            return this.describe(r, paid, status);
+        }
+        const when = this.shortDate(r.processedDate || r.sentDate || r.createdDate);
+        const method = r.methodType ? `, ${r.methodType.toLowerCase()}` : '';
+        if (status === 'Failed') {
+            return r.failureReason ? `${when} — ${r.failureReason}` : when;
+        }
+        if (status === 'Partially Refunded') {
+            const refunded = this.money(Number(r.refundedAmount) || 0, r.currencyCode);
+            return `${when}${method} · ${refunded} of ${this.money(r.amount, r.currencyCode)} refunded`;
+        }
+        return `${when}${method}`;
+    }
+
+    /**
      * The one line under the request number: what happened to it, when, and how.
      *
      * A sentence rather than six columns. A record page sidebar cannot hold a table without
@@ -841,9 +1013,12 @@ export default class PayforceGenerateLink extends LightningElement {
                 return `Drafted ${when}, not sent`;
             }
             if (status === 'Scheduled') {
-                // dueDate carries the scheduled moment's date - the wrapper has no time-of-day field,
-                // so the sentence promises a day, which is what a person scans this list looking for.
-                return `Scheduled for ${this.shortDate(r.dueDate)}`;
+                // scheduledDateTime is the real moment the job fires (PayForceLinkService.RelatedRequest);
+                // dueDate is date-only and stays the fallback for a row raised before that field existed.
+                const scheduledFor = r.scheduledDateTime
+                    ? this.shortDateTime(r.scheduledDateTime)
+                    : this.shortDate(r.dueDate);
+                return `Scheduled for ${scheduledFor}`;
             }
             if (status === 'Expired') {
                 return `Expired, raised ${when}`;
@@ -952,8 +1127,23 @@ export default class PayforceGenerateLink extends LightningElement {
         return this.refundRow ? this.money(this.refundRow.remaining, this.refundRow.currencyCode) : '';
     }
 
-    get refundReasonOptions() {
-        return REFUND_REASONS.map((value) => ({ value, label: value }));
+    /** True when the refund has to be the whole remaining balance, so the amount is shown but not editable. */
+    get refundAmountLocked() {
+        return !!(this.refundRow && this.refundRow.fullRefundOnly);
+    }
+
+    /** "No reason" first, then the reasons the refund record accepts; the picked one is marked. */
+    get refundReasonChips() {
+        return [{ value: '', label: 'No reason' }, ...REFUND_REASONS.map((value) => ({ value, label: value }))].map(
+            (opt) => {
+                const checked = (this.refundReason || '') === opt.value;
+                return {
+                    ...opt,
+                    checked: checked ? 'true' : 'false',
+                    css: checked ? 'pf-gl-reason pf-is-on' : 'pf-gl-reason'
+                };
+            }
+        );
     }
 
     get cannotProcessRefund() {
@@ -982,7 +1172,52 @@ export default class PayforceGenerateLink extends LightningElement {
         if (this.scheduleBusy) {
             return true;
         }
-        return !(Number(this.scheduleAmount) > 0) || !this.scheduleWhen || !this.isValidEmail(this.scheduleEmail);
+        return !(Number(this.scheduleAmount) > 0) || !this.scheduleWhen || !this.isValidEmail(this.scheduleEmail)
+            || this.scheduleExceedsAvailable;
+    }
+
+    /**
+     * The Schedule dialog's own amount, held to the same ceiling as the main Amount box
+     * (suggestedAmount, the record's mapped amount). PayForceScheduledPaymentService re-checks the
+     * live figure server-side, so this only says early what the server would refuse (QA BUG-053).
+     */
+    get scheduleExceedsAvailable() {
+        const available = Number(this.context && this.context.suggestedAmount);
+        const amount = Number(this.scheduleAmount);
+        return available > 0 && amount > 0 && amount > available;
+    }
+
+    get scheduleAmountError() {
+        if (!this.scheduleExceedsAvailable) {
+            return '';
+        }
+        const available = this.money(Number(this.context.suggestedAmount));
+        return `This asks for more than the ${available} still owed on this record. Lower the amount, or update the record's own amount first.`;
+    }
+
+    get hasScheduleAmountError() {
+        return Boolean(this.scheduleAmountError);
+    }
+
+    /**
+     * What the scheduled request carries as its description: the main form's own "What's this
+     * payment for?" when someone wrote one, otherwise the real details of this payment. The box
+     * used to be empty with a made-up "Invoice 1042" hint that read like a value (QA BUG-056), and
+     * an empty description reached the payer as nothing at all. Read live rather than stored, so a
+     * change to the dialog's amount is reflected here too.
+     */
+    get scheduleDescriptionValue() {
+        const typed = (this.scheduleDescription || '').trim();
+        if (typed) {
+            return typed;
+        }
+        const amount = Number(this.scheduleAmount);
+        const name = this.context && this.context.recordName;
+        const parts = [amount > 0 ? `Payment of ${this.money(amount)}` : 'Payment'];
+        if (name) {
+            parts.push(`for ${name}`);
+        }
+        return parts.join(' ');
     }
 
     get scheduleSubmitLabel() {
@@ -1302,14 +1537,17 @@ export default class PayforceGenerateLink extends LightningElement {
     // ------------------------------------------------ EMI handlers
 
     async handleOpenEmi() {
+        // showEmi only renders this button for Community, and cannotEmi requires a recipient, so
+        // selectedCommunityUserId is always the one already picked on the page.
+        this.commitRecipients();
         this.showEmiModal = true;
         this.emiAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
         this.emiRate = '';
         this.emiMode = undefined;
         this.emiMonths = undefined;
         this.emiDescription = this.message || '';
-        this.emiEmail = '';
-        this.emiCommunityUserId = undefined;
+        this.emiEmail = this.recipients[0] || '';
+        this.emiCommunityUserId = this.selectedCommunityUserId;
         this.emiDropdownOpen = false;
         this.emiError = undefined;
         this.emiResult = undefined;
@@ -1332,7 +1570,9 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleEmiAmount(event) {
-        this.emiAmount = event.target.value;
+        const clamped = this.clampAmountInput(event.target.value);
+        this.emiAmount = clamped;
+        event.target.value = clamped;
     }
 
     handleEmiRate(event) {
@@ -1365,10 +1605,6 @@ export default class PayforceGenerateLink extends LightningElement {
         this.emiDescription = event.target.value;
     }
 
-    handleToggleEmiDropdown() {
-        this.emiDropdownOpen = !this.emiDropdownOpen;
-    }
-
     handleSelectEmiCommunityUser(event) {
         const id = event.currentTarget.dataset.id;
         const user = (this.communityUsers || []).find((u) => u.id === id);
@@ -1394,9 +1630,24 @@ export default class PayforceGenerateLink extends LightningElement {
             return;
         }
 
+        /*
+         * Resolved fresh from communityUsers by id - the same lookup emiDropdownLabel uses to draw
+         * the field - rather than trusted from emiEmail, which is only ever assigned once, when the
+         * modal opens, from whatever this.recipients held at that moment. A value copied once and
+         * never revisited could drift from what the field actually shows: the label read correctly
+         * from emiCommunityUserId while the address actually submitted came from a stale or empty
+         * emiEmail, so the link was raised with no recipient and no error either - "Nothing was
+         * sent" only ever reached the toast, never the payer.
+         */
+        const chosenEmiUser = (this.communityUsers || []).find((u) => u.id === this.emiCommunityUserId);
+        const emiRecipientEmail = chosenEmiUser ? chosenEmiUser.email : '';
+        if (!this.isValidEmail(emiRecipientEmail)) {
+            this.emiError = 'The selected Community user has no valid email address on file.';
+            return;
+        }
         // The picked user's own address, which is also what resolves the account the link is
         // shared to - see PayForceLinkService.payerAccountFor.
-        const recipients = this.isValidEmail(this.emiEmail) ? [this.emiEmail.trim()] : [];
+        const recipients = [emiRecipientEmail.trim()];
 
         this.emiBusy = true;
         this.emiError = undefined;
@@ -1405,7 +1656,11 @@ export default class PayforceGenerateLink extends LightningElement {
                 recordId: this.recordId,
                 amount: this.emiAmountNumber,
                 currencyCode: this.currencyCode,
-                validDays: Number(this.days),
+                // Never 0 by accident and never the mapped window either: an EMI plan is settled
+                // instalment by instalment, so the link has to outlive whatever the Config Hub's
+                // expiration setting says. PayForceLinkService.raiseLink enforces this regardless
+                // of what is sent here - this just keeps the call site honest about it too.
+                validDays: 0,
                 recipients,
                 message: this.emiDescription,
                 sendToType: 'Community',
@@ -1413,14 +1668,12 @@ export default class PayforceGenerateLink extends LightningElement {
                 annualRate: this.emiNoCost ? 0 : this.emiRateNumber,
                 noCost: this.emiNoCost
             });
-            this.dispatchEvent(
-                new ShowToastEvent({
-                    title: 'EMI link raised',
-                    message: `Raised for ${this.money(this.emiPlan.total)} - ${this.emiMonths} instalments of ${this.money(this.emiPlan.monthly)}.` +
-                        (this.emiResult && this.emiResult.deliveryNote ? ` ${this.emiResult.deliveryNote}` : ''),
-                    variant: 'success'
-                })
-            );
+            this.showToast({
+                title: 'EMI link raised',
+                message: `Raised for ${this.money(this.emiPlan.total)} - ${this.emiMonths} instalments of ${this.money(this.emiPlan.monthly)}.` +
+                    (this.emiResult && this.emiResult.deliveryNote ? ` ${this.emiResult.deliveryNote}` : ''),
+                variant: 'success'
+            });
             this.refreshTransactions();
         } catch (e) {
             this.emiError = this.readError(e, 'Something went wrong raising the EMI link.');
@@ -1480,7 +1733,11 @@ export default class PayforceGenerateLink extends LightningElement {
             return;
         }
         this.activeTab = tab;
-        if (tab === TAB_TRANSACTIONS) {
+        if (tab === TAB_PAYMENT) {
+            // Ensure switching back to the Payment tab always shows the payment form.
+            this.result = undefined;
+            this.cashResult = undefined;
+        } else if (tab === TAB_TRANSACTIONS) {
             // Payments land here from the payer's browser, not this one. Opening the tab is the
             // only reliable signal that somebody wants the current answer.
             this.refreshTransactions();
@@ -1505,9 +1762,30 @@ export default class PayforceGenerateLink extends LightningElement {
         }
     }
 
-    handleOpenRefund(event) {
-        // The Refund button sits inside the now-clickable row - stop it from also toggling detail.
+    handleToggleMenu(event) {
+        // Inside the clickable row, and the document click that closes an open menu must not see this one.
         event.stopPropagation();
+        const id = event.currentTarget.dataset.id;
+        this.openMenuId = this.openMenuId === id ? undefined : id;
+    }
+
+    connectedCallback() {
+        this._closeMenu = () => {
+            if (this.openMenuId) {
+                this.openMenuId = undefined;
+            }
+        };
+        document.addEventListener('click', this._closeMenu);
+    }
+
+    disconnectedCallback() {
+        document.removeEventListener('click', this._closeMenu);
+    }
+
+    handleOpenRefund(event) {
+        // The Refund item sits inside the now-clickable row - stop it from also toggling detail.
+        event.stopPropagation();
+        this.openMenuId = undefined;
         const paymentId = event.currentTarget.dataset.paymentId;
         const row = this.transactionRows.find((r) => r.paymentId === paymentId);
         if (!row) {
@@ -1518,6 +1796,37 @@ export default class PayforceGenerateLink extends LightningElement {
         this.refundReason = '';
         this.refundError = undefined;
         this.lockBodyScroll();
+    }
+
+    async handleResendFromMenu(event) {
+        event.stopPropagation();
+        this.openMenuId = undefined;
+        const requestId = event.currentTarget.dataset.id;
+        const row = this.transactionRows.find((r) => r.id === requestId);
+        if (!row || !row.showResendQuick) {
+            return;
+        }
+        const fallbackRecipients =
+            this.context && Array.isArray(this.context.defaultRecipients) ? this.context.defaultRecipients : [];
+        const recipients = row.recipientEmail ? [row.recipientEmail] : fallbackRecipients;
+        try {
+            const note = await resendLink({
+                paymentRequestId: row.id,
+                recipients
+            });
+            this.showToast({
+                title: 'Payment link resent',
+                message: note || `Resent ${row.name}.`,
+                variant: 'success'
+            });
+            this.refreshTransactions();
+        } catch (e) {
+            this.showToast({
+                title: 'Could not resend link',
+                message: this.readError(e, 'The email could not be resent.'),
+                variant: 'error'
+            });
+        }
     }
 
     handleCloseRefund() {
@@ -1532,11 +1841,13 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleRefundAmount(event) {
-        this.refundAmount = event.target.value;
+        const clamped = this.clampAmountInput(event.target.value);
+        this.refundAmount = clamped;
+        event.target.value = clamped;
     }
 
-    handleRefundReason(event) {
-        this.refundReason = event.target.value;
+    handleRefundReasonPick(event) {
+        this.refundReason = event.currentTarget.dataset.value;
     }
 
     async handleProcessRefund() {
@@ -1553,13 +1864,11 @@ export default class PayforceGenerateLink extends LightningElement {
                 reasonCode: this.refundReason || null
             });
             if (result.status === 'Processed') {
-                this.dispatchEvent(
-                    new ShowToastEvent({
-                        title: 'Refund processed',
-                        message: `${this.money(Number(this.refundAmount), row.currencyCode)} refunded on ${row.name}.`,
-                        variant: 'success'
-                    })
-                );
+                this.showToast({
+                    title: 'Refund processed',
+                    message: `${this.money(Number(this.refundAmount), row.currencyCode)} refunded on ${row.name}.`,
+                    variant: 'success'
+                });
                 // Must clear the busy flag before closing - handleCloseRefund refuses to close
                 // while a refund is still in flight, and it is still flagged busy at this point.
                 this.refundBusy = false;
@@ -1579,14 +1888,17 @@ export default class PayforceGenerateLink extends LightningElement {
 
     /** Opens the Recurring Payment modal - its own amount, frequency and email, not the Schedule flow's. */
     handleRecurring() {
+        // showRecurring only renders this button for Community, and cannotRecurring requires a
+        // recipient, so selectedCommunityUserId is always the one already picked on the page.
+        this.commitRecipients();
         this.showRecurringModal = true;
         // The page's own amount, if there is one, is a reasonable starting point - same convention
         // handleOpenSchedule uses.
         this.recurringAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
         this.recurringFrequency = '';
         this.recurringDescription = this.message || '';
-        this.recurringEmail = '';
-        this.recurringCommunityUserId = undefined;
+        this.recurringEmail = this.recipients[0] || '';
+        this.recurringCommunityUserId = this.selectedCommunityUserId;
         this.recurringDropdownOpen = false;
         this.recurringError = undefined;
         this.lockBodyScroll();
@@ -1627,15 +1939,13 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleRecurringAmount(event) {
-        this.recurringAmount = event.target.value;
+        const clamped = this.clampAmountInput(event.target.value);
+        this.recurringAmount = clamped;
+        event.target.value = clamped;
     }
 
     handleRecurringFrequency(event) {
         this.recurringFrequency = event.currentTarget.dataset.frequency;
-    }
-
-    handleToggleRecurringDropdown() {
-        this.recurringDropdownOpen = !this.recurringDropdownOpen;
     }
 
     handleSelectRecurringCommunityUser(event) {
@@ -1664,10 +1974,20 @@ export default class PayforceGenerateLink extends LightningElement {
             this.recurringError = 'Choose the Community user this payment is for.';
             return;
         }
-        if (!this.isValidEmail(this.recurringEmail)) {
-            this.recurringError = 'Enter a valid email address.';
+
+        /*
+         * Resolved fresh from communityUsers by id, for the same reason handleSubmitEmi does this
+         * rather than trusting recurringEmail directly - that field is only ever assigned once, when
+         * the modal opens, from whatever this.recipients held at that moment, and could drift from
+         * what the field actually shows.
+         */
+        const chosenRecurringUser = (this.communityUsers || []).find((u) => u.id === this.recurringCommunityUserId);
+        const recurringRecipientEmail = chosenRecurringUser ? chosenRecurringUser.email : '';
+        if (!this.isValidEmail(recurringRecipientEmail)) {
+            this.recurringError = 'The selected Community user has no valid email address on file.';
             return;
         }
+        this.recurringEmail = recurringRecipientEmail;
 
         this.recurringBusy = true;
         this.recurringError = undefined;
@@ -1678,28 +1998,26 @@ export default class PayforceGenerateLink extends LightningElement {
                 currencyCode: this.currencyCode,
                 frequency: this.recurringFrequency,
                 description: this.recurringDescription,
-                email: this.recurringEmail,
+                email: recurringRecipientEmail,
                 sendToType: 'Community'
             });
             const figure = this.money(Number(this.recurringAmount));
             const cadence = this.recurringFrequency.toLowerCase();
             const note = result && result.deliveryNote ? ` ${result.deliveryNote}` : '';
-            this.dispatchEvent(
-                new ShowToastEvent({
-                    title: 'Recurring payment set up',
-                    /*
-                     * "raised", not "sent to X" - deliveryNote is the only thing that says what
-                     * happened to the email, exactly as the EMI toast above already does it.
-                     *
-                     * Claiming delivery here said it twice on the happy path, because deliveryNote
-                     * on success is literally "Sent to <address>.". Worse, it said it wrongly when
-                     * the send failed: the sentence asserted the link had been sent and the note
-                     * immediately after it explained that it had not.
-                     */
-                    message: `A Stripe checkout link to start ${figure} billed ${cadence} was raised.${note}`,
-                    variant: 'success'
-                })
-            );
+            this.showToast({
+                title: 'Recurring payment set up',
+                /*
+                 * "raised", not "sent to X" - deliveryNote is the only thing that says what
+                 * happened to the email, exactly as the EMI toast above already does it.
+                 *
+                 * Claiming delivery here said it twice on the happy path, because deliveryNote
+                 * on success is literally "Sent to <address>.". Worse, it said it wrongly when
+                 * the send failed: the sentence asserted the link had been sent and the note
+                 * immediately after it explained that it had not.
+                 */
+                message: `A Stripe checkout link to start ${figure} billed ${cadence} was raised.${note}`,
+                variant: 'success'
+            });
             // Must clear the busy flag before closing - handleCloseRecurring refuses to close while
             // still in flight, and it is still flagged busy at this point.
             this.recurringBusy = false;
@@ -1734,13 +2052,19 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleOpenSchedule() {
+        // Anything still half-typed in the recipient box counts, same as Generate - and reading it
+        // fresh here (rather than whatever it was on page load) is what carries a Send To changed
+        // a moment ago into the modal instead of an address the admin already moved past.
+        this.commitRecipients();
         this.showScheduleModal = true;
         // The page's own amount, if there is one, is a reasonable starting point - still a field in
-        // the modal, still editable, just not started blank when a figure is already in view.
+        // the modal, still editable, just not started blank when a figure is already in view. The
+        // recipient works the same way: cannotSchedule already requires one, so there is always a
+        // Send To address to carry over.
         this.scheduleAmount = this.hasAmount ? Number(this.amount).toFixed(2) : '';
         this.scheduleWhen = this.defaultScheduleWhen();
         this.scheduleDescription = this.message || '';
-        this.scheduleEmail = '';
+        this.scheduleEmail = this.recipients[0] || '';
         this.scheduleError = undefined;
         this.lockBodyScroll();
     }
@@ -1759,7 +2083,9 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleScheduleAmount(event) {
-        this.scheduleAmount = event.target.value;
+        const clamped = this.clampAmountInput(event.target.value);
+        this.scheduleAmount = clamped;
+        event.target.value = clamped;
     }
 
     handleScheduleWhen(event) {
@@ -1775,13 +2101,24 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     async handleSchedulePayment() {
+        const amount = Number(this.scheduleAmount);
+        if (amount > SCHEDULE_MAX_AMOUNT) {
+            this.showScheduleError(`Enter an amount up to ${this.money(SCHEDULE_MAX_AMOUNT)}.`);
+            return;
+        }
         const when = this.parseScheduleWhen(this.scheduleWhen);
         if (!when) {
-            this.scheduleError = 'Choose a valid date and time.';
+            this.showScheduleError('Choose a valid date and time.');
+            return;
+        }
+        // Distinguish "already in the past" from "technically future but too soon" - both used to
+        // surface Apex's one lead-time message, which reads as nonsense against a date months old.
+        if (when.getTime() <= Date.now()) {
+            this.showScheduleError('That date and time have already passed. Choose a time in the future.');
             return;
         }
         if (!this.isValidEmail(this.scheduleEmail)) {
-            this.scheduleError = 'Enter a valid email address.';
+            this.showScheduleError('Enter a valid email address.');
             return;
         }
 
@@ -1793,17 +2130,15 @@ export default class PayforceGenerateLink extends LightningElement {
                 amount: Number(this.scheduleAmount),
                 currencyCode: this.currencyCode,
                 scheduledFor: when.toISOString(),
-                description: this.scheduleDescription,
+                description: this.scheduleDescriptionValue,
                 email: this.scheduleEmail
             });
             if (result && result.state === 'SUCCESS') {
-                this.dispatchEvent(
-                    new ShowToastEvent({
-                        title: 'Payment scheduled',
-                        message: 'The payment link will be emailed to ' + this.scheduleEmail + ' when it is sent.',
-                        variant: 'success'
-                    })
-                );
+                this.showToast({
+                    title: 'Payment scheduled',
+                    message: 'The payment link will be emailed to ' + this.scheduleEmail + ' when it is sent.',
+                    variant: 'success'
+                });
             }
             // Must clear the busy flag before closing - handleCloseSchedule refuses to close
             // while scheduling is still in flight, and it is still flagged busy at this point.
@@ -1811,14 +2146,52 @@ export default class PayforceGenerateLink extends LightningElement {
             this.handleCloseSchedule();
             this.refreshTransactions();
         } catch (e) {
-            this.scheduleError = this.readError(e, 'Something went wrong scheduling the payment.');
+            this.showScheduleError(this.readError(e, 'Something went wrong scheduling the payment.'));
         } finally {
             this.scheduleBusy = false;
         }
     }
 
+    /**
+     * Shows a Schedule dialog error and brings it into view. The dialog body scrolls on its own and
+     * the error is its last child, so on a short window the message landed below the fold and the
+     * payer had to scroll to learn why nothing happened (QA BUG-055). Waits a frame so the element
+     * exists and the busy state has settled, and runs on every call - a repeat of the same message
+     * re-renders nothing, but the payer still needs pointing at it again.
+     */
+    showScheduleError(message) {
+        this.scheduleError = message;
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        requestAnimationFrame(() => {
+            const el = this.template.querySelector('[data-schedule-error]');
+            if (!el) {
+                return;
+            }
+            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            el.focus({ preventScroll: true });
+        });
+    }
+
     isValidEmail(value) {
         return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value || '');
+    }
+
+    /**
+     * Every amount field on this page runs typed input through this before it is stored - digits
+     * and at most one decimal point, the whole-number part capped at MAX_AMOUNT_DIGITS. Filtering
+     * on input rather than only validating afterward means a pasted string of repeated digits (or
+     * one from a scientific-notation paste) is simply cut down to size, the same posture the ACH
+     * routing/account fields already take.
+     */
+    clampAmountInput(rawValue) {
+        let value = String(rawValue == null ? '' : rawValue).replace(/[^\d.]/g, '');
+        const firstDot = value.indexOf('.');
+        if (firstDot !== -1) {
+            value = value.slice(0, firstDot + 1) + value.slice(firstDot + 1).replace(/\./g, '');
+        }
+        const [whole, decimal] = value.split('.');
+        const cappedWhole = (whole || '').slice(0, MAX_AMOUNT_DIGITS);
+        return decimal === undefined ? cappedWhole : `${cappedWhole}.${decimal.slice(0, 2)}`;
     }
 
     /** Tomorrow, at the next full hour - a starting point nobody has to type out from scratch. */
@@ -1845,7 +2218,9 @@ export default class PayforceGenerateLink extends LightningElement {
     }
 
     handleAmount(event) {
-        this.amount = event.target.value;
+        const clamped = this.clampAmountInput(event.target.value);
+        this.amount = clamped;
+        event.target.value = clamped;
     }
 
     handleQuickAmount(event) {
@@ -1854,6 +2229,15 @@ export default class PayforceGenerateLink extends LightningElement {
 
     handleDays(event) {
         this.days = event.currentTarget.dataset.days;
+        this.daysChosen = true;
+    }
+
+    /*
+     * Null unless somebody picked a window, so the server applies the mapping's setting as it stands
+     * when the link is raised - not whatever this page happened to read when it loaded.
+     */
+    get validDaysToSend() {
+        return this.daysChosen ? Number(this.days) : null;
     }
 
     handleMessage(event) {
@@ -1891,19 +2275,14 @@ export default class PayforceGenerateLink extends LightningElement {
         this.commitRecipients();
     }
 
+    /** One request goes to one payer, so a committed address replaces whoever was there before. */
     commitRecipients() {
         const parts = (this.recipientDraft || '')
             .split(/[,;\s]+/)
             .map((r) => r.trim())
             .filter((r) => r.length > 0);
         if (parts.length) {
-            const merged = [...this.recipients];
-            parts.forEach((p) => {
-                if (!merged.includes(p)) {
-                    merged.push(p);
-                }
-            });
-            this.recipients = merged;
+            this.recipients = [parts[parts.length - 1]];
         }
         this.recipientDraft = '';
     }
@@ -1936,13 +2315,22 @@ export default class PayforceGenerateLink extends LightningElement {
                 currencyCode: this.currencyCode,
                 // Zero is the "No limit" sentinel the service reads as no expiry, rather than as a
                 // caller who chose nothing and gets the default window.
-                validDays: Number(this.days),
+                validDays: this.validDaysToSend,
                 recipients: [...this.recipients],
                 message: this.message,
                 sendToType: this.sendToType
             });
-            // The link just created a Payment_Request__c. The tab lists requests, so it is now one
-            // row out of date until something tells it otherwise.
+            // Every other action here (Cash, Schedule, Recurring, EMI) already toasts on success -
+            // this was the one left silent. The result panel below still carries the actual link,
+            // Copy and Resend buttons, so it stays; the toast is immediate confirmation on top of it.
+            this.showToast({
+                title: this.hasRecipients ? 'Payment request sent' : 'Payment link generated',
+                message: `${this.result.currencyCode} ${Number(this.result.amount).toFixed(2)}, ${this.expiryLabel}.`,
+                variant: 'success'
+            });
+            // Reset the Payment tab form state and switch to Transactions.
+            this.handleAnother();
+            this.activeTab = TAB_TRANSACTIONS;
             this.refreshTransactions();
         } catch (e) {
             this.error = this.readError(e);
@@ -1984,21 +2372,53 @@ export default class PayforceGenerateLink extends LightningElement {
                     paid.requestStatus
                 }.`
             };
-            this.dispatchEvent(
-                new ShowToastEvent({
-                    title: 'Cash payment recorded',
-                    message: `${this.money(paid.amount, paid.currencyCode)} recorded and added to the transaction list.`,
-                    variant: 'success'
-                })
-            );
+            this.showToast({
+                title: 'Cash payment recorded',
+                message: `${this.money(paid.amount, paid.currencyCode)} recorded and added to the transaction list.`,
+                variant: 'success'
+            });
             // Must clear busy before closing - handleCloseCashConfirm refuses to close while busy.
             this.busy = false;
             this.handleCloseCashConfirm();
             this.refreshTransactions();
+            this.openReceipt(paid.paymentId);
         } catch (e) {
             this.cashConfirmError = this.readError(e);
             this.busy = false;
         }
+    }
+
+    /**
+     * Opens the receipt overlay right after a cash payment records - the redirect-to-receipt this
+     * console gets, since there is no page to navigate away to. Reuses the same
+     * PayForceTransactionController.getTransactionDetail the Transactions list's own View button
+     * calls, rather than shaping a receipt out of the narrower CashPayment wrapper recordCashPayment
+     * returned - the detail carries the merchant's logo and every field the receipt shows that a cash
+     * payment's own result does not (merchant name, transaction token, payer name).
+     */
+    async openReceipt(paymentId) {
+        if (!paymentId) {
+            return;
+        }
+        this.receiptData = null;
+        this.receiptError = undefined;
+        this.receiptLoading = true;
+        const dialog = this.template.querySelector('c-payforce-receipt');
+        if (dialog) {
+            dialog.openDialog();
+        }
+        try {
+            this.receiptData = await getTransactionDetail({ paymentId });
+        } catch (e) {
+            this.receiptError = this.readError(e, 'The receipt could not be loaded.');
+        } finally {
+            this.receiptLoading = false;
+        }
+    }
+
+    handleReceiptClosed() {
+        this.receiptData = null;
+        this.receiptError = undefined;
     }
 
     handleSelectUrl(event) {
@@ -2033,16 +2453,42 @@ export default class PayforceGenerateLink extends LightningElement {
         }
     }
 
+    /*
+     * Re-sends the exact email the first send did - same link, same amount - to whoever it
+     * actually reached (result.sentTo), rather than raising a second Payment_Request__c/
+     * Payment_Link__c. Transactions must not gain a row or its count move just because the payer
+     * said they never got it.
+     */
+    async handleResendEmail() {
+        if (!this.result || !this.canResend) {
+            return;
+        }
+        this.resendBusy = true;
+        this.resendNote = undefined;
+        try {
+            this.resendNote = await resendLink({
+                paymentRequestId: this.result.paymentRequestId,
+                recipients: [...this.result.sentTo]
+            });
+        } catch (e) {
+            this.resendNote = this.readError(e, 'The email could not be resent.');
+        } finally {
+            this.resendBusy = false;
+        }
+    }
+
     handleAnother() {
         this.result = undefined;
         this.cashResult = undefined;
         this.error = undefined;
+        this.resendBusy = false;
+        this.resendNote = undefined;
         this.recipients = [];
         this.recipientDraft = '';
         this.message = '';
         this.copied = false;
         this.sendToType = 'Guest';
-        this.selectedCommunityUserIds = [];
+        this.selectedCommunityUserId = undefined;
         this.communityDropdownOpen = false;
     }
 
@@ -2066,6 +2512,21 @@ export default class PayforceGenerateLink extends LightningElement {
         return new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     }
 
+    /** Like shortDate, with the time of day too - for the one line that promises a specific
+        moment rather than just a day: a Scheduled request without a time reads as less certain
+        than it actually is. */
+    shortDateTime(iso) {
+        if (!iso) {
+            return 'recently';
+        }
+        return new Date(iso).toLocaleString(undefined, {
+            day: 'numeric',
+            month: 'short',
+            hour: 'numeric',
+            minute: '2-digit'
+        });
+    }
+
     /** Full date and time, for the expanded row detail rather than the one-line summary. */
     fullDate(iso) {
         if (!iso) {
@@ -2078,6 +2539,13 @@ export default class PayforceGenerateLink extends LightningElement {
             hour: 'numeric',
             minute: '2-digit'
         });
+    }
+
+    showToast({ title, message, variant = 'info' }) {
+        const toast = this.template.querySelector('c-payforce-toast');
+        if (toast) {
+            toast.show({ title, message, variant });
+        }
     }
 
     readError(error, fallback) {

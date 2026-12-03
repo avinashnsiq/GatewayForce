@@ -1,0 +1,88 @@
+<apex:page controller="PayForceReceiptPdfControllerGuest" renderAs="pdf" showHeader="false" sidebar="false"
+           applyHtmlTag="false" applyBodyTag="false" standardStylesheets="false" cache="false">
+<!--
+    PayForceReceiptPdf
+    -------------------
+    Renders one payment as a PDF, attached to the receipt email PayForceReceiptEmailHandler sends.
+    Every value comes in as a URL parameter (see PayForceReceiptPdfControllerGuest) rather than this page
+    querying Payment__c itself - the handler already has the row, fetched as the Automated Process
+    user, and a second, independent query here would face the exact sharing/CRUD question that made
+    the receipt email unreliable in the first place if this page were ever rendered from a different
+    context. Kept to plain tables and inline styles throughout: Visualforce's PDF renderer is a much
+    older engine than any real browser and does not support flexbox, grid, or most modern CSS.
+-->
+<html>
+<head>
+<style>
+    body { font-family: Helvetica, Arial, sans-serif; color: #16171a; font-size: 12px; margin: 0; padding: 28px 32px; }
+    .pr-merchant { font-size: 16px; font-weight: bold; margin: 0 0 4px; }
+    .pr-merchant-line { font-size: 10px; color: #3e3e3c; margin: 0; line-height: 1.5; white-space: pre-line; }
+    .pr-headline { font-size: 15px; font-weight: bold; color: #04763f; margin: 0 0 2px; }
+    .pr-headline.pr-failed { color: #ba0517; }
+    .pr-date { font-size: 11px; color: #706e6b; margin: 0 0 14px; }
+    .pr-amount { font-size: 22px; font-weight: bold; margin: 0 0 18px; }
+    .pr-section { font-size: 10px; font-weight: bold; letter-spacing: 1px; text-transform: uppercase;
+                  color: #3e3e3c; background-color: #f1f1f0; padding: 6px 10px; margin: 16px 0 0; }
+    table.pr-kv { width: 100%; border-collapse: collapse; margin: 0; }
+    table.pr-kv td { padding: 7px 2px; font-size: 12px; border-bottom: 1px solid #ecedf1; }
+    table.pr-kv td.pr-label { color: #706e6b; }
+    table.pr-kv td.pr-value { color: #16171a; font-weight: bold; text-align: right; }
+    .pr-footer { margin-top: 26px; padding-top: 10px; border-top: 1px solid #ecedf1; font-size: 10px; color: #706e6b; }
+</style>
+</head>
+<body>
+    <!--
+        NO LOGO IMAGE HERE, ON PURPOSE
+          <apex:image value="{!merchantLogoUrl}"> was tried and pulled back out: a live Guest checkout
+          print took down the whole render with an uncaught, uncatchable platform error ("An internal
+          server error has occurred"), not a normal Apex exception this class's own try/catch could
+          reach - confirmed against the running site, not assumed. Visualforce's PDF engine fetching an
+          external image is exactly the kind of thing this page's own header already warns is far less
+          reliable than a real browser; the text-only letterhead below carries the same facts without
+          that risk.
+    -->
+    <p class="pr-merchant">{!merchantName}</p>
+    <apex:outputText value="{!merchantAddress}" rendered="{!hasAddress}"
+                     style="display:block" styleClass="pr-merchant-line" />
+    <apex:outputText value="{!merchantEmail}" rendered="{!hasEmail}"
+                     style="display:block" styleClass="pr-merchant-line" />
+
+    <p class="pr-headline{!IF(isFailed, ' pr-failed', '')}">{!headline}</p>
+    <p class="pr-date">{!dateText}</p>
+    <p class="pr-amount">{!amountText}</p>
+
+    <apex:outputPanel layout="none" rendered="{!hasPaymentRequest}">
+        <div class="pr-section">Payment Request</div>
+        <table class="pr-kv">
+            <tr><td class="pr-label">Payment Request</td><td class="pr-value">{!paymentRequestName}</td></tr>
+        </table>
+    </apex:outputPanel>
+
+    <div class="pr-section">Summary</div>
+    <table class="pr-kv">
+        <tr><td class="pr-label">Payment to {!merchantName}</td><td class="pr-value">{!amountText}</td></tr>
+        <tr><td class="pr-label">Amount charged</td><td class="pr-value">{!amountText}</td></tr>
+    </table>
+
+    <div class="pr-section">Transaction</div>
+    <table class="pr-kv">
+        <tr><td class="pr-label">Reference</td><td class="pr-value">{!reference}</td></tr>
+        <tr><td class="pr-label">Amount</td><td class="pr-value">{!amountText}</td></tr>
+        <tr><td class="pr-label">Payment Method</td><td class="pr-value">{!methodText}</td></tr>
+        <tr><td class="pr-label">Transaction ID</td><td class="pr-value">{!transactionId}</td></tr>
+        <tr><td class="pr-label">Status</td><td class="pr-value">{!statusText}</td></tr>
+    </table>
+
+    <apex:outputPanel layout="none" rendered="{!hasPayer}">
+        <div class="pr-section">Recipient Details</div>
+        <table class="pr-kv">
+            <tr><td class="pr-label">Recipient Name</td><td class="pr-value">{!payerName}</td></tr>
+        </table>
+    </apex:outputPanel>
+
+    <apex:outputPanel layout="none" rendered="{!hasEmail}">
+        <p class="pr-footer">If you have any questions, contact us at {!merchantEmail}.</p>
+    </apex:outputPanel>
+</body>
+</html>
+</apex:page>

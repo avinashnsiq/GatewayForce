@@ -1,0 +1,12 @@
+{
+  "type" : "sfdc_cms__route",
+  "title" : "Guest Checkout",
+  "contentBody" : {
+    "activeViewId" : "guestCheckout",
+    "configurationTags" : [ ],
+    "pageAccess" : "Public",
+    "routeType" : "custom-guest-checkout",
+    "urlPrefix" : "guest-checkout"
+  },
+  "urlName" : "guest-checkout"
+}

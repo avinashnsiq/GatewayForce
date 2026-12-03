@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<!--
+    PayForceRazorpayCheckout
+    ========================
+    Hosts Razorpay Standard Checkout (checkout.js) inside a plain same-origin iframe so it runs
+    outside Lightning Web Security's sandbox (lwr_bootstrap_locker), which otherwise intercepts
+    checkout.js and throws an uncaught Proxy(Object) error.
+
+    WHAT CROSSES THE FRAME BOUNDARY
+    parent -> here  {source:'payforce-razorpay-cmd', type:'open', options}
+    here -> parent  {source:'payforce-razorpay', type:'ready'}
+                    {source:'payforce-razorpay', type:'opened'}
+                    {source:'payforce-razorpay', type:'success', response}
+                    {source:'payforce-razorpay', type:'dismiss', error}
+                    {source:'payforce-razorpay', type:'error', message}
+    Commands are accepted only from window.parent.
+-->
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <style type="text/css">
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background: transparent;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body>
+    <script type="text/javascript">
+        var RAZORPAY_JS_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+        var LOAD_TIMEOUT_MS = 15000;
+
+        var sdkReady = false;
+        var sdkError = null;
+        var pendingOptions = null;
+        var opened = false;
+
+        function parentOrigin() {
+            try {
+                return document.referrer ? new URL(document.referrer).origin : '*';
+            } catch (e) {
+                return '*';
+            }
+        }
+
+        function post(message) {
+            message.source = 'payforce-razorpay';
+            window.parent.postMessage(message, parentOrigin());
+        }
+
+        function openCheckout(options) {
+            if (opened) {
+                return;
+            }
+            opened = true;
+            var lastFailure = '';
+            var checkoutOptions = Object.assign({}, options, {
+                handler: function (response) {
+                    post({ type: 'success', response: response });
+                },
+                modal: {
+                    ondismiss: function () {
+                        post({ type: 'dismiss', error: lastFailure });
+                    }
+                }
+            });
+
+            try {
+                var checkout = new window.Razorpay(checkoutOptions);
+                checkout.on('payment.failed', function (response) {
+                    var detail = response && response.error && response.error.description;
+                    lastFailure = detail || 'The payment did not go through.';
+                });
+                checkout.open();
+                post({ type: 'opened' });
+            } catch (e) {
+                post({
+                    type: 'error',
+                    message: (e && e.message) ? e.message : 'Razorpay Checkout could not be opened.'
+                });
+            }
+        }
+
+        function failLoad(message) {
+            if (sdkReady || sdkError) {
+                return;
+            }
+            sdkError = message;
+            if (pendingOptions) {
+                post({ type: 'error', message: sdkError });
+            }
+        }
+
+        window.addEventListener('message', function (event) {
+            if (event.source !== window.parent || !event.data || event.data.source !== 'payforce-razorpay-cmd') {
+                return;
+            }
+            if (event.data.type !== 'open') {
+                return;
+            }
+            pendingOptions = event.data.options || {};
+            if (sdkError) {
+                post({ type: 'error', message: sdkError });
+                return;
+            }
+            if (sdkReady && window.Razorpay) {
+                openCheckout(pendingOptions);
+            }
+        });
+
+        (function loadRazorpaySdk() {
+            var script = document.createElement('script');
+            script.src = RAZORPAY_JS_URL;
+            script.async = true;
+            script.onload = function () {
+                if (window.Razorpay) {
+                    sdkReady = true;
+                    if (pendingOptions) {
+                        openCheckout(pendingOptions);
+                    }
+                } else {
+                    failLoad('Razorpay Checkout loaded but defined no Razorpay global.');
+                }
+            };
+            script.onerror = function () {
+                failLoad('Razorpay Checkout was blocked by the page.');
+            };
+            document.head.appendChild(script);
+
+            window.setTimeout(function () {
+                if (!sdkReady && !window.Razorpay) {
+                    failLoad('Razorpay Checkout did not load in time.');
+                }
+            }, LOAD_TIMEOUT_MS);
+        })();
+
+        post({ type: 'ready' });
+    </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Event_Type__c</fullName>
+    <label>Event Type</label>
+    <description>Stripe's own event type string (e.g. customer.subscription.created), unmapped - the handler dispatches on this directly, the same five values PayForceWebhookResource routes here instead of publishing PayForce_Webhook__e.</description>
+    <externalId>false</externalId>
+    <isNameField>false</isNameField>
+    <length>80</length>
+    <required>false</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!--
+        Guest access to a payment link, and the narrowest rule in this set.
+
+        WHY IT IS NEEDED
+          An Experience Cloud Guest User is held at no record access whatever the object's org-wide
+          default says, and `without sharing` Apex does NOT lift that: PayForceGuestCheckoutController
+          is `without sharing` and still resolved zero rows for a live token until this rule existed.
+          Verified against the running site and again through a runAs probe, not assumed.
+
+        THE CRITERION IS THE POINT
+          Recipient_User_Type__c equals Guest. A link raised for a Community payer is never shared
+          with the Guest User at all, so the audience gate in PayForceGuestCheckoutController is
+          backed by record access rather than resting on Apex alone. An anonymous caller presenting
+          a Community token gets nothing from the database and the generic refusal from the
+          controller, and the two answers agree.
+
+        WHAT THIS DOES NOT OPEN
+          Read only, which is all a guest user sharing rule may grant. Nothing else on this site can
+          list the object: the only guest-reachable Apex is PayForceGuestCheckoutController and every
+          query in it is anchored on a 256 bit token. Knowing the object is readable does not produce
+          a token, and without one there is nothing to read.
+    -->
+    <sharingGuestRules>
+        <fullName>PayForce_Guest_Payment_Links</fullName>
+        <accessLevel>Read</accessLevel>
+        <description>Lets the Payment Checkout site's Guest User read payment links raised for a Guest audience. Community links are deliberately excluded.</description>
+        <label>PayForce Guest Payment Links</label>
+        <sharedTo>
+            <guestUser>Payment_Checkout</guestUser>
+        </sharedTo>
+        <criteriaItems>
+            <field>Recipient_User_Type__c</field>
+            <operation>equals</operation>
+            <value>Guest</value>
+        </criteriaItems>
+    </sharingGuestRules>
+</SharingRules>

@@ -78,6 +78,9 @@ public without sharing class PayForceCheckoutController {
         public String experienceSiteUrl;
         @AuraEnabled
         public Date dueDate;
+        /** The moment the link stops working - the real pay-by time. dueDate is only its date, in GMT. */
+        @AuraEnabled
+        public Datetime expiresOn;
 
         /*
          * The instalment plan this payment was quoted as, when it was quoted as one.
@@ -131,6 +134,48 @@ public without sharing class PayForceCheckoutController {
         public String layout;
         @AuraEnabled
         public Map<String, String> theme;
+
+        /**
+         * The merchant's enabled payment methods, in their configured order. The same list the
+         * Config Hub's Live Portal preview draws its method tabs from.
+         */
+        @AuraEnabled
+        public List<String> paymentMethods = new List<String>();
+
+        /**
+         * Which gateway this merchant is actually on, and the two values the payer's own browser
+         * needs to tokenise a card - the same trust level as a Stripe publishable key, never a
+         * secret. Null (not blank) when no gateway is active yet, so the surface can fall back to
+         * its Stripe-mounting default rather than reading an empty string as a real gateway name.
+         */
+        @AuraEnabled
+        public String gatewayName;
+        /** Stripe's publishable key, or Authorize.Net's Public Client Key - Gateway_Connection__c.Publishable_Key__c either way. */
+        @AuraEnabled
+        public String gatewayPublicKey;
+        @AuraEnabled
+        public String gatewayEnvironment;
+        /**
+         * Authorize.Net's API Login ID. Public by Authorize.Net's own design - it is meant to sit in
+         * a button's data attribute in the payer's browser - unlike Authorize_Net_Transaction_Key__c,
+         * which never leaves Apex. Null for every other gateway.
+         */
+        @AuraEnabled
+        public String authorizeNetApiLoginId;
+
+        /**
+         * The whole appearance of the page: theme, chrome, typography and the merchant's arranged
+         * section and row order.
+         *
+         * Built by PayForceCheckoutDesign, which is also what the Guest checkout and the Config Hub
+         * preview build from. One resolver for all three is why a merchant's design and a payer's
+         * checkout cannot drift apart.
+         *
+         * `theme` above is the same map and stays populated, so any placement predating the surface
+         * keeps working.
+         */
+        @AuraEnabled
+        public PayForceCheckoutDesign.Surface design;
     }
 
     // ------------------------------------------------------------------ user facing messages
@@ -158,10 +203,38 @@ public without sharing class PayForceCheckoutController {
     private static final String LINK_STATUS_ACTIVE = 'Active';
     private static final String REQUEST_STATUS_PAID = 'Paid';
     private static final String PAYMENT_STATUS_AUTHORIZED = 'Authorized';
+    private static final String PAYMENT_STATUS_CAPTURED = 'Captured';
+    /**
+     * What Stripe reports once the money has actually been taken: succeeded on a PaymentIntent, paid
+     * on a hosted Checkout Session. A session that only held the card reports unpaid.
+     */
+    private static final Set<String> GATEWAY_STATUS_TAKEN = new Set<String>{ 'succeeded', 'paid' };
     private static final String PAYMENT_STATUS_FAILED = 'Failed';
+    /**
+     * ACH microdeposit verification: Stripe has accepted the bank account but nothing has been
+     * authorised or held yet - see pendingVerification's own header on why this is the one outcome
+     * that is neither Authorized nor Failed.
+     */
+    private static final String PAYMENT_STATUS_PENDING = 'Pending';
     private static final String CAPTURE_TYPE_MANUAL = 'Manual';
+    private static final String CAPTURE_TYPE_AUTO = 'Auto';
     private static final String INITIATION_CHANNEL_PAYMENT_LINK = 'Payment Link';
     private static final String PAYMENT_METHOD_TYPE_CREDIT_CARD = 'Credit Card';
+    /*
+     * Every value Payment__c.Payment_Method_Type__c's restricted picklist actually defines. The
+     * checkout surface only ever shows four of these as chips today, but the merchant configures
+     * that chip list themselves (Site_Configuration__c) - matching the field's full value set here,
+     * rather than just today's four labels, means a merchant enabling a fifth chip later is not
+     * silently mislabelled Credit Card again. A value from outside this set is never written: the
+     * picklist would reject the whole insert rather than clamp it, so resolveMethodType filters
+     * before Database DML ever sees it.
+     */
+    private static final Set<String> ALLOWED_METHOD_TYPES = new Set<String>{
+        PAYMENT_METHOD_TYPE_CREDIT_CARD, 'Debit Card', 'ACH', 'Apple Pay',
+        'Google Pay', 'PayPal', 'Bank Transfer', 'Cash', 'UPI',
+        // Razorpay's own window reports which of these the payer used - see persistRazorpayPayment.
+        'Net Banking', 'Wallet', 'Pay Later'
+    };
     /** Payment__c.Payment_Type__c - added for the Recurring Payment feature. Every Payment__c this
      *  controller writes settles a Payment_Link__c, whether raised on demand or by a Scheduled
      *  request's link, so Generate Link is correct for all of them. */
@@ -228,7 +301,9 @@ public without sharing class PayForceCheckoutController {
     /** Deployed field lengths on Payment__c. */
     private static final Integer RESPONSE_CODE_MAX_LENGTH = 50;
     private static final Integer TRANSACTION_TOKEN_MAX_LENGTH = 255;
+    private static final Integer STRIPE_ID_MAX_LENGTH = 255; // Stripe_Customer_Id__c / Stripe_Payment_Method_Id__c
     private static final Integer ERROR_MESSAGE_MAX_LENGTH = 32768;
+    private static final Integer PAYER_NAME_MAX_LENGTH = 255;
 
     /** Lazily described, so the picklist stays the single source of truth for legal currencies. */
     private static Set<String> paymentCurrencyValues;
@@ -251,9 +326,10 @@ public without sharing class PayForceCheckoutController {
     public static CheckoutContext getCheckoutContext(String linkToken) {
         CheckoutContext context = new CheckoutContext();
         context.valid = false;
-        context.captureType = CAPTURE_TYPE_MANUAL;
-        context.layout = DEFAULT_LAYOUT;
-        context.theme = defaultTheme();
+        context.captureType = CAPTURE_TYPE_AUTO;
+        context.design = PayForceCheckoutDesign.build(null);
+        context.theme = context.design.theme;
+        context.layout = context.design.layout;
 
         try {
             if (String.isBlank(linkToken)) {
@@ -298,8 +374,14 @@ public without sharing class PayForceCheckoutController {
             // Branding is resolved before the validity gate so that an expired or spent link still
             // renders in the merchant's colours. Colours are not sensitive; the order details are.
             Site_Configuration__c configuration = resolveSiteConfiguration(link);
-            context.theme = buildTheme(configuration);
-            context.layout = resolveLayout(configuration);
+            /*
+             * One resolver for both audiences AND for the Config Hub preview. See
+             * PayForceCheckoutDesign: theme and layout are read back off the surface rather than
+             * computed here, so this controller cannot disagree with what the merchant designed.
+             */
+            context.design = PayForceCheckoutDesign.build(configuration);
+            context.theme = context.design.theme;
+            context.layout = context.design.layout;
 
             String rejectionReason = invalidReasonFor(link);
             if (rejectionReason != null) {
@@ -315,6 +397,7 @@ public without sharing class PayForceCheckoutController {
             if (link.Payment_Request__r != null) {
                 context.amount = link.Payment_Request__r.Amount__c;
                 context.dueDate = link.Payment_Request__r.Due_Date__c;
+                context.expiresOn = link.Expiry_Date__c;
                 context.relatedRecordId = link.Payment_Request__r.Related_Record_Id__c;
                 applyEmiPlan(context, link.Payment_Request__r);
             }
@@ -327,7 +410,9 @@ public without sharing class PayForceCheckoutController {
              * and it is the wrong place for one.
              */
             context.requiresLogin = isCommunityLink(link) && isUnauthenticated();
+            context.paymentMethods = enabledMethodsFor(resolveMerchantId(link), context.currencyCode);
             context.experienceSiteUrl = siteUrlFor(resolveMerchantId(link));
+            applyGatewayInfo(context, resolveMerchantId(link));
             return context;
         } catch (Exception e) {
             // A checkout page must never render a stack trace to a guest. Degrade to the generic
@@ -343,6 +428,7 @@ public without sharing class PayForceCheckoutController {
             context.currencyCode = null;
             context.invoiceReference = null;
             context.dueDate = null;
+            context.expiresOn = null;
             context.relatedRecordId = null;
             /*
              * Cleared too. The gate is set just before the return, so a failure in siteUrlFor
@@ -352,6 +438,44 @@ public without sharing class PayForceCheckoutController {
             context.requiresLogin = false;
             context.experienceSiteUrl = null;
             return context;
+        }
+    }
+
+    /**
+     * Tells the page which gateway it is rendering for, so payforceCheckoutSurface can mount the
+     * right instrument - Stripe Elements or Authorize.Net's AcceptUI - without either checkout page
+     * having to know the difference.
+     *
+     * Deliberately swallows GatewayException: a merchant with no active connection still gets a
+     * rendered checkout page (amount, merchant name, theme), it will simply fail cleanly the moment
+     * the payer tries to pay - the same "No active gateway connection" message authorizePayment's
+     * own resolveActiveGateway already gives.
+     */
+    private static void applyGatewayInfo(CheckoutContext context, Id merchantId) {
+        try {
+            Gateway_Connection__c gateway = PayForceGatewayService.resolveActiveGateway(merchantId);
+            context.gatewayName = gateway.Gateway_Name__c;
+            context.gatewayPublicKey = gateway.Publishable_Key__c;
+            context.gatewayEnvironment = gateway.Environment__c;
+            if ('Authorize.Net'.equalsIgnoreCase(gateway.Gateway_Name__c)) {
+                context.authorizeNetApiLoginId = gateway.Authorize_Net_Api_Login_Id__c;
+            }
+            // Only what the active gateway can take: a merchant's rows outlive a gateway switch, so an old
+            // gateway's methods would otherwise still be offered - see PayForceConfigController.narrowToGateway.
+            context.paymentMethods = PayForceConfigController.narrowToGateway(
+                gateway.Gateway_Name__c, context.paymentMethods
+            );
+            if (PayForcePayPalAdapter.GATEWAY_NAME.equalsIgnoreCase(gateway.Gateway_Name__c)) {
+                /*
+                 * The Client ID travels through the same field Stripe's publishable key already
+                 * uses - it is the same kind of value, safe for the payer's browser to hold, needed
+                 * so payforceGatewayLoader can load the PayPal SDK and mount Card Fields. The
+                 * Secret is never read here and never leaves PayPal_Client_Secret__c.
+                 */
+                context.gatewayPublicKey = gateway.PayPal_Client_Id__c;
+            }
+        } catch (PayForceGatewayService.GatewayException e) {
+            // No active connection. context.gatewayName stays null; see the header above.
         }
     }
 
@@ -406,8 +530,562 @@ public without sharing class PayForceCheckoutController {
             return rejection(GATEWAY_UNAVAILABLE_CODE, e.getMessage());
         }
 
+        // Before any DML: this may call out to Stripe, and persistOutcome's insert must not be
+        // sitting in the transaction while a second callout is still in flight.
+        PayForceAutoCapture.attempt(gateway, result);
         persistOutcome(link, gateway, amount, currencyCode, result);
         return result;
+    }
+
+    // ------------------------------------------------------------------ Braintree
+
+    /**
+     * Hands the page a Braintree client token for this link. The token starts Braintree's browser SDK,
+     * which mounts Hosted Fields (cards) and the us-bank-account component (ACH) on our own page; what the
+     * payer types never reaches Apex - only the single-use nonce Braintree's iframes return, which then goes
+     * through authorizePayment / authorizeBankPayment exactly as an Authorize.Net token does.
+     *
+     * Same link rules as authorizePayment. Not cacheable: it calls out to Braintree.
+     */
+    @AuraEnabled
+    public static PayForceBraintreeAdapter.ClientTokenResult prepareBraintreeCheckout(String linkToken) {
+        PayForceBraintreeAdapter.ClientTokenResult rejected = new PayForceBraintreeAdapter.ClientTokenResult();
+        rejected.success = false;
+
+        Payment_Link__c link = String.isBlank(linkToken) ? null : findLinkByToken(linkToken);
+        if (link == null) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            rejected.errorMessage = linkRejection;
+            return rejected;
+        }
+
+        Gateway_Connection__c gateway;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+        } catch (PayForceGatewayService.GatewayException e) {
+            rejected.errorMessage = e.getMessage();
+            return rejected;
+        }
+        if (!PayForceBraintreeAdapter.GATEWAY_NAME.equalsIgnoreCase(gateway.Gateway_Name__c)) {
+            rejected.errorMessage = 'This checkout is not connected to Braintree.';
+            return rejected;
+        }
+        return PayForceBraintreeAdapter.clientToken(gateway);
+    }
+
+    // ------------------------------------------------------------------ authorizeBankPayment
+
+    /**
+     * Debits a bank account (Authorize.Net eCheck) with an opaque Accept.js token - the bank sibling
+     * of authorizePayment above, for a payer who picked the ACH chip.
+     *
+     * A separate method rather than a parameter on authorizePayment: Salesforce refuses two
+     * @AuraEnabled methods of the same name, and authorizePayment's card path must stay exactly as it
+     * is. Same link rules, same gateway resolution, same callout-before-DML order.
+     *
+     * WHAT IS DIFFERENT FROM A CARD, AND WHY
+     *   - One call, no capture. A bank debit cannot be held and taken later, so
+     *     PayForceGatewayService.authorizeBank sends a single authCaptureTransaction and
+     *     PayForceAutoCapture is NOT run: priorAuthCaptureTransaction on an eCheck is refused, and
+     *     the "capture failed" note it would write would be false.
+     *   - Success is Pending, never Captured. The debit is accepted for processing and settles in a
+     *     few business days; it can still be returned afterwards. Captured would fire the receipt
+     *     e-mail and the mapped-amount decrement for money that has not arrived, so the payment waits
+     *     as Pending until something reports it settled - see persistBankPayment.
+     *   - US dollars only, which is what eCheck accepts.
+     *
+     * @param payerName the account holder name the payer typed; a display label, as on a card.
+     * @param bankName what the payer typed, or blank; reaches Authorize.Net as the order description.
+     */
+    @AuraEnabled
+    public static PayForceGatewayService.AuthResult authorizeBankPayment(
+        String linkToken, String paymentMethodToken, String payerName, String bankName
+    ) {
+        if (String.isBlank(linkToken)) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            return rejection(LINK_REJECTED_CODE, linkRejection);
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        String currencyCode = resolveCurrencyCode(link);
+        if (!BANK_PAYMENT_CURRENCY.equalsIgnoreCase(currencyCode)) {
+            return rejection(LINK_REJECTED_CODE, 'Bank (ACH) payments can only be made in US dollars. Please choose a card.');
+        }
+
+        Gateway_Connection__c gateway = null;
+        PayForceGatewayService.AuthResult result = null;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+            result = PayForceGatewayService.authorizeBank(
+                resolveMerchantId(link), amount, currencyCode, paymentMethodToken, bankName
+            );
+        } catch (PayForceGatewayService.GatewayException e) {
+            return rejection(GATEWAY_UNAVAILABLE_CODE, e.getMessage());
+        }
+
+        // No PayForceAutoCapture.attempt: there is nothing to capture. See the method header.
+        persistBankPayment(link, gateway, amount, currencyCode, result, payerName);
+        return result;
+    }
+
+    /** The one currency an eCheck accepts. */
+    private static final String BANK_PAYMENT_CURRENCY = 'USD';
+
+    /**
+     * Writes the outcome of a bank debit. Called only after the callout has returned, so no DML is
+     * pending when it goes out.
+     *
+     * Accepted: a Payment__c in PENDING (Capture_Type Auto), the link spent and the request moved to
+     * Paid. Spent, unlike a Stripe payment awaiting bank verification, because here the debit really
+     * has been submitted - leaving the link live would let the payer pay twice. Refused: Failed, with
+     * the gateway's code and message, and the link left alone.
+     *
+     * Nothing promotes Pending to Captured yet. There is no Authorize.Net webhook and no poller, so
+     * until one exists an operator sets Status__c to Captured when Authorize.Net shows the
+     * transaction settled; the Payment__c trigger then fires the receipt and the mapped-amount update
+     * exactly as for any other capture.
+     */
+    private static void persistBankPayment(
+        Payment_Link__c link,
+        Gateway_Connection__c gateway,
+        Decimal amount,
+        String currencyCode,
+        PayForceGatewayService.AuthResult result,
+        String payerName
+    ) {
+        Boolean accepted = (result != null && result.success == true);
+
+        Payment__c payment = new Payment__c(
+            Status__c = accepted ? PAYMENT_STATUS_PENDING : PAYMENT_STATUS_FAILED,
+            Capture_Type__c = accepted ? CAPTURE_TYPE_AUTO : CAPTURE_TYPE_MANUAL,
+            Amount__c = amount,
+            Merchant__c = resolveMerchantId(link),
+            Gateway_Connection__c = (gateway == null) ? null : gateway.Id,
+            Initiation_Channel__c = INITIATION_CHANNEL_PAYMENT_LINK,
+            Payment_Method_Type__c = resolveMethodType('ACH'),
+            Processed_Date__c = System.now(),
+            Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK,
+            Payment_Link__c = link.Id
+        );
+        if (isSupportedPaymentCurrency(currencyCode)) {
+            payment.Currency__c = currencyCode;
+        }
+        String normalizedPayerName = String.isBlank(payerName) ? null : payerName.trim();
+        if (normalizedPayerName != null) {
+            payment.Payer_Name__c = truncate(normalizedPayerName, PAYER_NAME_MAX_LENGTH);
+        }
+        if (link.Payment_Request__r != null) {
+            payment.Related_Record_Id__c = link.Payment_Request__r.Related_Record_Id__c;
+        }
+        if (accepted) {
+            payment.Gateway_Transaction_Token__c = truncate(result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
+        } else {
+            payment.Gateway_Response_Code__c = truncate(result == null ? null : result.responseCode, RESPONSE_CODE_MAX_LENGTH);
+            payment.Gateway_Error_Message__c = truncate(result == null ? null : result.errorMessage, ERROR_MESSAGE_MAX_LENGTH);
+        }
+
+        // The insert stands on its own and the bookkeeping after it may fail - see persistOutcome.
+        try {
+            insert payment;
+            result.paymentId = payment.Id;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'Could not record the bank payment for link ' + link.Id + ' - ' + e.getTypeName() + ': ' + e.getMessage()
+            );
+        }
+
+        // Direct and synchronous for a Community payer, exactly as persistOutcome does it.
+        if (accepted && payment.Id != null) {
+            try {
+                PayForceSettlementHandler.handle(new List<PayForce_Settlement__e>{
+                    new PayForce_Settlement__e(Payment_Link_Id__c = link.Id, Payment_Id__c = payment.Id)
+                });
+            } catch (Exception e) {
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'Could not settle payment link ' + link.Id + ' directly: ' + e.getTypeName() + ': ' + e.getMessage() +
+                        ' The payment is recorded; the link use count and request status are not.'
+                );
+            }
+        }
+
+        PayForceAuditLogger.log(
+            AUDIT_EVENT_PAYMENT_PROCESSED,
+            payment.Id,
+            PAYMENT_OBJECT_API_NAME,
+            (accepted ? 'ACH debit submitted, pending settlement: ' : 'ACH debit failed: ') + currencyCode + ' ' +
+                String.valueOf(amount) + ' on payment link ' + link.Name + ' through ' +
+                ((gateway == null) ? 'unknown gateway' : gateway.Name) + '. ' +
+                (accepted
+                    ? 'Gateway transaction token: ' + result.transactionToken + '.'
+                    : 'Gateway response code: ' + (result == null ? null : result.responseCode) + '.')
+        );
+    }
+
+    // ------------------------------------------------------------------ PayPal
+
+    /**
+     * Opens a PayPal order for this link and returns the approval URL to send the payer to - the
+     * "redirect or approval" step PayPal's checkout needs in place of an opaque payment method
+     * token, since PayPal never hands this page an instrument the way Stripe Elements or Accept.js
+     * do. Mirrors startCheckout's returnUrl-supplied-by-the-page contract; unlike Stripe's hosted
+     * page this is a full top-level redirect, so returnUrl is the checkout page's own address and
+     * PayPal appends its own token/PayerID query params onto it once the payer approves.
+     *
+     * @param channel  PayForcePayPalAdapter.CHANNEL_REDIRECT or CHANNEL_CARD (Card Fields). A blank
+     *                 value is treated as CHANNEL_REDIRECT. Not overloaded onto the original
+     *                 two-argument signature - Apex refuses to deploy two @AuraEnabled methods of
+     *                 the same name - so every caller passes it explicitly.
+     */
+    @AuraEnabled
+    public static PayForcePayPalAdapter.OrderResult createPayPalOrder(String linkToken, String returnUrl, String channel) {
+        PayForcePayPalAdapter.OrderResult rejected = new PayForcePayPalAdapter.OrderResult();
+        rejected.success = false;
+
+        if (String.isBlank(linkToken)) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            rejected.errorMessage = linkRejection;
+            return rejected;
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        if (amount == null || amount <= 0) {
+            rejected.errorMessage = 'This link has no amount to charge.';
+            return rejected;
+        }
+        String currencyCode = resolveCurrencyCode(link);
+
+        // Same fallback order startCheckout uses: the caller's own address, then the configured
+        // Experience site, and only then the internal tab.
+        String base = returnUrl;
+        if (String.isBlank(base)) {
+            base = siteUrlFor(resolveMerchantId(link));
+        }
+        if (String.isBlank(base)) {
+            base = URL.getOrgDomainUrl().toExternalForm() + INTERNAL_CHECKOUT_PATH;
+        }
+        String joiner = base.contains('?') ? '&' : '?';
+        String success = base + joiner + 'c__paypal=1';
+        String cancel = base + joiner + 'c__paypalcancelled=1';
+
+        try {
+            return PayForceGatewayService.createPayPalOrder(
+                resolveMerchantId(link), amount, currencyCode, linkToken, success, cancel,
+                String.isBlank(channel) ? PayForcePayPalAdapter.CHANNEL_REDIRECT : channel
+            );
+        } catch (PayForceGatewayService.GatewayException e) {
+            rejected.errorMessage = e.getMessage();
+            return rejected;
+        }
+    }
+
+    /**
+     * Takes the money for a PayPal order the payer has just approved, and records the outcome.
+     *
+     * No PayForceAutoCapture.attempt here: PayPal's intent=CAPTURE order already asked for the money
+     * the moment PayForceGatewayService.capturePayPalOrder returns - there is no separate held state
+     * to capture afterwards, the same single-step shape authorizeBankPayment already established
+     * for an eCheck.
+     */
+    @AuraEnabled
+    public static PayForceGatewayService.AuthResult capturePayPalOrder(String linkToken, String payPalOrderId) {
+        if (String.isBlank(linkToken) || String.isBlank(payPalOrderId)) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            return rejection(LINK_REJECTED_CODE, linkRejection);
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        String currencyCode = resolveCurrencyCode(link);
+
+        Gateway_Connection__c gateway = null;
+        PayForceGatewayService.AuthResult result = null;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+            result = PayForceGatewayService.capturePayPalOrder(resolveMerchantId(link), payPalOrderId);
+        } catch (PayForceGatewayService.GatewayException e) {
+            return rejection(GATEWAY_UNAVAILABLE_CODE, e.getMessage());
+        }
+
+        persistPayPalPayment(link, gateway, amount, currencyCode, result);
+        return result;
+    }
+
+    /**
+     * Writes the outcome of a PayPal capture. Accepted and COMPLETED: a Payment__c straight to
+     * Captured (Capture_Type Auto) - the money really has been taken, unlike an ACH debit's Pending
+     * wait. Accepted but PENDING (PayPal's own further-review state, rare): recorded Pending, exactly
+     * as an ACH debit is, so the receipt e-mail and mapped-amount decrement wait for a real capture.
+     * Either way the link is spent and the request moved to Paid - re-approving on PayPal cannot be
+     * retried against the same link once an order has been captured against it.
+     */
+    private static void persistPayPalPayment(
+        Payment_Link__c link, Gateway_Connection__c gateway, Decimal amount, String currencyCode,
+        PayForceGatewayService.AuthResult result
+    ) {
+        Boolean accepted = (result != null && result.success == true);
+        Boolean stillPending = accepted && 'PENDING'.equalsIgnoreCase(result.responseCode);
+
+        Payment__c payment = new Payment__c(
+            Status__c = accepted ? (stillPending ? PAYMENT_STATUS_PENDING : PAYMENT_STATUS_CAPTURED) : PAYMENT_STATUS_FAILED,
+            Capture_Type__c = CAPTURE_TYPE_AUTO,
+            Amount__c = amount,
+            Merchant__c = resolveMerchantId(link),
+            Gateway_Connection__c = (gateway == null) ? null : gateway.Id,
+            Initiation_Channel__c = INITIATION_CHANNEL_PAYMENT_LINK,
+            Payment_Method_Type__c = resolveMethodType('PayPal'),
+            Processed_Date__c = System.now(),
+            Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK,
+            Payment_Link__c = link.Id
+        );
+        if (isSupportedPaymentCurrency(currencyCode)) {
+            payment.Currency__c = currencyCode;
+        }
+        if (link.Payment_Request__r != null) {
+            payment.Related_Record_Id__c = link.Payment_Request__r.Related_Record_Id__c;
+        }
+        if (accepted) {
+            payment.Gateway_Transaction_Token__c = truncate(result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
+        } else {
+            payment.Gateway_Response_Code__c = truncate(result == null ? null : result.responseCode, RESPONSE_CODE_MAX_LENGTH);
+            payment.Gateway_Error_Message__c = truncate(result == null ? null : result.errorMessage, ERROR_MESSAGE_MAX_LENGTH);
+        }
+
+        try {
+            insert payment;
+            result.paymentId = payment.Id;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'Could not record the PayPal payment for link ' + link.Id + ' - ' + e.getTypeName() + ': ' + e.getMessage()
+            );
+        }
+
+        if (accepted && payment.Id != null) {
+            try {
+                PayForceSettlementHandler.handle(new List<PayForce_Settlement__e>{
+                    new PayForce_Settlement__e(Payment_Link_Id__c = link.Id, Payment_Id__c = payment.Id)
+                });
+            } catch (Exception e) {
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'Could not settle payment link ' + link.Id + ' directly: ' + e.getTypeName() + ': ' + e.getMessage() +
+                        ' The payment is recorded; the link use count and request status are not.'
+                );
+            }
+        }
+
+        PayForceAuditLogger.log(
+            AUDIT_EVENT_PAYMENT_PROCESSED,
+            payment.Id,
+            PAYMENT_OBJECT_API_NAME,
+            (accepted ? 'PayPal payment captured: ' : 'PayPal payment failed: ') + currencyCode + ' ' +
+                String.valueOf(amount) + ' on payment link ' + link.Name + ' through ' +
+                ((gateway == null) ? 'unknown gateway' : gateway.Name) + '. ' +
+                (accepted
+                    ? 'Gateway transaction token: ' + result.transactionToken + '.'
+                    : 'Gateway response code: ' + (result == null ? null : result.responseCode) + '.')
+        );
+    }
+
+    // ------------------------------------------------------------------ Razorpay
+
+    /**
+     * Opens a Razorpay Order for this link and hands the page what Razorpay Checkout needs to open its
+     * payment window over this same page. Razorpay has no embedded card fields - the payer pays inside
+     * Razorpay's own window (cards, UPI, netbanking, wallets) - so this order stands in for the payment
+     * method token every other gateway's page mints.
+     *
+     * The amount and currency come from the link, never from the browser, and the order carries the link's
+     * own name as its receipt so confirmRazorpayPayment can prove a payment belongs to THIS link.
+     */
+    @AuraEnabled
+    public static PayForceRazorpayAdapter.OrderResult prepareRazorpayCheckout(String linkToken) {
+        PayForceRazorpayAdapter.OrderResult rejected = new PayForceRazorpayAdapter.OrderResult();
+        rejected.success = false;
+
+        Payment_Link__c link = String.isBlank(linkToken) ? null : findLinkByToken(linkToken);
+        if (link == null) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            rejected.errorMessage = linkRejection;
+            return rejected;
+        }
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        if (amount == null || amount <= 0) {
+            rejected.errorMessage = 'This link has no amount to charge.';
+            return rejected;
+        }
+        try {
+            return PayForceGatewayService.createRazorpayOrder(
+                resolveMerchantId(link), amount, resolveCurrencyCode(link), link.Name
+            );
+        } catch (PayForceGatewayService.GatewayException e) {
+            rejected.errorMessage = e.getMessage();
+            return rejected;
+        }
+    }
+
+    /**
+     * Verifies and records a payment the payer has just made in Razorpay's window.
+     *
+     * What the browser sends - an order id, a payment id and a signature - proves nothing by itself: the
+     * server checks the signature, asks Razorpay what the order and payment really are, and compares both
+     * with what this link asks for (PayForceRazorpayAdapter.confirm). Only then is a Payment__c written.
+     *
+     * No PayForceAutoCapture.attempt: confirm takes the money itself when Razorpay only held it, so the
+     * payment is Captured by the time this records it - the same single-step shape as PayPal's.
+     */
+    @AuraEnabled
+    public static PayForceGatewayService.AuthResult confirmRazorpayPayment(
+        String linkToken, String razorpayOrderId, String razorpayPaymentId, String razorpaySignature, String payerName
+    ) {
+        if (String.isBlank(linkToken) || String.isBlank(razorpayOrderId) || String.isBlank(razorpayPaymentId)) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            return rejection(LINK_REJECTED_CODE, linkRejection);
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        String currencyCode = resolveCurrencyCode(link);
+
+        Gateway_Connection__c gateway = null;
+        PayForceGatewayService.AuthResult result = null;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+            result = PayForceGatewayService.confirmRazorpayPayment(
+                resolveMerchantId(link), razorpayOrderId, razorpayPaymentId, razorpaySignature,
+                amount, currencyCode, link.Name
+            );
+        } catch (PayForceGatewayService.GatewayException e) {
+            return rejection(GATEWAY_UNAVAILABLE_CODE, e.getMessage());
+        }
+
+        // A request that never matched a real payment of this link (a bad signature, another order's
+        // payment, an unreachable Razorpay) is answered but not recorded: there is nothing to put on a
+        // Payment__c, and a Failed row per forged request would only be noise. A payment Razorpay itself
+        // refused DOES carry its id, and is recorded Failed.
+        if (result != null && result.success != true && String.isBlank(result.transactionToken)) {
+            return result;
+        }
+        persistRazorpayPayment(link, gateway, amount, currencyCode, result, payerName);
+        return result;
+    }
+
+    /**
+     * Writes the outcome of a Razorpay payment: Captured on acceptance, with the method the payer really
+     * used (card, UPI, netbanking, wallet) - Razorpay only says once the payment exists - or Failed with
+     * Razorpay's reason. Mirrors persistPayPalPayment: the link is spent and the request moved to Paid.
+     */
+    private static void persistRazorpayPayment(
+        Payment_Link__c link, Gateway_Connection__c gateway, Decimal amount, String currencyCode,
+        PayForceGatewayService.AuthResult result, String payerName
+    ) {
+        Boolean accepted = (result != null && result.success == true);
+
+        Payment__c payment = new Payment__c(
+            Status__c = accepted ? PAYMENT_STATUS_CAPTURED : PAYMENT_STATUS_FAILED,
+            Capture_Type__c = CAPTURE_TYPE_AUTO,
+            Amount__c = amount,
+            Merchant__c = resolveMerchantId(link),
+            Gateway_Connection__c = (gateway == null) ? null : gateway.Id,
+            Initiation_Channel__c = INITIATION_CHANNEL_PAYMENT_LINK,
+            Payment_Method_Type__c = resolveMethodType(result == null ? null : result.paymentMethodLabel),
+            Processed_Date__c = System.now(),
+            Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK,
+            Payment_Link__c = link.Id
+        );
+        if (isSupportedPaymentCurrency(currencyCode)) {
+            payment.Currency__c = currencyCode;
+        }
+        String normalizedPayerName = String.isBlank(payerName) ? null : payerName.trim();
+        if (normalizedPayerName != null) {
+            payment.Payer_Name__c = truncate(normalizedPayerName, PAYER_NAME_MAX_LENGTH);
+        }
+        if (link.Payment_Request__r != null) {
+            payment.Related_Record_Id__c = link.Payment_Request__r.Related_Record_Id__c;
+        }
+        if (accepted) {
+            payment.Gateway_Transaction_Token__c = truncate(result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
+        } else {
+            payment.Gateway_Transaction_Token__c = truncate(result == null ? null : result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
+            payment.Gateway_Response_Code__c = truncate(result == null ? null : result.responseCode, RESPONSE_CODE_MAX_LENGTH);
+            payment.Gateway_Error_Message__c = truncate(result == null ? null : result.errorMessage, ERROR_MESSAGE_MAX_LENGTH);
+        }
+
+        try {
+            insert payment;
+            result.paymentId = payment.Id;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'Could not record the Razorpay payment for link ' + link.Id + ' - ' + e.getTypeName() + ': ' + e.getMessage()
+            );
+        }
+
+        if (accepted && payment.Id != null) {
+            try {
+                PayForceSettlementHandler.handle(new List<PayForce_Settlement__e>{
+                    new PayForce_Settlement__e(Payment_Link_Id__c = link.Id, Payment_Id__c = payment.Id)
+                });
+            } catch (Exception e) {
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'Could not settle payment link ' + link.Id + ' directly: ' + e.getTypeName() + ': ' + e.getMessage() +
+                        ' The payment is recorded; the link use count and request status are not.'
+                );
+            }
+        }
+
+        PayForceAuditLogger.log(
+            AUDIT_EVENT_PAYMENT_PROCESSED,
+            payment.Id,
+            PAYMENT_OBJECT_API_NAME,
+            (accepted ? 'Razorpay payment captured: ' : 'Razorpay payment failed: ') + currencyCode + ' ' +
+                String.valueOf(amount) + ' on payment link ' + link.Name + ' through ' +
+                ((gateway == null) ? 'unknown gateway' : gateway.Name) + '. ' +
+                (accepted
+                    ? 'Gateway transaction token: ' + result.transactionToken + '.'
+                    : 'Gateway response code: ' + (result == null ? null : result.responseCode) + '.')
+        );
     }
 
     // ------------------------------------------------------------------ hosted checkout
@@ -577,8 +1255,581 @@ public without sharing class PayForceCheckoutController {
             }
         }
 
+        PayForceAutoCapture.attempt(gateway, result);
         persistOutcome(link, gateway, amount, resolveCurrencyCode(link), result, settled);
         return result;
+    }
+
+    // ------------------------------------------------------------------ on-page payment
+
+    /**
+     * Mints what the page needs to collect a card IN OUR OWN LAYOUT rather than at Stripe's.
+     *
+     * Identical to PayForceCheckoutControllerGuest.preparePayment in everything but the audience it
+     * serves, because the two checkouts are meant to be the same page. Returns the merchant's
+     * publishable key and a client secret for a fresh manual-capture PaymentIntent; Stripe Elements
+     * mounts against those inside our own card, and the payer's card number goes straight from their
+     * browser to Stripe without passing through Apex.
+     *
+     * NOT cacheable, deliberately. A client secret authorises confirming one specific payment, and
+     * caching one would hand a later visitor the previous payer's intent.
+     */
+    @AuraEnabled
+    public static PayForceStripeAdapter.IntentResult preparePayment(String linkToken, String instalments) {
+        // Every caller before Auto Pay EMI existed. Unchanged behaviour.
+        return preparePaymentCore(linkToken, instalments, false);
+    }
+
+    /**
+     * As preparePayment above, for a payer who may ask to save the card for future instalments.
+     *
+     * A separate method rather than an overload of preparePayment - Salesforce refuses to deploy
+     * two @AuraEnabled methods of the same name, so the original stays untouched and callers who
+     * do not know about Auto Pay EMI keep calling exactly what they always called.
+     *
+     * @param autoPayEmi true when the payer has ticked "Automatically pay my remaining EMI
+     *        instalments" for the payment they are about to make. Only changes anything when the
+     *        request actually has an EMI plan - it is silently ignored otherwise, the same as a
+     *        non-EMI link ignores an instalment selection today.
+     */
+    @AuraEnabled
+    public static PayForceStripeAdapter.IntentResult preparePaymentWithAutoPay(
+        String linkToken, String instalments, Boolean autoPayEmi
+    ) {
+        return preparePaymentCore(linkToken, instalments, autoPayEmi);
+    }
+
+    private static PayForceStripeAdapter.IntentResult preparePaymentCore(
+        String linkToken, String instalments, Boolean autoPayEmi
+    ) {
+        PayForceStripeAdapter.IntentResult rejected = new PayForceStripeAdapter.IntentResult();
+
+        if (String.isBlank(linkToken)) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            rejected.errorMessage = linkRejection;
+            return rejected;
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        Decimal selected = amountForInstalments(link, parseInstalments(instalments));
+        if (selected != null) {
+            amount = selected;
+        }
+        if (amount == null || amount <= 0) {
+            rejected.errorMessage = 'This link has no amount to charge.';
+            return rejected;
+        }
+
+        Gateway_Connection__c gateway;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+        } catch (PayForceGatewayService.GatewayException e) {
+            rejected.errorMessage = e.getMessage();
+            return rejected;
+        }
+        if (String.isBlank(gateway.Publishable_Key__c)) {
+            // A setup gap an admin can close, and not a secret: it says a PUBLIC key is missing.
+            rejected.errorMessage =
+                'This merchant has no publishable key configured, so the payment form cannot be shown.';
+            return rejected;
+        }
+
+        /*
+         * The idempotency key is scoped to the link AND the instalment selection, not the link
+         * alone. PayForceStripeAdapter.createPaymentIntent folds amount into the key too, and an
+         * EMI plan's instalments are routinely the same amount as each other, so scoping by
+         * link+amount made paying instalment 2 look, to Stripe, like a retried request for the
+         * intent already created (and already confirmed) for instalment 1. Stripe correctly
+         * returned that same old intent rather than minting a new one, and confirming an
+         * already-confirmed intent against a fresh card is exactly what produces a bare "A
+         * processing error occurred" with nothing recorded on our side - the failure happens in
+         * the browser, against Stripe, before Apex is ever called again. An ordinary
+         * (non-instalment) link has nothing to disambiguate and keeps the link-only scope,
+         * unchanged from before.
+         */
+        String idempotencyScope = String.isBlank(instalments) ? linkToken : (linkToken + ':' + instalments);
+
+        /*
+         * Only an EMI plan has a "next instalment" for PayForceEmiCalculator to auto-charge; ticking
+         * the box on an ordinary link would ask Stripe to save a card nothing will ever reuse.
+         */
+        Boolean isEmiPlan = link.Payment_Request__r != null
+            && link.Payment_Request__r.EMI_Months__c != null && link.Payment_Request__r.EMI_Months__c > 0;
+        if (autoPayEmi == true && isEmiPlan) {
+            return PayForceStripeAdapter.createPaymentIntent(
+                gateway.Named_Credential_API_Name__c, amount, resolveCurrencyCode(link),
+                describeFor(link), linkToken, gateway.Publishable_Key__c, idempotencyScope,
+                true, link.Payment_Request__r.Stripe_Customer_Id__c, UserInfo.getUserEmail()
+            );
+        }
+        return PayForceStripeAdapter.createPaymentIntent(
+            gateway.Named_Credential_API_Name__c, amount, resolveCurrencyCode(link),
+            describeFor(link), linkToken, gateway.Publishable_Key__c, idempotencyScope
+        );
+    }
+
+    /**
+     * Mints what the page needs to collect a US bank account (ACH Direct Debit) IN OUR OWN LAYOUT,
+     * exactly as preparePayment does for a card - see that method's header for the shared reasoning
+     * on why the page can look like ours while everything Stripe collects stays on Stripe's origin.
+     *
+     * A separate method rather than a parameter on preparePayment - Salesforce refuses two
+     * @AuraEnabled methods of the same name, the same reason preparePaymentWithAutoPay is separate.
+     * This is only ever called after the payer has already picked the "ACH" chip on the checkout
+     * page, so there is nothing for the two methods to compete over.
+     */
+    @AuraEnabled
+    public static PayForceStripeAdapter.IntentResult prepareBankPayment(String linkToken, String instalments) {
+        PayForceStripeAdapter.IntentResult rejected = new PayForceStripeAdapter.IntentResult();
+
+        if (String.isBlank(linkToken)) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            rejected.errorMessage = linkRejection;
+            return rejected;
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        Decimal selected = amountForInstalments(link, parseInstalments(instalments));
+        if (selected != null) {
+            amount = selected;
+        }
+        if (amount == null || amount <= 0) {
+            rejected.errorMessage = 'This link has no amount to charge.';
+            return rejected;
+        }
+
+        Gateway_Connection__c gateway;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+        } catch (PayForceGatewayService.GatewayException e) {
+            rejected.errorMessage = e.getMessage();
+            return rejected;
+        }
+        if (String.isBlank(gateway.Publishable_Key__c)) {
+            rejected.errorMessage =
+                'This merchant has no publishable key configured, so the payment form cannot be shown.';
+            return rejected;
+        }
+
+        // Same rule as preparePaymentCore's idempotencyScope - see its own comment on why.
+        String idempotencyScope = String.isBlank(instalments) ? linkToken : (linkToken + ':' + instalments);
+        return PayForceStripeAdapter.createBankPaymentIntent(
+            gateway.Named_Credential_API_Name__c, amount, resolveCurrencyCode(link),
+            describeFor(link), linkToken, gateway.Publishable_Key__c, idempotencyScope
+        );
+    }
+
+    /**
+     * Mints what the page needs to collect a UPI payment IN OUR OWN LAYOUT - the UPI sibling of
+     * prepareBankPayment above, same reasoning throughout.
+     *
+     * UPI only ever settles in rupees, so this refuses a link whose own currency is not INR even if
+     * the payer somehow reaches this call (the UPI chip is already hidden client-side for any other
+     * currency - see enabledMethodsFor) - the same defence-in-depth posture the rest of this
+     * controller takes wherever a chip's absence is also enforced server-side.
+     */
+    @AuraEnabled
+    public static PayForceStripeAdapter.IntentResult prepareUpiPayment(String linkToken, String instalments) {
+        PayForceStripeAdapter.IntentResult rejected = new PayForceStripeAdapter.IntentResult();
+
+        if (String.isBlank(linkToken)) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            rejected.errorMessage = INVALID_LINK_MESSAGE;
+            return rejected;
+        }
+        String linkRejection = invalidReasonFor(link);
+        if (linkRejection != null) {
+            rejected.errorMessage = linkRejection;
+            return rejected;
+        }
+        String currencyCode = resolveCurrencyCode(link);
+        if (!'INR'.equalsIgnoreCase(currencyCode)) {
+            rejected.errorMessage = 'UPI is only available for payments in INR.';
+            return rejected;
+        }
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+        Decimal selected = amountForInstalments(link, parseInstalments(instalments));
+        if (selected != null) {
+            amount = selected;
+        }
+        if (amount == null || amount <= 0) {
+            rejected.errorMessage = 'This link has no amount to charge.';
+            return rejected;
+        }
+
+        Gateway_Connection__c gateway;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+        } catch (PayForceGatewayService.GatewayException e) {
+            rejected.errorMessage = e.getMessage();
+            return rejected;
+        }
+        if (String.isBlank(gateway.Publishable_Key__c)) {
+            rejected.errorMessage =
+                'This merchant has no publishable key configured, so the payment form cannot be shown.';
+            return rejected;
+        }
+
+        String idempotencyScope = String.isBlank(instalments) ? linkToken : (linkToken + ':' + instalments);
+        return PayForceStripeAdapter.createUpiPaymentIntent(
+            gateway.Named_Credential_API_Name__c, amount, currencyCode,
+            describeFor(link), linkToken, gateway.Publishable_Key__c, idempotencyScope
+        );
+    }
+
+    /**
+     * Records a payment the PAGE says it confirmed, after asking Stripe what actually happened.
+     *
+     * The page is not trusted with the outcome: an intent that is not authorised, or whose metadata
+     * names a different link, is refused and nothing is written.
+     */
+    @AuraEnabled
+    public static PayForceGatewayService.AuthResult confirmPayment(
+        String linkToken, String intentId, String instalments, String payerName, String methodType
+    ) {
+        // Every caller before Auto Pay EMI existed. Unchanged behaviour.
+        return confirmPaymentSafely(linkToken, intentId, instalments, payerName, methodType, false);
+    }
+
+    /**
+     * As confirmPayment above, for a payer who may have asked to save the card for future
+     * instalments.
+     *
+     * A separate method rather than an overload of confirmPayment - Salesforce refuses to deploy
+     * two @AuraEnabled methods of the same name, so the original stays untouched and callers who
+     * do not know about Auto Pay EMI keep calling exactly what they always called.
+     *
+     * @param autoPayEmi true when the payer ticked "Automatically pay my remaining EMI instalments"
+     *        on this checkout. Only ever has an effect when this payment settles at least one EMI
+     *        instalment and leaves at least one more unpaid - see enableAutoPayEmiIfRequested.
+     */
+    @AuraEnabled
+    public static PayForceGatewayService.AuthResult confirmPaymentWithAutoPay(
+        String linkToken, String intentId, String instalments, String payerName, String methodType,
+        Boolean autoPayEmi
+    ) {
+        return confirmPaymentSafely(linkToken, intentId, instalments, payerName, methodType, autoPayEmi);
+    }
+
+    /*
+     * NOTHING IN HERE MAY THROW.
+     *
+     * By the time this runs the gateway has already authorised the card - the money is held. An
+     * exception escaping to the LWC becomes "A processing error occurred", which tells the payer
+     * nothing, tells us nothing, and leaves an authorisation at the gateway with no record of it in
+     * Salesforce. That happened: an intent reached requires_capture while this method threw and
+     * wrote nothing.
+     *
+     * Every failure is caught below and reported as a failed AuthResult carrying its own reason, so
+     * the page can say something true and the cause is in the debug log rather than lost.
+     *
+     * payerName is the Customer or Name on Card field the payer typed - never validated, never
+     * shown back to anyone but an internal operator on the transaction list, and blank is a
+     * completely ordinary value: nothing requires a payer to type a name at all.
+     *
+     * methodType is which chip - Credit Card, Debit Card, ACH, Apple Pay - was selected when they
+     * paid. Every field collected here is a card regardless of the chip (this flow only ever mounts
+     * Stripe's card Elements), so this is a display label the payer chose, not an instruction about
+     * how to process the charge - resolveMethodType inside persistOutcome checks it against the
+     * picklist's own values before it is ever written.
+     */
+    private static PayForceGatewayService.AuthResult confirmPaymentSafely(
+        String linkToken, String intentId, String instalments, String payerName, String methodType,
+        Boolean autoPayEmi
+    ) {
+        try {
+            return confirmPaymentInner(linkToken, intentId, instalments, payerName, methodType, autoPayEmi);
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'PayForceCheckoutController.confirmPayment failed AFTER the gateway authorised intent ' + intentId +
+                    ' - ' + e.getTypeName() + ': ' + e.getMessage() + ' at ' + e.getStackTraceString()
+            );
+            return rejection(
+                LINK_REJECTED_CODE,
+                'The payment was authorised but could not be recorded. Please contact the merchant ' +
+                    'with reference ' + intentId + ' rather than paying again.'
+            );
+        }
+    }
+
+    /** The body of confirmPayment. Separated so the wrapper above can catch everything it raises. */
+    private static PayForceGatewayService.AuthResult confirmPaymentInner(
+        String linkToken, String intentId, String instalments, String payerName, String methodType,
+        Boolean autoPayEmi
+    ) {
+        if (String.isBlank(linkToken) || String.isBlank(intentId)) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+        Payment_Link__c link = findLinkByToken(linkToken);
+        if (link == null) {
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+
+        Gateway_Connection__c gateway;
+        try {
+            gateway = PayForceGatewayService.resolveActiveGateway(resolveMerchantId(link));
+        } catch (PayForceGatewayService.GatewayException e) {
+            return rejection(GATEWAY_UNAVAILABLE_CODE, e.getMessage());
+        }
+
+        PayForceStripeAdapter.IntentResult intent =
+            PayForceStripeAdapter.retrievePaymentIntent(gateway.Named_Credential_API_Name__c, intentId);
+
+        if (!intent.success) {
+            /*
+             * ACH microdeposit verification, and the one shape of "not yet successful" this method
+             * does not reject outright - see pendingVerification's own header. Every other case
+             * below it is a genuine failure: a declined method, an expired intent, or (with a
+             * mismatched linkReference) somebody replaying an id that is not theirs.
+             */
+            if ('requires_action'.equals(intent.status) && 'verify_with_microdeposits'.equals(intent.nextActionType)
+                    && linkToken.equals(intent.linkReference) && String.isNotBlank(intent.hostedVerificationUrl)) {
+                return pendingVerification(link, gateway, intent, payerName, methodType);
+            }
+            return rejection(LINK_REJECTED_CODE,
+                String.isBlank(intent.errorMessage) ? INVALID_LINK_MESSAGE : intent.errorMessage);
+        }
+        if (!linkToken.equals(intent.linkReference)) {
+            // A real intent, but raised for a different payment. Somebody replaying an id.
+            return rejection(LINK_REJECTED_CODE, INVALID_LINK_MESSAGE);
+        }
+
+        PayForceGatewayService.AuthResult result = new PayForceGatewayService.AuthResult();
+        result.success = true;
+        result.transactionToken = intent.intentId;
+        result.responseCode = intent.status;
+
+        Decimal amount = (link.Payment_Request__r == null) ? null : link.Payment_Request__r.Amount__c;
+
+        /*
+         * Reconciled against the money Stripe says it took rather than the page's word. If the claim
+         * and the charge disagree the payment is still recorded, because it happened, but nothing is
+         * marked settled - the honest answer to "which ones did this pay" is then unknown.
+         */
+        List<Integer> claimed = parseInstalments(instalments);
+        Decimal selected = amountForInstalments(link, claimed);
+        List<Integer> settled = null;
+        if (selected != null) {
+            amount = selected;
+            Decimal charged = (intent.amount == null)
+                ? null
+                : (intent.amount / 100).setScale(2, System.RoundingMode.HALF_UP);
+            if (charged == null || charged == selected) {
+                settled = claimed;
+            } else {
+                amount = charged;
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'PayForceCheckoutController.confirmPayment: instalments claimed ' + instalments +
+                        ' are worth ' + selected + ' but Stripe charged ' + charged +
+                        ' - the payment is recorded and no instalment is marked settled.'
+                );
+            }
+        }
+
+        PayForceAutoCapture.attempt(gateway, result);
+        persistOutcome(link, gateway, amount, resolveCurrencyCode(link), result, settled, payerName, methodType);
+        if (autoPayEmi == true) {
+            // Best-effort, same as the settlement call above: an opt-in enhancement must never put
+            // the payment itself at risk. See the method header for what it actually checks.
+            try {
+                enableAutoPayEmiIfRequested(link, intent, settled);
+            } catch (Exception e) {
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'Could not turn on Auto Pay EMI for request ' + link.Payment_Request__c +
+                        ' - ' + e.getTypeName() + ': ' + e.getMessage()
+                );
+            }
+        }
+        return result;
+    }
+
+    /**
+     * The ACH microdeposit-verification case: Stripe has accepted the bank account but the payer
+     * must confirm ownership of it before anything can be captured - see
+     * PayForceStripeAdapter.createBankPaymentIntent's header on verification_method for why this is
+     * the ordinary path for this method, not an edge case.
+     *
+     * Records a Payment__c in Pending, unlike every other outcome persistOutcome writes: nothing has
+     * been authorised or held, so Authorized would be a lie, and nothing was declined, so Failed
+     * would be too. The link is deliberately NOT spent here and the request is NOT marked Paid -
+     * there is nothing yet to be sure happened, and a payer who never finishes verification must not
+     * have spent their link on nothing. PayForceWebhookEventHandler settles it, the one time
+     * settlement does not happen synchronously at checkout, once payment_intent.succeeded actually
+     * arrives days later and finds this row by its Gateway_Transaction_Token__c.
+     *
+     * IDEMPOTENT ON Gateway_Transaction_Token__c
+     *   A payer can reach this method more than once for the SAME intent - a second "Pay securely"
+     *   press while it still sits at requires_action, a page the payer never left after entering the
+     *   verification code the first time, confirmUsBankAccountPayment's own client-side retry after
+     *   the 15-second timeout race. Without this check each call inserted a fresh Payment__c, leaving
+     *   several rows for one real payment attempt, most of them abandoned. An existing Pending row
+     *   for this exact intent and link is updated in place instead of duplicated; once a row has
+     *   moved past Pending (the webhook already resolved it, Captured or Failed) it is left alone -
+     *   the payer's browser calling back in late must never overwrite an outcome Stripe already
+     *   reported.
+     */
+    private static PayForceGatewayService.AuthResult pendingVerification(
+        Payment_Link__c link, Gateway_Connection__c gateway, PayForceStripeAdapter.IntentResult intent,
+        String payerName, String methodType
+    ) {
+        PayForceGatewayService.AuthResult result = new PayForceGatewayService.AuthResult();
+        result.success = true;
+        result.transactionToken = intent.intentId;
+        result.responseCode = intent.status;
+        result.redirectUrl = intent.hostedVerificationUrl;
+
+        String token = truncate(intent.intentId, TRANSACTION_TOKEN_MAX_LENGTH);
+        Payment__c payment;
+        List<Payment__c> existing = [
+            SELECT Id, Status__c
+            FROM Payment__c
+            WHERE Gateway_Transaction_Token__c = :token AND Payment_Link__c = :link.Id
+            LIMIT 1
+        ];
+        if (!existing.isEmpty()) {
+            if (!PAYMENT_STATUS_PENDING.equals(existing[0].Status__c)) {
+                // Already resolved by the webhook - report that outcome's id, touch nothing.
+                result.paymentId = existing[0].Id;
+                return result;
+            }
+            payment = new Payment__c(Id = existing[0].Id);
+        } else {
+            payment = new Payment__c(
+                Payment_Link__c = link.Id,
+                Gateway_Transaction_Token__c = token
+            );
+        }
+        payment.Status__c = PAYMENT_STATUS_PENDING;
+        payment.Capture_Type__c = CAPTURE_TYPE_AUTO;
+        payment.Amount__c = (intent.amount == null) ? null : (intent.amount / 100).setScale(2, System.RoundingMode.HALF_UP);
+        payment.Merchant__c = resolveMerchantId(link);
+        payment.Gateway_Connection__c = (gateway == null) ? null : gateway.Id;
+        payment.Initiation_Channel__c = INITIATION_CHANNEL_PAYMENT_LINK;
+        payment.Payment_Method_Type__c = resolveMethodType(methodType);
+        payment.Processed_Date__c = System.now();
+        payment.Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK;
+        // Stripe reports currency in lower case; the picklist's own values (and isSupportedPaymentCurrency's
+        // check against them) are upper case - same normalisation resolveCurrencyCode does elsewhere.
+        String currencyCode = String.isBlank(intent.currencyCode) ? null : intent.currencyCode.trim().toUpperCase();
+        if (isSupportedPaymentCurrency(currencyCode)) {
+            payment.Currency__c = currencyCode;
+        }
+        String normalizedPayerName = String.isBlank(payerName) ? null : payerName.trim();
+        if (normalizedPayerName != null) {
+            payment.Payer_Name__c = truncate(normalizedPayerName, PAYER_NAME_MAX_LENGTH);
+        }
+        if (link.Payment_Request__r != null) {
+            payment.Related_Record_Id__c = link.Payment_Request__r.Related_Record_Id__c;
+        }
+
+        try {
+            upsert payment;
+            result.paymentId = payment.Id;
+        } catch (Exception e) {
+            System.debug(
+                LoggingLevel.ERROR,
+                'Could not record pending ACH verification for link ' + link.Id + ' - ' +
+                    e.getTypeName() + ': ' + e.getMessage()
+            );
+        }
+        return result;
+    }
+
+    /**
+     * Saves the card this payment just confirmed so PayForceEmiAutoChargeBatch can charge the rest
+     * of the plan on its own, one month at a time.
+     *
+     * Silently does nothing - not an error - when there is no card to save (intent.paymentMethodId
+     * blank, e.g. a wallet Stripe did not attach one for), no EMI plan on this request, this payment
+     * did not actually settle an instalment (settled null/empty - an amount mismatch, or an ordinary
+     * non-EMI payment), or the plan the payer just paid was already the last instalment - there is
+     * nothing left to auto-charge.
+     */
+    private static void enableAutoPayEmiIfRequested(
+        Payment_Link__c link, PayForceStripeAdapter.IntentResult intent, List<Integer> settled
+    ) {
+        if (String.isBlank(intent.paymentMethodId) || settled == null || settled.isEmpty()
+                || link.Payment_Request__r == null || link.Payment_Request__r.EMI_Months__c == null
+                || link.Payment_Request__r.EMI_Months__c <= 0) {
+            return;
+        }
+        Payment_Request__c request = link.Payment_Request__r;
+        Set<Integer> paidBefore = PayForceEmiCalculator.parsePaid(request.EMI_Instalments_Paid__c);
+        Set<Integer> paidAfter = new Set<Integer>(paidBefore);
+        paidAfter.addAll(settled);
+        if (paidAfter.size() >= Integer.valueOf(request.EMI_Months__c)) {
+            // This payment finished the plan - nothing left for auto-pay to do.
+            return;
+        }
+
+        Database.update(
+            new Payment_Request__c(
+                Id = link.Payment_Request__c,
+                Auto_Pay_EMI__c = true,
+                Stripe_Customer_Id__c = truncate(intent.customerId, STRIPE_ID_MAX_LENGTH),
+                Stripe_Payment_Method_Id__c = truncate(intent.paymentMethodId, STRIPE_ID_MAX_LENGTH),
+                Next_Auto_Charge_Date__c = Date.today().addMonths(1),
+                Auto_Charge_Error__c = null
+            ),
+            AccessLevel.USER_MODE
+        );
+    }
+
+    /**
+     * The merchant's enabled payment methods, in the order the merchant arranged them.
+     *
+     * Read from the same Payment_Method__c rows the Config Hub preview reads, so neither side can
+     * show a method the other does not.
+     *
+     * UPI is filtered out here regardless of the merchant's own toggle unless this link's own
+     * currency is INR - UPI only ever settles in rupees, and a merchant who enabled it while mostly
+     * charging in USD would otherwise see it offered on every link, not just the ones it can work on.
+     */
+    private static List<String> enabledMethodsFor(Id merchantId, String currencyCode) {
+        List<String> out = new List<String>();
+        if (merchantId == null) {
+            return out;
+        }
+        Boolean upiEligible = 'INR'.equalsIgnoreCase(currencyCode);
+        for (Payment_Method__c method : [
+            SELECT Method_Type__c
+            FROM Payment_Method__c
+            WHERE Merchant__c = :merchantId AND Is_Enabled__c = TRUE AND Method_Type__c != NULL
+            ORDER BY Display_Order__c ASC NULLS LAST, Method_Type__c ASC
+            LIMIT 20
+        ]) {
+            if ('UPI'.equalsIgnoreCase(method.Method_Type__c) && !upiEligible) {
+                continue;
+            }
+            out.add(method.Method_Type__c);
+        }
+        return out;
     }
 
     /** What the payer sees as the line item on the Stripe page. */
@@ -608,7 +1859,8 @@ public without sharing class PayForceCheckoutController {
         String currencyCode,
         PayForceGatewayService.AuthResult result
     ) {
-        persistOutcome(link, gateway, amount, currencyCode, result, null);
+        // authorizePayment's raw payment-method-token flow never collects a name or a chip of its own.
+        persistOutcome(link, gateway, amount, currencyCode, result, null, null, null);
     }
 
     /**
@@ -624,21 +1876,71 @@ public without sharing class PayForceCheckoutController {
         PayForceGatewayService.AuthResult result,
         List<Integer> settledInstalments
     ) {
+        /*
+         * The hosted Stripe Checkout page (confirmCheckout) collects both the payer's name and the
+         * method chip on Stripe's own domain, not ours - this call site has neither to give, so both
+         * fall back to their defaults (no name; Credit Card).
+         */
+        persistOutcome(link, gateway, amount, currencyCode, result, settledInstalments, null, null);
+    }
+
+    /**
+     * @param payerName the Customer or Name on Card field the payer typed at checkout, or null when
+     *        the caller has no name to offer - authorizePayment's raw token flow, the hosted-checkout
+     *        flow, or a payer who left both fields blank. Never validated beyond a length truncation:
+     *        it is a display label for an internal operator, not an instruction, and is not sent to
+     *        the gateway from here.
+     * @param methodType the chip the payer had selected - Credit Card, Debit Card, ACH, Apple Pay -
+     *        or null when the caller has none to offer. Checked against the picklist's own values by
+     *        resolveMethodType before it is written; a caller with nothing usable gets Credit Card.
+     */
+    private static void persistOutcome(
+        Payment_Link__c link,
+        Gateway_Connection__c gateway,
+        Decimal amount,
+        String currencyCode,
+        PayForceGatewayService.AuthResult result,
+        List<Integer> settledInstalments,
+        String payerName,
+        String methodType
+    ) {
         Boolean authorized = (result != null && result.success == true);
+        /*
+         * Capture is automatic, so a confirmed payment normally comes back succeeded: the money is
+         * already taken and there is nothing left to capture. responseCode carries Stripe's own
+         * status. Anything else that succeeded - requires_capture from an intent raised before the
+         * switch, or a gateway that only holds - is still recorded as Authorized, and the webhook
+         * moves it to Captured when Stripe says so.
+         */
+        Boolean captured = authorized && GATEWAY_STATUS_TAKEN.contains(result.responseCode);
 
         Payment__c payment = new Payment__c(
-            Status__c = authorized ? PAYMENT_STATUS_AUTHORIZED : PAYMENT_STATUS_FAILED,
-            Capture_Type__c = CAPTURE_TYPE_MANUAL,
+            Status__c = captured ? PAYMENT_STATUS_CAPTURED
+                : (authorized ? PAYMENT_STATUS_AUTHORIZED : PAYMENT_STATUS_FAILED),
+            Capture_Type__c = captured ? CAPTURE_TYPE_AUTO : CAPTURE_TYPE_MANUAL,
             Amount__c = amount,
             Merchant__c = resolveMerchantId(link),
             Gateway_Connection__c = (gateway == null) ? null : gateway.Id,
             Initiation_Channel__c = INITIATION_CHANNEL_PAYMENT_LINK,
-            Payment_Method_Type__c = PAYMENT_METHOD_TYPE_CREDIT_CARD,
+            Payment_Method_Type__c = resolveMethodType(methodType),
             Processed_Date__c = System.now(),
-            Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK
+            Payment_Type__c = PAYMENT_TYPE_GENERATE_LINK,
+            /*
+             * Unconditional, and for every outcome including a failed one. This is the one field
+             * that finally makes a payment reachable from its link: Payment_Request__c.Payment__c
+             * only ever names the LAST payment to settle a request, so it is useless for an earlier
+             * instalment or a decline. The transaction list reads Payment_Link__r.CreatedBy.Name for
+             * "who generated this link" and Payment_Link__r.Payer_Account__r.Name as its fallback
+             * payer display - neither is reachable without this.
+             */
+            Payment_Link__c = link.Id
         );
         if (isSupportedPaymentCurrency(currencyCode)) {
             payment.Currency__c = currencyCode;
+        }
+        String normalizedPayerName = String.isBlank(payerName) ? null : payerName.trim();
+        if (normalizedPayerName != null) {
+            payment.Payer_Name__c = truncate(normalizedPayerName, PAYER_NAME_MAX_LENGTH);
         }
         /*
          * The record the link was raised from, carried down from the request onto the payment.
@@ -667,6 +1969,16 @@ public without sharing class PayForceCheckoutController {
         }
         if (authorized) {
             payment.Gateway_Transaction_Token__c = truncate(result.transactionToken, TRANSACTION_TOKEN_MAX_LENGTH);
+            /*
+             * Authorized rather than Captured means PayForceAutoCapture tried and could not - the
+             * card is still fine, only the automatic step failed. Recorded here rather than
+             * swallowed, so the transaction console shows an operator why this one needs the
+             * Capture button instead of leaving them to guess.
+             */
+            if (result != null && String.isNotBlank(result.autoCaptureError)) {
+                payment.Gateway_Response_Code__c = truncate('AUTO_CAPTURE_FAILED', RESPONSE_CODE_MAX_LENGTH);
+                payment.Gateway_Error_Message__c = truncate(result.autoCaptureError, ERROR_MESSAGE_MAX_LENGTH);
+            }
         } else {
             String failureCode = (result == null) ? null : result.responseCode;
             String failureMessage = (result == null) ? null : result.errorMessage;
@@ -674,51 +1986,86 @@ public without sharing class PayForceCheckoutController {
             payment.Gateway_Error_Message__c = truncate(failureMessage, ERROR_MESSAGE_MAX_LENGTH);
         }
 
+        /*
+         * The insert stands on its own, and the bookkeeping after it is allowed to fail.
+         *
+         * WHY THESE ARE TWO TRY BLOCKS AND NOT ONE
+         *   They were one, and the catch named DmlException. A Guest User has no Edit on
+         *   Payment_Link__c - the platform refuses to grant it - so the use-count update threw
+         *   System.NoAccessException, which that catch did not name. Uncaught, it rolled the whole
+         *   transaction back, INCLUDING the payment that had just been inserted. Stripe had taken
+         *   the authorisation and Salesforce recorded nothing at all: the one outcome a payment
+         *   system must never produce.
+         *
+         *   So the payment is committed first, and everything after it catches Exception rather
+         *   than DmlException. A missing permission now costs an un-incremented counter, which an
+         *   admin can see and fix, instead of a payment that vanished.
+         */
         try {
             insert payment;
-
-            if (authorized) {
-                Decimal used = (link.Use_Count__c == null) ? 0 : link.Use_Count__c;
-                update new Payment_Link__c(Id = link.Id, Use_Count__c = used + 1);
-
-                if (link.Payment_Request__c != null) {
-                    Payment_Request__c settled = new Payment_Request__c(
-                        Id = link.Payment_Request__c,
-                        Payment__c = payment.Id
-                    );
-                    /*
-                     * A plan is only Paid once every instalment is. Marking it Paid after the first
-                     * one would close a request the payer still owes money on, and close the
-                     * transactions row that is their record of owing it.
-                     */
-                    if (settledInstalments == null || settledInstalments.isEmpty()) {
-                        settled.Status__c = REQUEST_STATUS_PAID;
-                    } else {
-                        Set<Integer> paid = PayForceEmiCalculator.parsePaid(
-                            link.Payment_Request__r == null ? null : link.Payment_Request__r.EMI_Instalments_Paid__c
-                        );
-                        paid.addAll(settledInstalments);
-                        settled.EMI_Instalments_Paid__c = PayForceEmiCalculator.formatPaid(paid);
-
-                        Integer months = (link.Payment_Request__r == null ||
-                                link.Payment_Request__r.EMI_Months__c == null)
-                            ? 0
-                            : Integer.valueOf(link.Payment_Request__r.EMI_Months__c);
-                        if (months > 0 && paid.size() >= months) {
-                            settled.Status__c = REQUEST_STATUS_PAID;
-                        }
-                    }
-                    update settled;
-                }
-            }
-        } catch (DmlException e) {
+            // Lets a caller (the checkout page, building a receipt) find this row without a second
+            // query keyed on something less direct than the id DML itself just assigned.
+            result.paymentId = payment.Id;
+        } catch (Exception e) {
             System.debug(
                 LoggingLevel.ERROR,
-                'PayForceCheckoutController could not persist the authorisation outcome for payment link ' +
-                    link.Id +
-                    ' - ' +
-                    e.getMessage()
+                'Could not record the payment for link ' + link.Id + ' - ' + e.getTypeName() + ': ' + e.getMessage()
             );
+        }
+
+        /*
+         * The rest of the bookkeeping - spending the link, moving the request to Paid - is applied
+         * DIRECTLY and SYNCHRONOUSLY, in this same transaction, by calling
+         * PayForceSettlementHandler.handle() as a plain Apex method rather than publishing an event
+         * for it to pick up later.
+         *
+         * NOT EventBus.publish, on purpose. That is what the Guest flow still uses, because a Guest
+         * User can never be granted Edit on Payment_Link__c or Payment_Request__c - the licence
+         * refuses it outright - so publishing and letting the event's subscriber trigger apply the
+         * change under a different execution context is the only way a guest payment can spend its
+         * own link at all.
+         *
+         * A Community payer is not a Guest User. PayForce_Community_User already grants Edit on
+         * both objects (see that permission set's own comments), and calling the handler directly
+         * here was verified to work against this exact license and profile. Publishing the event
+         * instead was tried first, on the theory that one code path for both audiences was worth
+         * the indirection - but a real Community checkout left Use_Count__c at 0 and the request
+         * still "Sent" hours after a successful, recorded payment, while the identical update
+         * applied directly (or via a manually re-published event, synchronously flushed) always
+         * succeeded. Something about asynchronous platform event delivery for an authenticated
+         * Experience Cloud publisher in this org does not reliably happen - published() reporting
+         * isSuccess() true only means the event was queued, never that a subscriber ran it - and
+         * that undiagnosed unreliability is reason enough to not depend on it for an audience that
+         * has a working direct path.
+         *
+         * Reusing PayForceSettlementHandler.handle() rather than duplicating its rules keeps there
+         * being exactly one definition of "what a settlement does" - the Guest flow's async trigger
+         * and this direct call both end up running the identical method, just invoked two different
+         * ways for two audiences with two different levels of access to the objects it writes to.
+         *
+         * handle() already catches and logs its own DML failures via Database.update(.., false)
+         * rather than throwing, so a permission or validation problem here still cannot roll back
+         * the payment inserted above.
+         */
+        if (authorized && payment.Id != null) {
+            try {
+                PayForceSettlementHandler.handle(new List<PayForce_Settlement__e>{
+                    new PayForce_Settlement__e(
+                        Payment_Link_Id__c = link.Id,
+                        Payment_Id__c = payment.Id,
+                        Settled_Instalments__c = (settledInstalments == null || settledInstalments.isEmpty())
+                            ? null
+                            : String.join(settledInstalments, ',')
+                    )
+                });
+            } catch (Exception e) {
+                System.debug(
+                    LoggingLevel.ERROR,
+                    'Could not settle payment link ' + link.Id + ' directly: ' +
+                        e.getTypeName() + ': ' + e.getMessage() +
+                        ' The payment is recorded; the link use count and request status are not.'
+                );
+            }
         }
 
         // The detail carries the opaque gateway transaction token and the response code only. The
@@ -956,6 +2303,8 @@ public without sharing class PayForceCheckoutController {
                 Payment_Request__r.EMI_Monthly_Amount__c,
                 Payment_Request__r.EMI_Total_Payable__c,
                 Payment_Request__r.EMI_No_Cost__c,
+                Payment_Request__r.Auto_Pay_EMI__c,
+                Payment_Request__r.Stripe_Customer_Id__c,
                 Payment_Request__r.Status__c,
                 Payment_Request__r.Merchant__c,
                 Payment_Request__r.Merchant__r.Name,
@@ -1040,22 +2389,21 @@ public without sharing class PayForceCheckoutController {
             return null;
         }
 
-        List<Site_Configuration__c> configurations = [
-            SELECT
-                Id,
-                Merchant__c,
-                Background_Color__c,
-                Primary_Color__c,
-                Accent_Color__c,
-                Muted_Color__c,
-                Font_Family__c,
-                Checkout_Layout__c,
-                Is_Active__c
-            FROM Site_Configuration__c
-            WHERE Merchant__c = :merchantId AND Is_Active__c = TRUE
-            ORDER BY LastModifiedDate DESC
-            LIMIT 50
-        ];
+        /*
+         * Built from PayForceCheckoutDesign.selectClause() rather than written out here, so the
+         * fields this query fetches and the fields the builder reads cannot fall out of step. A
+         * hand-maintained column list is exactly how the preview and the checkout drifted apart.
+         *
+         * Dynamic, but not injectable: the clause is a compile-time constant from that class and
+         * merchantId is a bound Id variable.
+         */
+        List<Site_Configuration__c> configurations = Database.query(
+            'SELECT ' + PayForceCheckoutDesign.selectClause() +
+            ' FROM Site_Configuration__c' +
+            ' WHERE Merchant__c = :merchantId AND Is_Active__c = TRUE' +
+            ' ORDER BY LastModifiedDate DESC' +
+            ' LIMIT 50'
+        );
 
         if (configurations.isEmpty()) {
             return null;
@@ -1172,5 +2520,17 @@ public without sharing class PayForceCheckoutController {
             return null;
         }
         return (value.length() > maxLength) ? value.substring(0, maxLength) : value;
+    }
+
+    /**
+     * The method chip the payer had selected, or the Credit Card default when nothing usable
+     * arrived. Payment_Method_Type__c is a restricted picklist - an insert carrying a value outside
+     * its defined set is rejected outright, not silently coerced - so anything that is not one of
+     * the checkout surface's own four chip labels falls back here rather than reaching DML at all.
+     */
+    private static String resolveMethodType(String methodType) {
+        return (String.isNotBlank(methodType) && ALLOWED_METHOD_TYPES.contains(methodType))
+            ? methodType
+            : PAYMENT_METHOD_TYPE_CREDIT_CARD;
     }
 }

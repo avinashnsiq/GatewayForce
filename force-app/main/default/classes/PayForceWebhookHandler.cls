@@ -1,7 +1,7 @@
 /**
  * What a webhook route does with an event.
  *
- * The extension point that keeps PayForceWebhookRouter finished. A new kind of work is a class
+ * The extension point that keeps PayForceWebhookRouterGuest finished. A new kind of work is a class
  * implementing this and a Webhook_Route__mdt row naming it; the router resolves it by name and
  * never learns what it does. Most routes need no implementation at all - PayForceWebhookRecordWriter
  * covers "put these values on that object" entirely from configuration.

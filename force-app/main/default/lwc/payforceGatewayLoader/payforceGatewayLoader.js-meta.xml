@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>false</isExposed>
+    <masterLabel>GatewayForce Gateway Script Loader</masterLabel>
+    <description>Service module. Loads each gateway's on-page script once per page (Stripe.js, the PayPal SDK) and builds the appearance/style objects matching their hosted fields to the checkout's theme. Never exposed to Experience Builder: renders nothing.</description>
+</LightningComponentBundle>

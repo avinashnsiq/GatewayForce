@@ -14,7 +14,7 @@
  *   secret and is the stronger position anyway: it survives a leaked signing secret, and a replayed
  *   body resolves to the same immutable event it did the first time.
  *
- *   This is the same reasoning PayForceWebhookResource already runs on. It is written out again
+ *   This is the same reasoning PayForceWebhookResourceGuest already runs on. It is written out again
  *   here rather than referenced because the two are deliberately independent - that endpoint is
  *   live and this one must be able to change without touching it.
  *

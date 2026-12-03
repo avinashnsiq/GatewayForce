@@ -1,1 +1,25 @@
 @import 'c/payforceStyles';
+
+/* ---------------- clickable rows ---------------- */
+
+/* Hover feedback already comes from table.pf-table tbody tr:hover td in the shared stylesheet;
+   this just adds the pointer and a visible focus ring for the role="button" contract. */
+.pf-row-clickable {
+    cursor: pointer;
+}
+.pf-row-clickable:focus-visible {
+    outline: 2px solid var(--pf-accent);
+    outline-offset: -2px;
+}
+
+/* View and Capture side by side in the row's last cell. */
+.pf-row-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+/*
+ * The detail dialog itself now lives in c/payforceTransactionDetail, shared with
+ * payforceMyPayments - see that component's CSS for the native <dialog> styling.
+ */

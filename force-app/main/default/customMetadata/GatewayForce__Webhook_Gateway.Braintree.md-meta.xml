@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <label>Braintree</label>
+    <protected>false</protected>
+    <values>
+        <field>Gateway_Key__c</field>
+        <value xsi:type="xsd:string">braintree</value>
+    </values>
+    <values>
+        <field>Is_Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Verifier_Class__c</field>
+        <value xsi:type="xsd:string">PayForceBraintreeWebhookVerifier</value>
+    </values>
+    <values>
+        <field>Event_Id_Path__c</field>
+        <value xsi:type="xsd:string">notificationId</value>
+    </values>
+    <values>
+        <field>Event_Type_Path__c</field>
+        <value xsi:type="xsd:string">eventType</value>
+    </values>
+    <values>
+        <field>Data_Path__c</field>
+        <value xsi:type="xsd:string">transaction</value>
+    </values>
+    <values>
+        <field>Merchant_Path__c</field>
+        <value xsi:type="xsd:string">merchantId</value>
+    </values>
+</CustomMetadata>

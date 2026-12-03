@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>true</isExposed>
+    <masterLabel>GatewayForce Guest Checkout</masterLabel>
+    <description>The checkout page for anonymous payers. Identical to the Community checkout to look at; it talks to PayForceCheckoutControllerGuest, which serves Guest-audience links only, and it never redirects anyone to a login.</description>
+    <targets>
+        <target>lightning__AppPage</target>
+        <target>lightning__Tab</target>
+        <target>lightningCommunity__Page</target>
+        <target>lightningCommunity__Default</target>
+    </targets>
+    <targetConfigs>
+        <!--
+            The Experience Cloud placement. This page is Public, so unlike the Community checkout
+            the token normally arrives in the URL and needs no binding at all - payforceLinkLanding
+            forwards it as `t`. The design attribute is kept so an admin can pin a fixed token to a
+            page for previewing, and so the property can be bound to a URL parameter if the page is
+            ever re-addressed.
+
+            recordId is deliberately not exposed. It is never used to resolve a checkout:
+            PayForceCheckoutControllerGuest accepts no record Id from the client.
+        -->
+        <targetConfig targets="lightningCommunity__Default">
+            <property
+                name="linkToken"
+                type="String"
+                label="Payment Link Token"
+                description="The opaque token from Payment_Link__c.Link_Token__c. Leave blank on the guest checkout page - the token arrives in the URL. The token is the credential for the whole page; no card number is ever collected or transmitted by this component."
+            />
+        </targetConfig>
+        <!--
+            The internal placement, for previewing a real guest checkout from inside the GatewayForce
+            app without standing up an Experience site.
+        -->
+        <targetConfig targets="lightning__AppPage">
+            <property
+                name="linkToken"
+                type="String"
+                label="Payment Link Token"
+                description="A Guest-audience Payment_Link__c.Link_Token__c to preview. Leave blank to show the invalid-link state."
+            />
+        </targetConfig>
+    </targetConfigs>
+</LightningComponentBundle>

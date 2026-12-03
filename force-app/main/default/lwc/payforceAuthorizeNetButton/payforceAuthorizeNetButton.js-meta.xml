@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>false</isExposed>
+    <masterLabel>GatewayForce Authorize.Net Button</masterLabel>
+    <description>Hosts the inline Authorize.Net card fields (Accept.js, in a same-origin frame) and tokenises them when the checkout's Pay button is pressed. Not exposed to Experience Builder; only payforceCheckoutSurface places it.</description>
+</LightningComponentBundle>

@@ -1,0 +1,18 @@
+<template>
+    <!--
+        The card fields, inline. The frame's own document holds the three inputs and Accept.js - see
+        this component's header and the PayForceAcceptJsFields resource for why they are not LWC
+        inputs. Its height follows what the frame reports rather than being fixed, because the form's
+        font size is the merchant's to set.
+    -->
+    <template lwc:if={bridgeUrl}>
+        <iframe
+            src={bridgeUrl}
+            title="Card details"
+            class="pf-acceptjs-frame"
+            style={frameStyle}
+            scrolling="no"
+            onload={handleFrameLoad}
+        ></iframe>
+    </template>
+</template>

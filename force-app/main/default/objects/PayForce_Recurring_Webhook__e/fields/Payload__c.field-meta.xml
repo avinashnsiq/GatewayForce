@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Payload__c</fullName>
+    <label>Payload</label>
+    <description>The full verified event as Stripe returned it - kept for the ledger, and re-parsed by the handler for the same data.object every apply method already read inline.</description>
+    <externalId>false</externalId>
+    <isNameField>false</isNameField>
+    <length>131072</length>
+    <type>LongTextArea</type>
+    <visibleLines>3</visibleLines>
+</CustomField>

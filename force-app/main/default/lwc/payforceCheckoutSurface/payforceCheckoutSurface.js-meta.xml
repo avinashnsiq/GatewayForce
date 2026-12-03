@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>false</isExposed>
+    <masterLabel>GatewayForce Checkout Surface</masterLabel>
+    <description>The checkout, drawn once. Used by the Community checkout, the Guest checkout and the Config Hub's Live Portal preview, so the three cannot drift apart. Not exposed to Experience Builder: it is composed by those pages, never dropped on one directly.</description>
+</LightningComponentBundle>

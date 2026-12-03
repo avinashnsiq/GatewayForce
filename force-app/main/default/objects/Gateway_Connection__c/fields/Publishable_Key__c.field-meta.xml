@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Publishable_Key__c</fullName>
+    <label>Publishable Key</label>
+    <description>The gateway's publishable key (Stripe pk_test_/pk_live_). Sent to the payer's browser so Stripe.js can mount the card fields on our own checkout page. This is the PUBLIC half of the key pair and is safe to expose; the secret key stays in the Named Credential and never leaves Apex.</description>
+    <inlineHelpText>Stripe Dashboard, Developers, API keys: the Publishable key (pk_...). Not the secret key.</inlineHelpText>
+    <externalId>false</externalId>
+    <length>255</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

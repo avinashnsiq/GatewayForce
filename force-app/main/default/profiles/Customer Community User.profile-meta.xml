@@ -273,11 +273,11 @@
         <enabled>false</enabled>
     </classAccesses>
     <classAccesses>
-        <apexClass>PayForceWebhookResource</apexClass>
+        <apexClass>PayForceWebhookResourceGuest</apexClass>
         <enabled>false</enabled>
     </classAccesses>
     <classAccesses>
-        <apexClass>PayForceWebhookResourceTest</apexClass>
+        <apexClass>PayForceWebhookResourceGuestTest</apexClass>
         <enabled>false</enabled>
     </classAccesses>
     <classAccesses>

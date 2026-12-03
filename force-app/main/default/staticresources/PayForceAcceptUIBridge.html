@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<!--
+    PayForceAcceptUIBridge
+    ======================
+    Exists for one reason: Lightning Web Security intercepts a dynamically inserted <script> tag
+    inside an LWC and fetches its content itself, to sandbox it - confirmed live, not assumed, by
+    watching the exact failure: "Fetch API cannot load https://jstest.authorize.net/v3/AcceptUI.js
+    ... blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present". AcceptUI.js is
+    built for a plain <script src> include and sends no CORS headers, so that fetch can never
+    succeed - not a permission or CSP gap, a hard mismatch between LWS's loading model and how
+    Authorize.Net ships this script.
+
+    WHY A STATIC RESOURCE, NOT THE VISUALFORCE PAGE THIS REPLACED
+    A Visualforce page solved the script-loading problem (Visualforce isn't wrapped by LWS either)
+    but introduced three new ones, each confirmed live against this org: (1) a bare org Visualforce
+    page requires an authenticated Salesforce session - an anonymous request gets redirected toward
+    login, which is not a Guest checkout payer's experience; (2) even authenticated, the LWC's own
+    iframe pointed at that page was ALSO fetch-intercepted by LWS the same way the script tag was,
+    and unlike the third-party jstest.authorize.net domain, granting a CSP Trusted Site connect-src
+    entry for the org's OWN Visualforce host was never honoured by the platform, verified twice by
+    querying the live CspTrustedSite record and republishing; (3) it is a second, different origin
+    from the Experience site, which is its own source of CSP/clickjack friction independent of (1)
+    and (2).
+
+    A Static Resource sidesteps all three at once: it is served from the Experience site's OWN
+    origin, so no CSP Trusted Site is needed for the iframe itself ('self' is always trusted) and
+    there is no separate login gate - a Guest visitor already has ordinary site access to it, the
+    same as any other asset the checkout page loads. It is still not an LWC template, so the
+    <script src> below is not LWS-wrapped either - the one property that actually mattered from the
+    Visualforce approach is kept.
+
+    WHAT CROSSES THE IFRAME BOUNDARY, AND HOW
+    postMessage, both directions - kept even though this is now same-origin, because
+    payforceAuthorizeNetButton has no other way to reach into this document or be reached from it.
+    The parent asks this page to open the lightbox with {source:'payforce-acceptui-trigger'}; this
+    page reports the outcome back with {source:'payforce-acceptui', response:...}, targeted at
+    document.referrer's origin rather than '*' so a reply cannot be read by an unrelated page. The
+    response shape is exactly what AcceptUI's own data-responseHandler receives - this page relays
+    it untouched.
+
+    WHAT NEVER CROSSES IT
+    A card number, expiry or CVV never reaches this page's own DOM at all - AcceptUI opens its own
+    lightbox, on Authorize.Net's origin, the same way it would from any other page. This bridge only
+    ever sees the same opaqueData token payforceAuthorizeNetButton used to see directly, before LWS's
+    fetch interception made that impossible.
+
+    apiLoginId, publicClientKey and environment arrive as URL query parameters, read below with
+    plain JS (no Apex merge fields here - this is a static file, not a Visualforce page). Both
+    apiLoginId and publicClientKey are meant to sit in a browser-side data attribute by Authorize.
+    Net's own design - see PayForceCheckoutController's field doc on Authorize_Net_Api_Login_Id__c -
+    so passing them on the iframe's src is the same trust level as Stripe's publishable key in
+    Stripe.js, never a secret.
+-->
+<html>
+<head>
+    <meta charset="utf-8" />
+    <style type="text/css">
+        html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; }
+        .AcceptUI {
+            position: absolute; top: 0; left: 0; opacity: 0; pointer-events: none;
+            width: 1px; height: 1px; overflow: hidden; border: 0; padding: 0;
+        }
+    </style>
+</head>
+<body>
+    <button type="button" class="AcceptUI" id="payforceAcceptUIButton">Pay</button>
+
+    <script type="text/javascript">
+        var params = new URLSearchParams(window.location.search);
+        var apiLoginId = params.get('apiLoginId') || '';
+        var publicClientKey = params.get('publicClientKey') || '';
+        var environment = params.get('environment') || 'Sandbox';
+
+        var button = document.getElementById('payforceAcceptUIButton');
+        button.setAttribute('data-apiloginid', apiLoginId);
+        button.setAttribute('data-clientkey', publicClientKey);
+        button.setAttribute('data-acceptuiformbtntxt', 'Pay');
+        button.setAttribute('data-acceptuiformheadertxt', 'Card Information');
+        button.setAttribute('data-billingaddressoptions', '{"show":false,"required":false}');
+        button.setAttribute('data-responsehandler', 'payforceAcceptResponseHandler');
+
+        function targetOrigin() {
+            try {
+                return document.referrer ? new URL(document.referrer).origin : '*';
+            } catch (e) {
+                return '*';
+            }
+        }
+
+        function payforceAcceptResponseHandler(response) {
+            window.parent.postMessage({ source: 'payforce-acceptui', response: response }, targetOrigin());
+        }
+
+        window.addEventListener('message', function (event) {
+            if (!event.data || event.data.source !== 'payforce-acceptui-trigger') {
+                return;
+            }
+            if (button) {
+                button.click();
+            } else {
+                payforceAcceptResponseHandler({
+                    messages: { resultCode: 'Error', message: [{ text: 'Could not load the payment form.' }] }
+                });
+            }
+        });
+
+        (function loadAcceptUiScript() {
+            var url = environment === 'Live'
+                ? 'https://js.authorize.net/v3/AcceptUI.js'
+                : 'https://jstest.authorize.net/v3/AcceptUI.js';
+            var script = document.createElement('script');
+            script.src = url;
+            script.async = true;
+            script.onerror = function () {
+                payforceAcceptResponseHandler({
+                    messages: { resultCode: 'Error', message: [{ text: 'Could not load the payment form.' }] }
+                });
+            };
+            document.body.appendChild(script);
+        })();
+    </script>
+</body>
+</html>

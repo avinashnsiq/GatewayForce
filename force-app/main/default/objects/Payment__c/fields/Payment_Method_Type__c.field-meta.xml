@@ -50,6 +50,31 @@
                 <default>false</default>
                 <label>Cash</label>
             </value>
+            <value>
+                <fullName>Recurring</fullName>
+                <default>false</default>
+                <label>Recurring</label>
+            </value>
+            <value>
+                <fullName>UPI</fullName>
+                <default>false</default>
+                <label>UPI</label>
+            </value>
+            <value>
+                <fullName>Net Banking</fullName>
+                <default>false</default>
+                <label>Net Banking</label>
+            </value>
+            <value>
+                <fullName>Wallet</fullName>
+                <default>false</default>
+                <label>Wallet</label>
+            </value>
+            <value>
+                <fullName>Pay Later</fullName>
+                <default>false</default>
+                <label>Pay Later</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

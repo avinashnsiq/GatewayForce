@@ -1,0 +1,25 @@
+.pf-toast-container {
+    position: fixed;
+    top: 1.25rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+    pointer-events: none;
+}
+
+.pf-toast-container .slds-notify_toast {
+    pointer-events: auto;
+    min-width: 22rem;
+    max-width: 36rem;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+}
+
+.pf-toast__message {
+    margin-top: 0.2rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+}

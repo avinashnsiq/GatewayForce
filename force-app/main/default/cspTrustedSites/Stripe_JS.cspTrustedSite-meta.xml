@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CspTrustedSite xmlns="http://soap.sforce.com/2006/04/metadata">
+    <context>All</context>
+    <description>Loads Stripe.js v3 so the checkout can mount Stripe Elements on our own page instead of redirecting the payer to Stripe's hosted checkout. The card fields are Stripe's own iframes, so no card number ever enters our origin.</description>
+    <endpointUrl>https://js.stripe.com</endpointUrl>
+    <isActive>true</isActive>
+</CspTrustedSite>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Payer_Name__c</fullName>
+    <description>The name the payer typed at checkout - the Customer field or Name on Card, whichever was filled in - captured at the moment the card is confirmed. Null for anything paid before this field existed, for the two legacy flows (authorizePayment&apos;s raw token, and the hosted Stripe Checkout page, which collects a name on Stripe&apos;s own page rather than ours) and for any payment where the payer left both fields blank. The transaction list falls back to the payment link&apos;s Payer_Account__c for a Community payment when this is blank; a Guest payment with nothing typed simply shows no payer.</description>
+    <externalId>false</externalId>
+    <label>Payer Name</label>
+    <length>255</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

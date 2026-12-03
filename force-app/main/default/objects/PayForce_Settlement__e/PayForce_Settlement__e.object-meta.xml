@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Raised when a payment has been recorded and the link and request still need updating. Exists because a Guest User can never be granted Edit on those objects - the user license refuses it - so the work is handed to a trigger that runs as the Automated Process user instead.</description>
+    <eventType>HighVolume</eventType>
+    <label>PayForce Settlement</label>
+    <pluralLabel>PayForce Settlements</pluralLabel>
+    <publishBehavior>PublishAfterCommit</publishBehavior>
+</CustomObject>

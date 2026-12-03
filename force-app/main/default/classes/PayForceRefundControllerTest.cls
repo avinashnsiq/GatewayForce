@@ -1266,6 +1266,24 @@ private class PayForceRefundControllerTest {
     }
 
     @isTest
+    static void aBraintreeRefundMustBeTheWholeRemainingBalance() {
+        Merchant__c merchant = PayForceTestDataFactory.merchant();
+        Gateway_Connection__c gateway = PayForceTestDataFactory.gateway(merchant, true, 'Braintree');
+        Payment__c payment = PayForceTestDataFactory.capturedPayment(merchant, gateway, 300.00);
+
+        Test.startTest();
+        try {
+            PayForceRefundController.refundPayment(payment.Id, 100.00, null);
+            System.assert(false, 'Braintree can only return the whole payment, so a partial amount is refused.');
+        } catch (AuraHandledException e) {
+            System.assert(e.getMessage().startsWith('Braintree refunds are for the full amount only.'), e.getMessage());
+        }
+        Test.stopTest();
+
+        System.assertEquals(0, [SELECT COUNT() FROM Refund__c WHERE Payment__c = :payment.Id], 'Nothing is raised for a refused amount.');
+    }
+
+    @isTest
     static void refundPaymentSharesSubmitRefundsRefusals() {
         Payment__c authorized = [SELECT Id FROM Payment__c WHERE Amount__c = :AUTHORIZED_PAYMENT LIMIT 1];
         Payment__c capturedPayment = paymentWithAmount(FULL_PAYMENT);

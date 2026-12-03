@@ -9,16 +9,31 @@
         <enabled>true</enabled>
     </classAccesses>
     <classAccesses>
+        <apexClass>PayForceReceiptPdfControllerGuest</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
         <apexClass>PayForcePage</apexClass>
         <enabled>true</enabled>
     </classAccesses>
     <!--
-        Only getRecurringCheckoutUrl is reached by a Community payer - see that method's own header
-        on PayForceRecurringPaymentService. startRecurringPayment/cancelRecurringPayment still run
-        only for an internal staff user; class access has no way to grant one method and not another.
+        No method on PayForceRecurringPaymentService is called by a Community payer's own browser any
+        more - payforceCheckout.js now calls PayForceRecurringCheckoutController instead (below), the
+        without-sharing companion built for exactly this. This grant is left in place only because
+        startRecurringPayment/cancelRecurringPayment still run for an internal staff user under this
+        same permission set's other assignments; class access has no way to grant one method and not
+        another.
     -->
     <classAccesses>
         <apexClass>PayForceRecurringPaymentService</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <!--
+        The two calls a Community payer's browser makes to set up a subscription in place on this
+        page instead of being redirected to Stripe's hosted Checkout - see the class header.
+    -->
+    <classAccesses>
+        <apexClass>PayForceRecurringCheckoutController</apexClass>
         <enabled>true</enabled>
     </classAccesses>
     <description>A signed in customer paying through the portal. Sees their own payments and saved methods, and nothing about how the gateway is wired.</description>
@@ -26,6 +41,70 @@
         <enabled>true</enabled>
         <externalCredentialPrincipal>GatewayForce__GatewayForce_Stripe_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
     </externalCredentialPrincipalAccesses>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Authorize_Net_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!-- PayPal sandbox, added the same way as Stripe's and Authorize.Net's entries above - see
+         PayForce_Guest_Checkout's identical addition for why this was missing until now. -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_PayPal_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!-- Braintree sandbox, added the same way as PayPal's entry above. -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Braintree_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!-- Razorpay, both environments - a Community payer's order and confirm calls are made AS that user. -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Razorpay_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Razorpay_Live_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment__c.Payment_Link__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment__c.Payer_Account__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment__c.Payer_Name__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Site_Configuration__c.Logo_Image_Data__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Site_Configuration__c.Background_Image_Data__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Site_Configuration__c.Section_Order__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Site_Configuration__c.Card_Row_Order__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Publishable_Key__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
     <fieldPermissions>
         <editable>false</editable>
         <field>Gateway_Connection__c.Gateway_Name__c</field>
@@ -49,6 +128,66 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>Gateway_Connection__c.Routing_Priority__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!--
+        Authorize.Net only. resolveActiveGateway selects both on every call regardless of which
+        gateway is active, so a Community payer on Stripe still needs read on these two or the
+        whole SELECT throws "No such column" and getCheckoutContext degrades to the generic
+        "This payment link is not valid." - see gatewayforce-new-field-fls project memory.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Authorize_Net_Api_Login_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Authorize_Net_Transaction_Key__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!--
+        Same reasoning as the two Authorize.Net fields immediately above, for PayPal's own
+        body-auth exception - see PayPal_Client_Id__c's field description. Read-only, and only
+        Apex reads it in practice; a Community payer's checkout still needs read on both or the
+        whole SELECT in PayForceGatewayService.resolveActiveGateway throws "No such column" and
+        getCheckoutContext degrades to "This payment link is not valid.", exactly the failure
+        the comment above already documents for Authorize.Net.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.PayPal_Client_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.PayPal_Client_Secret__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.PayPal_Webhook_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!-- Braintree's body-auth exception - same reasoning as PayPal's above. -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Braintree_Private_Key__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Razorpay_Key_Secret__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Razorpay_Webhook_Secret__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Gateway_Connection__c.Braintree_Merchant_Id__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -262,6 +401,39 @@
     <fieldPermissions>
         <editable>false</editable>
         <field>Payment_Request__c.EMI_No_Cost__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!--
+        Auto Pay EMI. Written by PayForceCheckoutController.confirmPayment (running as this user)
+        the moment the payer opts in - Stripe's own customer/payment-method ids, not a card number,
+        so there is nothing here for the guest-write rule to worry about. PayForceEmiAutoChargeBatch
+        writes the same four fields every month after, but that runs as whoever scheduled it, not as
+        this permission set.
+    -->
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment_Request__c.Auto_Pay_EMI__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment_Request__c.Stripe_Customer_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment_Request__c.Stripe_Payment_Method_Id__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <fieldPermissions>
+        <editable>true</editable>
+        <field>Payment_Request__c.Next_Auto_Charge_Date__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <!-- Read only: only PayForceEmiAutoChargeBatch, running as whoever scheduled it, ever sets this. -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Request__c.Auto_Charge_Error__c</field>
         <readable>true</readable>
     </fieldPermissions>
     <fieldPermissions>
@@ -626,6 +798,19 @@
     </fieldPermissions>
     <hasActivationRequired>false</hasActivationRequired>
     <label>GatewayForce Community user</label>
+    <!--
+        The Visualforce bridge AcceptUI loads inside - see PayForceAcceptUIBridge's own header for
+        why it exists. Without this the iframe payforceAuthorizeNetButton embeds loads Salesforce's
+        own "Insufficient Privileges" page instead of the AcceptUI button.
+    -->
+    <pageAccesses>
+        <apexPage>PayForceAcceptUIBridge</apexPage>
+        <enabled>true</enabled>
+    </pageAccesses>
+    <pageAccesses>
+        <apexPage>PayForceReceiptPdf</apexPage>
+        <enabled>true</enabled>
+    </pageAccesses>
     <objectPermissions>
         <allowCreate>true</allowCreate>
         <allowDelete>false</allowDelete>
@@ -704,6 +889,28 @@
         <allowRead>true</allowRead>
         <modifyAllRecords>false</modifyAllRecords>
         <object>Payment__c</object>
+        <viewAllFields>false</viewAllFields>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+    <!--
+        PayForceMappingUpdateHandler.applyNow fails for a Community licence (Payment_Object_Mapping__c
+        is walled off from this licence type entirely - see that class's own header), so
+        PayForceCapturedPaymentTriggerHandler falls back to publishing this event for
+        PayForceMappingUpdateTrigger to pick up as the Automated Process user instead. Publishing a
+        platform event is a CREATE on the event object, same as every other __e this org uses to cross
+        a licence boundary - without this grant EventBus.publish itself fails silently (only a
+        System.debug records it) and a Community payer's mapped-record decrement never gets the
+        near-instant path at all, falling all the way back to PayForceMappingUpdateSweepScheduler's
+        own up-to-15-minute sweep for every single Community capture. Confirmed missing here - no
+        permission set in this org granted it before this.
+    -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>PayForce_Mapping_Update__e</object>
         <viewAllFields>false</viewAllFields>
         <viewAllRecords>false</viewAllRecords>
     </objectPermissions>

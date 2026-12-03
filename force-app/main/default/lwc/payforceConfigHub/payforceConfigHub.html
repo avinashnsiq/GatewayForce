@@ -12,9 +12,6 @@
             <span class="pf-hub-state">{readinessLabel}</span> -->
         </header>
 
-        <template if:true={error}><p class="pf-error">{error}</p></template>
-        <template if:true={notice}><p class="pf-note">{notice}</p></template>
-
         <template if:true={isLoading}>
             <div class="pf-loading"><span class="pf-spinner"></span>Reading your setup…</div>
         </template>
@@ -53,7 +50,14 @@
                         <div class="pf-option-grid">
                             <template for:each={gatewayChoices} for:item="c">
                                 <button class="pf-option-card" key={c.key} data-key={c.key} onclick={handleSelectGateway}>
-                                    <span class="pf-option-icon"><c-payforce-icon name={c.icon} size="22"></c-payforce-icon></span>
+                                    <span class="pf-option-icon">
+                                        <template if:true={c.showLogo}>
+                                            <img src={c.logo} alt={c.name} class="pf-option-logo" data-key={c.key} onerror={handleLogoError} />
+                                        </template>
+                                        <template if:false={c.showLogo}>
+                                            <c-payforce-icon name={c.icon} size="22"></c-payforce-icon>
+                                        </template>
+                                    </span>
                                     <span class="pf-option-name">{c.name}</span>
                                 </button>
                             </template>
@@ -69,20 +73,42 @@
                                     <dd>{row.value}</dd>
                                 </div>
                             </template>
+                            <div class="pf-view-row">
+                                <dt>
+                                    <span class="pf-secret-label-text">
+                                        Webhook URL
+                                        <c-payforce-info-tip text={webhookUrlHint} label="About Webhook URL"></c-payforce-info-tip>
+                                    </span>
+                                </dt>
+                                <dd>
+                                    <template if:true={hasWebhookUrl}>
+                                        <div class="pf-webhook-url-row">
+                                            <input type="text" readonly value={webhookUrl} onclick={handleCopyWebhookUrl} />
+                                            <button type="button" class="pf-btn pf-btn-ghost pf-btn-sm" onclick={handleCopyWebhookUrl}>
+                                                <c-payforce-icon name={webhookCopyIcon} size="13"></c-payforce-icon>
+                                                {webhookCopyLabel}
+                                            </button>
+                                        </div>
+                                    </template>
+                                    <template if:false={hasWebhookUrl}>
+                                        <span>Save your Site URL on the Site Setup step to get this link.</span>
+                                    </template>
+                                </dd>
+                            </div>
                         </dl>
                         <p class="pf-conn-state">
                             <c-payforce-icon name="alert" size="12"></c-payforce-icon>
-                            Sandbox: <b>{sandboxState}</b> &middot; Production: <b>{productionState}</b>
+                            Test Mode: <b>{sandboxState}</b> &middot; Live Mode: <b>{productionState}</b>
                         </p>
                     </template>
 
                     <template if:true={gatewayFormMode}>
                         <div class="pf-env-toggle">
                             <button class={sandboxTabClass} data-value="Sandbox" onclick={handleGatewayEnv}>
-                                <c-payforce-icon name="plug" size="13"></c-payforce-icon>Sandbox
+                                <c-payforce-icon name="plug" size="13"></c-payforce-icon>Test Mode
                             </button>
                             <button class={productionTabClass} data-value="Live" onclick={handleGatewayEnv}>
-                                <c-payforce-icon name="shield" size="13"></c-payforce-icon>Production
+                                <c-payforce-icon name="shield" size="13"></c-payforce-icon>Live Mode
                             </button>
                         </div>
 
@@ -111,6 +137,25 @@
                                 <input id="g-cred" type="text" value={namedCredentialValue} readonly
                                        title="Managed by GatewayForce for this gateway and environment" />
                             </div>
+                            <!--
+                                NOT a secret, and deliberately not in the vault below.
+
+                                The publishable key is the PUBLIC half of the pair. It has to reach
+                                the payer's browser for Stripe to mount the card fields on our own
+                                checkout, so it is stored in the clear and shown in the clear. The
+                                secret key stays in the Named Credential, where no user can read it.
+
+                                Without this the checkout renders its labels and its empty boxes and
+                                then says it cannot show the payment form - which is the single most
+                                likely reason a card cannot be typed into a working checkout.
+                            -->
+                            <div class="pf-field">
+                                <label for="g-pk">{publishableKeyLabel}</label>
+                                <input id="g-pk" type="text" placeholder={publishableKeyPlaceholder} data-field="publishableKey"
+                                       value={publishableKeyValue} onchange={handleGatewayField}
+                                       title={publishableKeyTitle} />
+                                <p class="pf-help">{publishableKeyHelp}</p>
+                            </div>
                         </div>
 
                         <!-- ---------- credential vault ---------- -->
@@ -124,33 +169,67 @@
                             </header>
 
                             <template if:false={vaultOpen}>
-                                <p class="pf-help">Choose Sandbox or Production above to add keys for that environment.</p>
+                                <p class="pf-help">Choose Test Mode or Live Mode above to add keys for that environment.</p>
                             </template>
 
                             <template if:true={vaultOpen}>
                                 <div class="pf-form-grid">
-                                    <template for:each={credentialSlots} for:item="slot">
+                                    <template for:each={visibleCredentialSlots} for:item="slot">
                                         <div class="pf-field pf-field-secret" key={slot.key}>
                                             <label for={slot.inputId}>
-                                                {slot.label}
+                                                <span class="pf-secret-label-text">
+                                                    {slot.label}
+                                                    <c-payforce-info-tip text={slot.hint} label={slot.hintLabel}></c-payforce-info-tip>
+                                                </span>
                                                 <span class={slot.stateCls}>{slot.stateText}</span>
                                             </label>
                                             <div class="pf-secret-input">
                                                 <input id={slot.inputId} type={secretInputType} data-field={slot.key}
                                                        autocomplete="off" spellcheck="false"
                                                        placeholder={slot.placeholder} value={slot.value}
-                                                       oninput={handleSecretField} disabled={busy} />
+                                                       oninput={handleSecretField} onfocus={handleSecretFocus} disabled={busy} />
                                                 <button class="pf-secret-eye" type="button" onclick={handleToggleSecretVisibility}
                                                         title={secretToggleLabel} aria-label={secretToggleLabel}>
                                                     <c-payforce-icon name={secretToggleIcon} size="14"></c-payforce-icon>
                                                 </button>
                                             </div>
-                                            <span class="pf-field-hint">{slot.hint}</span>
+
+                                        </div>
+                                    </template>
+
+                                    <!-- Own cell in the left column, not tucked under the webhook slot: see showWebhookUrl. -->
+                                    <template if:true={showWebhookUrl}>
+                                        <div class="pf-field pf-webhook-cell">
+                                        <div class="pf-webhook-url">
+                                            <label for="g-webhook-url">
+                                                <span class="pf-secret-label-text">
+                                                    Webhook URL
+                                                    <c-payforce-info-tip text={webhookUrlHint} label="About Webhook URL"></c-payforce-info-tip>
+                                                </span>
+                                            </label>
+                                            <template if:true={hasWebhookUrl}>
+                                                <div class="pf-webhook-url-row">
+                                                    <input id="g-webhook-url" type="text" readonly
+                                                           value={webhookUrl} onclick={handleCopyWebhookUrl} />
+                                                    <button type="button" class="pf-btn pf-btn-ghost pf-btn-sm"
+                                                            onclick={handleCopyWebhookUrl}>
+                                                        <c-payforce-icon name={webhookCopyIcon} size="13"></c-payforce-icon>
+                                                        {webhookCopyLabel}
+                                                    </button>
+                                                </div>
+                                            </template>
+                                            <template if:false={hasWebhookUrl}>
+                                                <p class="pf-help">
+                                                    Save your Site URL on the <b>Site Setup</b> step to get
+                                                    this link.
+                                                </p>
+                                            </template>
+                                        </div>
                                         </div>
                                     </template>
                                 </div>
 
-                                <!-- <p class="pf-field-hint">Typed keys are stored when you use Test connection, Save, or Save &amp; Continue below.</p> -->
+                                <!-- <p class="pf-field-hint">Typed keys are stored when you use Test connection, Save, or Activate &amp; Continue below.</p> -->
 
                                 <template if:true={hasStoredSecrets}>
                                     <div class="pf-vault-actions">
@@ -163,7 +242,7 @@
 
                         <p class="pf-conn-state">
                             <c-payforce-icon name="alert" size="12"></c-payforce-icon>
-                            Sandbox: <b>{sandboxState}</b> &middot; Production: <b>{productionState}</b>
+                            Test Mode: <b>{sandboxState}</b> &middot; Live Mode: <b>{productionState}</b>
                         </p>
                     </template>
                 </div>
@@ -178,7 +257,7 @@
                             Change gateway
                         </button>
                         <span class="pf-foot-gap"></span>
-                        <button class="pf-btn pf-btn-ghost" onclick={handleTestCurrent} disabled={busy}>
+                        <button class="pf-btn pf-btn-ghost" onclick={handleTestCurrent} disabled={cannotTestConnection}>
                             <c-payforce-icon name="plug" size="13"></c-payforce-icon>Test connection
                         </button>
                         <button class="pf-btn pf-btn-ghost" onclick={handleEditGateway} disabled={busy}>
@@ -191,19 +270,22 @@
                 </template>
 
                 <template if:true={gatewayFormMode}>
+                    <template if:true={missingRequiredStripeCredentials}>
+                        <p class="pf-help">Enter both the API Key and the Secret Key before testing or saving.</p>
+                    </template>
                     <footer class="pf-sec-foot">
                         <button class="pf-btn pf-btn-ghost" onclick={handlePickAnotherGateway} disabled={busy}>
                             Change gateway
                         </button>
                         <span class="pf-foot-gap"></span>
-                        <button class="pf-btn pf-btn-ghost" onclick={handleTestCurrent} disabled={busy}>
+                        <button class="pf-btn pf-btn-ghost" onclick={handleTestCurrent} disabled={cannotTestConnection}>
                             <c-payforce-icon name="plug" size="13"></c-payforce-icon>Test connection
                         </button>
                         <button class="pf-btn pf-btn-ghost" onclick={handleSaveGateway} disabled={cannotSaveGateway}>
                             Save
                         </button>
                         <button class="pf-btn pf-btn-primary" onclick={handleSaveAndNext} disabled={cannotSaveGateway}>
-                            Save &amp; Continue &rarr;
+                            Activate &amp; Continue &rarr;
                         </button>
                     </footer>
                 </template>
@@ -220,13 +302,48 @@
                             <c-payforce-icon name="info" size="14"></c-payforce-icon>
                         </button>
                         <span class="pf-info-bubble" role="tooltip" id="site-setup-info">
-                            <b>Why an Experience Site?</b> It hosts your public checkout pages and the secure
-                            Community Portal your members sign into — guests pay here without logging in, and
-                            members reach their payment history and settings through the same site.
-                            <br/><br/>
-                            <b>How it's used:</b> name the site and set its URL below, pick the Business Profile
-                            and currency payers see, then GatewayForce publishes the checkout and portal
-                            experiences to that site once the rest of setup is complete.
+                            <p class="pf-info-title">Why an Experience Site?</p>
+                            <p class="pf-info-lead">
+                                It's the public web page guests pay on and members sign into to see
+                                their payment history — without it, there's nowhere to check out.
+                            </p>
+
+                            <div class="pf-info-step">
+                                <span class="pf-info-badge">1</span>
+                                <div class="pf-info-step-body">
+                                    <p class="pf-info-heading">Create the site</p>
+                                    <p class="pf-info-note">Skip this if one already exists.</p>
+                                    <ol class="pf-info-steps">
+                                        <li>Setup → <b>Digital Experiences → All Sites</b></li>
+                                        <li><b>New</b> → pick any template → name it</li>
+                                        <li><b>Publish</b> it</li>
+                                    </ol>
+                                </div>
+                            </div>
+
+                            <div class="pf-info-step">
+                                <span class="pf-info-badge">2</span>
+                                <div class="pf-info-step-body">
+                                    <p class="pf-info-heading">Copy these 5 details in below</p>
+                                    <ul class="pf-info-steps pf-info-steps-plain">
+                                        <li><b>Site Name</b> — from the site record</li>
+                                        <li><b>Site URL</b> — from the site's detail page</li>
+                                        <li><b>Site Reference Name</b> — any name that helps you recognize this site later</li>
+                                        <li><b>Business Name</b> — name shown at checkout</li>
+                                        <li><b>Currency</b> — e.g. USD, INR, EUR</li>
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <div class="pf-info-step">
+                                <span class="pf-info-badge">3</span>
+                                <div class="pf-info-step-body">
+                                    <p class="pf-info-heading">Save</p>
+                                    <p class="pf-info-note">
+                                        <b>Create Site</b> (or <b>Activate &amp; Continue</b>) links it all together.
+                                    </p>
+                                </div>
+                            </div>
                         </span>
                     </span>
                     <span class="pf-sec-sum">{siteSection.summary}</span>
@@ -240,30 +357,37 @@
                                    data-field="siteName" value={siteNameValue} onchange={handleSiteField} />
                         </div>
                         <div class="pf-field">
-                            <label for="s-url">Site URL / Domain</label>
+                            <label for="s-url">Site URL / Domain <span class="pf-req">*</span></label>
                             <input id="s-url" type="text" placeholder="payments.example.com"
-                                   data-field="siteUrl" value={siteUrlValue} onchange={handleSiteField} />
+                                   data-field="siteUrl" value={siteUrlValue} onchange={handleSiteField}  required/>
                         </div>
                         <div class="pf-field">
-                            <label for="s-biz">Business Profile <span class="pf-req">*</span></label>
-                            <input id="s-biz" type="text" placeholder="Aurora Bakery" data-field="businessName"
+                            <label for="s-biz">Organization Name <span class="pf-req">*</span>
+                                <c-payforce-info-tip text="The name your customers will see when they pay."
+                                                      label="About Business Name"></c-payforce-info-tip>
+                            </label>
+                            <input id="s-biz" type="text" placeholder="Your organization name." data-field="businessName"
                                    value={businessProfileValue} onchange={handleProfileField} />
-                            <span class="pf-field-hint">The trading name a payer sees on the receipt.</span>
                         </div>
-                        <div class="pf-field">
-                            <label for="s-cur">Currency</label>
+                        <!-- <div class="pf-field">
+                            <label for="s-cur">Currency
+                                <c-payforce-info-tip text="All payments on this site will be charged in this currency."
+                                                      label="About currency"></c-payforce-info-tip>
+                            </label>
                             <select id="s-cur" data-field="currencyCode" onchange={handleProfileField}>
                                 <template for:each={currencyOptions} for:item="o">
                                     <option key={o.value} value={o.value} selected={o.selected}>{o.label}</option>
                                 </template>
                             </select>
-                            <span class="pf-field-hint">Every amount on this merchant is charged in this currency.</span>
-                        </div>
-                        <div class="pf-field">
-                            <label for="s-exp">Experience Site Name</label>
+                        </div> -->
+                        <!-- <div class="pf-field">
+                            <label for="s-exp">Site Reference Name
+                                <c-payforce-info-tip text="A name to help you recognize this site later. It doesn't change how checkout works."
+                                                      label="About Site Reference Name"></c-payforce-info-tip>
+                            </label>
                             <input id="s-exp" type="text" placeholder="GatewayForce Checkout"
                                    data-field="experienceSiteName" value={experienceSiteValue} onchange={handleSiteField} />
-                        </div>
+                        </div> -->
                         <div class="pf-field">
                             <label for="s-status">Status</label>
                             <select id="s-status" data-field="status" onchange={handleSiteField}>
@@ -283,7 +407,7 @@
                         Save
                     </button>
                     <button class="pf-btn pf-btn-primary" onclick={handleSaveAndNext} disabled={cannotSaveSite}>
-                        Save &amp; Continue &rarr;
+                        Activate &amp; Continue &rarr;
                     </button>
                 </footer>
             </section>
@@ -310,9 +434,12 @@
                                 <div class="pf-method-row" key={t.key}>
                                     <span class="pf-method-icon"><c-payforce-icon name="wallet" size="15"></c-payforce-icon></span>
                                     <span class="pf-method-name">{t.requestType}</span>
-                                    <span class="pf-method-sub">{t.description}</span>
+                                    <span class="pf-method-sub">
+                                        <template if:true={t.isUnsupported}>{t.unsupportedMessage}</template>
+                                        <template if:false={t.isUnsupported}>{t.description}</template>
+                                    </span>
                                     <button class={t.toggleCls} data-type={t.requestType} data-next={t.nextState}
-                                            onclick={handleTogglePaymentType} disabled={busy}
+                                            onclick={handleTogglePaymentType} disabled={t.toggleDisabled}
                                             aria-pressed={t.isEnabled} title={t.toggleLabel}><i></i></button>
                                 </div>
                             </template>
@@ -492,15 +619,11 @@
                     <span class={componentSection.pillCls}>{componentSection.pillText}</span>
                 </div>
                 <div class="pf-sec-body">
-                    <p class="pf-preview-cap pf-centred">Live preview</p>
-                    <div class="pf-widget">
-                        <span class="pf-widget-logo">&#9670; GATEWAYFORCE</span>
-                        <span class="pf-widget-label">Payment Due</span>
-                        <span class="pf-widget-amount">$1,250.00</span>
-                        <span class="pf-pbtn pf-pbtn-solid">Pay Now</span>
-                        <span class="pf-pbtn pf-pbtn-outline">Generate Link</span>
-                        <span class="pf-pbtn pf-pbtn-outline">Show QR Code</span>
-                    </div>
+                    <p class="pf-help">
+                        <strong>Why Mapping Setup is needed:</strong> Map each Salesforce object to its amount field,
+                        customer email field, and default link expiry so GatewayForce can automatically pre-fill payment
+                        details when generating or sending payment links from that object&rsquo;s record page.
+                    </p>
 
                     <template if:true={mappingBanner}>
                         <p class={mappingBanner.cls}>
@@ -522,27 +645,28 @@
                             </span>
                             <span class={mappingCountCls}>{mappingCountLabel}</span>
                         </header>
-
                         <template if:true={hasAnyMapping}>
                             <div class="pf-map-list">
                                 <template for:each={mappingRows} for:item="m">
                                     <div class={m.rowCls} key={m.developerName}>
                                         <span class="pf-map-obj">
                                             <span class="pf-map-obj-label">{m.objectLabel}</span>
-                                            <span class="pf-map-obj-api">{m.objectApiName}</span>
                                         </span>
                                         <span class="pf-map-fields">
                                             <span class="pf-map-field">{m.amountLabel}</span>
-                                            <template if:true={m.referenceField}>
-                                                <span class="pf-map-field pf-map-field-quiet">{m.referenceField}</span>
-                                            </template>
+                                            <span class="pf-map-field pf-map-field-quiet">{m.emailLabel}</span>
+                                            <span class="pf-map-field pf-map-field-quiet">{m.expiryLabel}</span>
                                         </span>
                                         <span class={m.stateCls}>{m.stateText}</span>
                                         <button class="pf-btn pf-btn-ghost pf-btn-sm" data-name={m.developerName}
                                                 onclick={handleEditMapping} disabled={busy}>Edit</button>
                                         <template if:true={m.enabled}>
                                             <button class="pf-btn pf-btn-ghost pf-btn-sm" data-name={m.developerName}
-                                                    onclick={handleDisableMapping} disabled={busy}>Disable</button>
+                                                    onclick={handleDeleteMapping} disabled={busy}>Delete</button>
+                                        </template>
+                                        <template if:false={m.enabled}>
+                                            <button class="pf-btn pf-btn-ghost pf-btn-sm" data-name={m.developerName}
+                                                    onclick={handleEnableMapping} disabled={busy}>Enable</button>
                                         </template>
                                     </div>
                                 </template>
@@ -558,7 +682,7 @@
                         <p class="pf-map-note">
                             <c-payforce-icon name="alert" size="12"></c-payforce-icon>
                             One mapping per object. Saving an object you already mapped updates it rather than
-                            adding a second. Disable stops a mapping taking effect without losing what it said.
+                            adding a second. Delete removes the mapping and disables payment link generation for that object.
                         </p>
                     </section>
                 </div>
@@ -817,6 +941,7 @@
                                     </select>
                                 </div>
                             </div>
+
                             <!-- ===== live preview ===== -->
                             <div class="pf-preview-col">
                                 <p class="pf-preview-eyebrow">
@@ -828,249 +953,50 @@
                                 </p>
                                 <!-- The full-page popup lives in its own <dialog> below, not here - see the CSS
                                      for why an ordinary div can't cover the whole screen inside Lightning. -->
-                                <div class="pf-preview" style={previewStyle}>
-                                    <template for:each={previewSections} for:item="sec">
-                                        <div key={sec.key} data-id={sec.id} class={sec.wrapCls}
-                                             draggable={showFullPreview}
-                                             ondragstart={handleSectionDragStart} ondragover={handleSectionDragOver}
-                                             ondrop={handleSectionDrop} ondragend={handleSectionDragEnd}>
+                                <!--
+                                    THE PREVIEW IS THE CHECKOUT.
 
-                                            <template if:true={sec.isHeader}>
-                                                <template if:true={design.showPortalBranding}>
-                                                    <div class="pf-pv-header" style={headerStyle}>
-                                                        <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
-                                                        <template if:true={hasLogo}>
-                                                            <img class="pf-pv-logo" src={design.logoUrl} alt="" />
-                                                        </template>
-                                                        <template if:false={hasLogo}>
-                                                            <span class="pf-pv-word">&#9670; GATEWAYFORCE</span>
-                                                        </template>
-                                                        <template if:true={design.headerText}>
-                                                            <span class="pf-pv-headertext">{design.headerText}</span>
-                                                        </template>
-                                                    </div>
-                                                </template>
-                                            </template>
+                                    Not a drawing of it: c-payforce-checkout-surface is the very
+                                    component the Community checkout page and the Guest checkout page
+                                    render, given the same shape of design object. What a merchant
+                                    arranges here is what a payer gets, because there is no second
+                                    implementation left to fall out of step.
 
-                                            <template if:true={sec.isCard}>
-                                                <div class="pf-pv-card" style={cardStyle}>
-                                                    <template for:each={cardRows} for:item="row">
-                                                        <div key={row.key} data-id={row.id} class={row.wrapCls}
-                                                             draggable={showFullPreview}
-                                                             ondragstart={handleRowDragStart} ondragover={handleRowDragOver}
-                                                             ondrop={handleRowDrop} ondragend={handleRowDragEnd}>
-                                                            <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
-                                                            <div class="pf-pv-row-body">
-                                                                <template if:true={row.isMerchant}>
-                                                                    <template if:true={hasLogo}>
-                                                                        <img class="pf-pv-card-logo" src={design.logoUrl} alt="" />
-                                                                    </template>
-                                                                    <span class="pf-pv-merchant">{previewMerchantName}</span>
-                                                                </template>
-                                                                <template if:true={row.isAmount}>
-                                                                    <span class="pf-pv-amount">$1,250.00</span>
-                                                                </template>
-                                                                <template if:true={row.isCustomer}>
-                                                                    <span class="pf-pv-label">Customer</span>
-                                                                    <span class="pf-pv-input">John Smith</span>
-                                                                </template>
-                                                                <template if:true={row.isMethods}>
-                                                                    <div class="pf-pv-methods">
-                                                                        <span class="pf-pv-method pf-pv-method-on">Card</span>
-                                                                        <span class="pf-pv-method">ACH</span>
-                                                                        <span class="pf-pv-method">Apple Pay</span>
-                                                                    </div>
-                                                                </template>
-                                                                <template if:true={row.isCardNumber}>
-                                                                    <span class="pf-pv-label">Card Number</span>
-                                                                    <span class="pf-pv-input">4242 4242 4242 4242</span>
-                                                                </template>
-                                                                <template if:true={row.isExpiry}>
-                                                                    <div class="pf-pv-pair">
-                                                                        <div>
-                                                                            <span class="pf-pv-label">MM / YY</span>
-                                                                            <span class="pf-pv-input">12 / 28</span>
-                                                                        </div>
-                                                                        <div>
-                                                                            <span class="pf-pv-label">CVV</span>
-                                                                            <span class="pf-pv-input">123</span>
-                                                                        </div>
-                                                                    </div>
-                                                                </template>
-                                                                <template if:true={row.isName}>
-                                                                    <span class="pf-pv-label">Name on Card</span>
-                                                                    <span class="pf-pv-input">John Smith</span>
-                                                                </template>
-                                                                <template if:true={row.isButton}>
-                                                                    <span class="pf-pv-btn">Pay $1,250.00</span>
-                                                                </template>
-                                                                <template if:true={row.isDisclaimer}>
-                                                                    <span class="pf-pv-disclaimer">Preview only. No card data is collected here.</span>
-                                                                </template>
-                                                            </div>
-                                                        </div>
-                                                    </template>
-                                                </div>
-                                            </template>
-
-                                            <!--
-                                                Footer branding now mirrors the header: a real uploaded logo wins over the
-                                                default wordmark instead of the wordmark always showing regardless of
-                                                what was uploaded.
-                                            -->
-                                            <template if:true={sec.isFooter}>
-                                                <template if:true={design.showFooter}>
-                                                    <div class="pf-pv-footer" style={footerStyle}>
-                                                        <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
-                                                        <template if:true={design.showLogoInFooter}>
-                                                            <template if:true={hasLogo}>
-                                                                <img class="pf-pv-logo pf-pv-logo-sm" src={design.logoUrl} alt="" />
-                                                            </template>
-                                                            <template if:false={hasLogo}>
-                                                                <span class="pf-pv-word pf-pv-word-sm">&#9670; GATEWAYFORCE</span>
-                                                            </template>
-                                                        </template>
-                                                        <template if:true={design.footerText}>
-                                                            <span>{design.footerText}</span>
-                                                        </template>
-                                                        <template if:true={design.copyrightText}>
-                                                            <span class="pf-pv-copy">{design.copyrightText}</span>
-                                                        </template>
-                                                        <template if:true={design.socialLinks}>
-                                                            <span class="pf-pv-copy">{design.socialLinks}</span>
-                                                        </template>
-                                                    </div>
-                                                </template>
-                                            </template>
-                                        </div>
-                                    </template>
+                                    design-mode swaps in sample figures and turns on the drag
+                                    handles. It changes nothing about layout, colour, typography or
+                                    order - if it did, the preview would be lying again.
+                                -->
+                                <div class="pf-preview">
+                                    <c-payforce-checkout-surface
+                                        design={previewDesign}
+                                        design-mode
+                                        methods={previewMethodLabels}
+                                        onpforder={handlePreviewOrder}
+                                    ></c-payforce-checkout-surface>
                                 </div>
                                 <p class="pf-preview-foot">Preview only &mdash; nothing here is live until you save.</p>
                             </div>
 
                             <!--
-                                A native <dialog>, not a styled div - see the CSS for why. Renders the same
-                                previewSections/cardRows as the embedded preview above, from the same getters and
-                                the same drag handlers, so what shows and what can be reordered here is identical
-                                to it - just full-page instead of a small sidebar card.
+                                A native <dialog>, not a styled div - see the CSS for why. Renders the very
+                                same c-payforce-checkout-surface as the embedded preview above, from the same
+                                design object, so what shows and what can be reordered here is identical to it -
+                                just full-page instead of a small sidebar card.
                             -->
                             <dialog class="pf-preview-dialog" onclose={handlePreviewDialogClosed}>
-                                <div class="pf-preview pf-preview-full" style={previewStyle}>
+                                <div class="pf-preview pf-preview-full">
                                     <div class="pf-preview-modal-head">
                                         <span>Live preview &middot; drag elements to reorder</span>
                                         <button class="pf-preview-close" type="button" onclick={handleCloseFullPreview} aria-label="Close preview">&times;</button>
                                     </div>
-
-                                    <template for:each={previewSections} for:item="sec">
-                                        <div key={sec.key} data-id={sec.id} class={sec.wrapCls}
-                                             draggable={showFullPreview}
-                                             ondragstart={handleSectionDragStart} ondragover={handleSectionDragOver}
-                                             ondrop={handleSectionDrop} ondragend={handleSectionDragEnd}>
-
-                                            <template if:true={sec.isHeader}>
-                                                <template if:true={design.showPortalBranding}>
-                                                    <div class="pf-pv-header" style={headerStyle}>
-                                                        <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
-                                                        <template if:true={hasLogo}>
-                                                            <img class="pf-pv-logo" src={design.logoUrl} alt="" />
-                                                        </template>
-                                                        <template if:false={hasLogo}>
-                                                            <span class="pf-pv-word">&#9670; GATEWAYFORCE</span>
-                                                        </template>
-                                                        <template if:true={design.headerText}>
-                                                            <span class="pf-pv-headertext">{design.headerText}</span>
-                                                        </template>
-                                                    </div>
-                                                </template>
-                                            </template>
-
-                                            <template if:true={sec.isCard}>
-                                                <div class="pf-pv-card" style={cardStyle}>
-                                                    <template for:each={cardRows} for:item="row">
-                                                        <div key={row.key} data-id={row.id} class={row.wrapCls}
-                                                             draggable={showFullPreview}
-                                                             ondragstart={handleRowDragStart} ondragover={handleRowDragOver}
-                                                             ondrop={handleRowDrop} ondragend={handleRowDragEnd}>
-                                                            <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
-                                                            <div class="pf-pv-row-body">
-                                                                <template if:true={row.isMerchant}>
-                                                                    <template if:true={hasLogo}>
-                                                                        <img class="pf-pv-card-logo" src={design.logoUrl} alt="" />
-                                                                    </template>
-                                                                    <span class="pf-pv-merchant">{previewMerchantName}</span>
-                                                                </template>
-                                                                <template if:true={row.isAmount}>
-                                                                    <span class="pf-pv-amount">$1,250.00</span>
-                                                                </template>
-                                                                <template if:true={row.isCustomer}>
-                                                                    <span class="pf-pv-label">Customer</span>
-                                                                    <span class="pf-pv-input">John Smith</span>
-                                                                </template>
-                                                                <template if:true={row.isMethods}>
-                                                                    <div class="pf-pv-methods">
-                                                                        <span class="pf-pv-method pf-pv-method-on">Card</span>
-                                                                        <span class="pf-pv-method">ACH</span>
-                                                                        <span class="pf-pv-method">Apple Pay</span>
-                                                                    </div>
-                                                                </template>
-                                                                <template if:true={row.isCardNumber}>
-                                                                    <span class="pf-pv-label">Card Number</span>
-                                                                    <span class="pf-pv-input">4242 4242 4242 4242</span>
-                                                                </template>
-                                                                <template if:true={row.isExpiry}>
-                                                                    <div class="pf-pv-pair">
-                                                                        <div>
-                                                                            <span class="pf-pv-label">MM / YY</span>
-                                                                            <span class="pf-pv-input">12 / 28</span>
-                                                                        </div>
-                                                                        <div>
-                                                                            <span class="pf-pv-label">CVV</span>
-                                                                            <span class="pf-pv-input">123</span>
-                                                                        </div>
-                                                                    </div>
-                                                                </template>
-                                                                <template if:true={row.isName}>
-                                                                    <span class="pf-pv-label">Name on Card</span>
-                                                                    <span class="pf-pv-input">John Smith</span>
-                                                                </template>
-                                                                <template if:true={row.isButton}>
-                                                                    <span class="pf-pv-btn">Pay $1,250.00</span>
-                                                                </template>
-                                                                <template if:true={row.isDisclaimer}>
-                                                                    <span class="pf-pv-disclaimer">Preview only. No card data is collected here.</span>
-                                                                </template>
-                                                            </div>
-                                                        </div>
-                                                    </template>
-                                                </div>
-                                            </template>
-
-                                            <template if:true={sec.isFooter}>
-                                                <template if:true={design.showFooter}>
-                                                    <div class="pf-pv-footer" style={footerStyle}>
-                                                        <template if:true={showFullPreview}><span class="pf-pv-handle">&#8942;&#8942;</span></template>
-                                                        <template if:true={design.showLogoInFooter}>
-                                                            <template if:true={hasLogo}>
-                                                                <img class="pf-pv-logo pf-pv-logo-sm" src={design.logoUrl} alt="" />
-                                                            </template>
-                                                            <template if:false={hasLogo}>
-                                                                <span class="pf-pv-word pf-pv-word-sm">&#9670; GATEWAYFORCE</span>
-                                                            </template>
-                                                        </template>
-                                                        <template if:true={design.footerText}>
-                                                            <span>{design.footerText}</span>
-                                                        </template>
-                                                        <template if:true={design.copyrightText}>
-                                                            <span class="pf-pv-copy">{design.copyrightText}</span>
-                                                        </template>
-                                                        <template if:true={design.socialLinks}>
-                                                            <span class="pf-pv-copy">{design.socialLinks}</span>
-                                                        </template>
-                                                    </div>
-                                                </template>
-                                            </template>
-                                        </div>
-                                    </template>
+                                    <!-- The same component, the same design, the same handlers as the
+                                         embedded preview above - just full page. -->
+                                    <c-payforce-checkout-surface
+                                        design={previewDesign}
+                                        design-mode
+                                        methods={previewMethodLabels}
+                                        onpforder={handlePreviewOrder}
+                                    ></c-payforce-checkout-surface>
                                 </div>
                             </dialog>
                         </div>
@@ -1095,8 +1021,8 @@
 
         <!-- Add and Edit both open here, so a mapping is only ever edited in one place. -->
         <template if:true={showMappingForm}>
-            <div class="pf-modal-scrim" onclick={handleCancelMapping}></div>
-            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Object mapping">
+            <div class="pf-modal-scrim" onclick={handleCancelMapping}>
+            <div class="pf-modal" role="dialog" aria-modal="true" aria-label="Object mapping" onclick={handleMappingCardClick}>
                 <div class="pf-modal-head">
                     <span class="pf-modal-icon"><c-payforce-icon name="link" size="17"></c-payforce-icon></span>
                     <div>
@@ -1108,32 +1034,65 @@
                 <div class="pf-modal-body">
                     <div class="pf-field">
                         <label for="m-obj">Object <span class="pf-req">*</span></label>
-                        <select id="m-obj" onchange={handleMappingObject} disabled={mappingObjectLocked}>
-                            <option value="">Choose an object</option>
-                            <template for:each={objectOptions} for:item="o">
-                                <option key={o.apiName} value={o.apiName} selected={o.selected}>{o.label}</option>
-                            </template>
-                        </select>
+                        <div class="pf-obj-search">
+                            <input id="m-obj" type="text" autocomplete="off" role="combobox"
+                                   aria-expanded={objectDropdownOpen} aria-haspopup="listbox"
+                                   placeholder="Search objects…" value={objectSearchTerm}
+                                   oninput={handleObjectSearchInput} onfocus={handleObjectSearchFocus}
+                                   onblur={handleObjectSearchBlur} disabled={mappingObjectLocked} />
+                            <div class={objectDropdownClass} role="listbox">
+                                <template if:true={hasFilteredObjectOptions}>
+                                    <template for:each={filteredObjectOptions} for:item="o">
+                                        <button key={o.apiName} type="button" class={o.css} data-api-name={o.apiName}
+                                                onmousedown={handleSelectObjectOption} role="option"
+                                                aria-selected={o.selected}>
+                                            <span class="pf-obj-label">{o.label}</span>
+                                            <span class="pf-obj-api">{o.apiName}</span>
+                                        </button>
+                                    </template>
+                                </template>
+                                <template if:false={hasFilteredObjectOptions}>
+                                    <p class="pf-help">No objects match &quot;{objectSearchTerm}&quot;.</p>
+                                </template>
+                            </div>
+                        </div>
                     </div>
                     <div class="pf-field">
-                        <label for="m-amt">Amount field <span class="pf-req">*</span></label>
+                        <label for="m-amt">Amount field <span class="pf-req">*</span>
+                            <c-payforce-info-tip text="Only numeric fields are listed."
+                                                  label="About Amount field"></c-payforce-info-tip>
+                        </label>
                         <select id="m-amt" onchange={handleMappingAmount} disabled={fieldsDisabled}>
                             <option value="">Choose a field</option>
                             <template for:each={amountFieldOptions} for:item="f">
                                 <option key={f.apiName} value={f.apiName} selected={f.selected}>{f.label}</option>
                             </template>
                         </select>
-                        <span class="pf-field-hint">Only numeric fields are listed.</span>
                     </div>
                     <div class="pf-field">
-                        <label for="m-ref">Reference field <span class="pf-opt">(optional)</span></label>
-                        <select id="m-ref" onchange={handleMappingReference} disabled={fieldsDisabled}>
+                        <label for="m-email">Email mapping <span class="pf-opt">(optional)</span>
+                            <c-payforce-info-tip
+                                text="Only Email fields are listed. Pre-fills Send To when a payment is raised from a record of this object."
+                                label="About Email mapping"></c-payforce-info-tip>
+                        </label>
+                        <select id="m-email" onchange={handleMappingEmail} disabled={fieldsDisabled}>
                             <option value="">None</option>
-                            <template for:each={referenceFieldOptions} for:item="f">
+                            <template for:each={emailFieldOptions} for:item="f">
                                 <option key={f.apiName} value={f.apiName} selected={f.selected}>{f.label}</option>
                             </template>
                         </select>
-                        <span class="pf-field-hint">Shown to the payer, such as an invoice number.</span>
+                    </div>
+                    <div class="pf-field">
+                        <label for="m-days">Payment link expiration (days)
+                            <c-payforce-info-tip
+                                text="How long a payment link raised from a record of this object stays valid. Each object has its own; the default is 7 days."
+                                label="About Payment link expiration"></c-payforce-info-tip>
+                        </label>
+                        <select id="m-days" onchange={handleMappingLinkDays} disabled={busy}>
+                            <template for:each={linkValidityOptions} for:item="d">
+                                <option key={d.value} value={d.value} selected={d.selected}>{d.label}</option>
+                            </template>
+                        </select>
                     </div>
                 </div>
                 <div class="pf-modal-foot">
@@ -1142,7 +1101,9 @@
                             disabled={cannotSaveMapping}>{saveMappingLabel}</button>
                 </div>
             </div>
+            </div>
         </template>
 
+        <c-payforce-toast></c-payforce-toast>
     </div>
 </template>

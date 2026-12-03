@@ -1,0 +1,171 @@
+<template>
+    <!--
+        THE DETAIL PANEL - a native <dialog>, shown with .showModal(), not a styled div.
+
+        Lightning Experience (and an Experience Cloud site's own page transitions) wrap page
+        content in a container that applies a CSS transform for its tab-switch/page animation,
+        which quietly turns any ordinary position:fixed element inside it into something only
+        "fixed" relative to that container rather than the viewport. A dialog opened with
+        showModal() is promoted by the browser itself into the top layer - a stacking context
+        above the whole document, transformed ancestors included - which is the one thing that
+        reliably escapes that. Proven first in the Config Hub's Live Portal preview, reused
+        verbatim here so the merchant console and the payer's own portal show the identical view.
+
+        SHARED BY payforceTransactions (the merchant console) AND payforceMyPayments (the payer's
+        own "Your transactions" list). Each parent fetches its own detail - via a different Apex
+        method, scoped to what that audience is allowed to see - and hands the raw result to
+        rawDetail; the shaping into display-ready text happens once, here, so the two lists cannot
+        drift into showing the same payment two different ways.
+    -->
+    <dialog class="pf-detail-dialog" onclose={handleDialogClosed}>
+        <div class="pf-detail">
+            <div class="pf-detail-head">
+                <div>
+                    <span class="pf-detail-eyebrow">Transaction</span>
+                    <h2>{detailTitle}</h2>
+                </div>
+                <button
+                    class="pf-detail-close"
+                    type="button"
+                    onclick={handleCloseClick}
+                    aria-label="Close"
+                >&times;</button>
+            </div>
+
+            <template if:true={loading}>
+                <div class="pf-detail-loading"><span class="pf-detail-spinner"></span>Loading transaction…</div>
+            </template>
+
+            <template if:true={error}>
+                <p class="pf-detail-error">{error}</p>
+            </template>
+
+            <template if:true={hasDetail}>
+                <div class="pf-detail-body">
+                    <div class="pf-detail-headline">
+                        <span class="pf-detail-amount">{detail.amountText}</span>
+                        <span class={detailStatusTone}>{detail.status}</span>
+                    </div>
+
+                    <dl class="pf-detail-grid">
+                        <div class="pf-detail-item">
+                            <dt>Owner Name</dt>
+                            <dd>{detail.merchantName}</dd>
+                        </div>
+                        <div class="pf-detail-item">
+                            <dt>Payment Method</dt>
+                            <dd>{detail.methodType}</dd>
+                        </div>
+                        <div class="pf-detail-item">
+                            <dt>Gateway</dt>
+                            <dd>{detail.gatewayName}</dd>
+                        </div>
+                        <div class="pf-detail-item">
+                            <dt>Capture type</dt>
+                            <dd>{detail.captureType}</dd>
+                        </div>
+                        <div class="pf-detail-item">
+                            <dt>Initiation channel</dt>
+                            <dd>{detail.initiationChannel}</dd>
+                        </div>
+                        <div class="pf-detail-item">
+                            <dt>Created Date</dt>
+                            <dd>{detail.createdText}</dd>
+                        </div>
+                        <div class="pf-detail-item">
+                            <dt>Captured Date</dt>
+                            <dd>{detail.capturedText}</dd>
+                        </div>
+                        <template if:true={detail.relatedReference}>
+                            <div class="pf-detail-item">
+                                <dt>Related record</dt>
+                                <dd>{detail.relatedReference}</dd>
+                            </div>
+                        </template>
+                    </dl>
+
+                    <div class="pf-detail-section">
+                        <span class="pf-detail-section-label">Transaction No</span>
+                        <span class="pf-detail-mono pf-detail-token">{detail.transactionToken}</span>
+                    </div>
+
+                    <template if:true={detail.hasGatewayFailure}>
+                        <div class="pf-detail-section pf-detail-section-danger">
+                            <span class="pf-detail-section-label">Decline detail</span>
+                            <p class="pf-detail-decline">
+                                <template if:true={detail.gatewayResponseCode}>
+                                    <span class="pf-detail-mono">{detail.gatewayResponseCode}</span> —
+                                </template>
+                                {detail.gatewayErrorMessage}
+                            </p>
+                        </div>
+                    </template>
+
+                    <!--
+                        Payer and payment link - the reason this panel exists. Absent entirely for a
+                        payment that never went through a link (cash, recurring, a payment older
+                        than Payment_Link__c) rather than shown with every field reading "—", which
+                        would read as missing data instead of not applicable.
+                    -->
+                    <template if:true={detail.hasPaymentLink}>
+                        <div class="pf-detail-section">
+                            <span class="pf-detail-section-label">Payer &amp; payment link</span>
+                            <dl class="pf-detail-grid">
+                                <div class="pf-detail-item">
+                                    <dt>Paid By</dt>
+                                    <dd>{detail.payerDisplay}</dd>
+                                </div>
+                                <!-- <div class="pf-detail-item">
+                                    <dt>Link</dt>
+                                    <dd>{detail.paymentLinkName}</dd>
+                                </div> -->
+                                <div class="pf-detail-item">
+                                    <dt>Link Type</dt>
+                                    <dd>{detail.paymentLinkRecipientType}</dd>
+                                </div>
+                                <div class="pf-detail-item">
+                                    <dt>Link status</dt>
+                                    <dd>{detail.paymentLinkStatus}</dd>
+                                </div>
+                                <div class="pf-detail-item">
+                                    <dt>Link created by</dt>
+                                    <dd>{detail.linkCreatedByDisplay}</dd>
+                                </div>
+                                <div class="pf-detail-item">
+                                    <dt>Link created Date</dt>
+                                    <dd>{detail.linkCreatedText}</dd>
+                                </div>
+                            </dl>
+                        </div>
+                    </template>
+
+                    <template if:true={detail.hasRefunds}>
+                        <div class="pf-detail-section">
+                            <span class="pf-detail-section-label">Refunds</span>
+                            <table class="pf-detail-refunds">
+                                <thead>
+                                    <tr>
+                                        <th class="pf-detail-num">Amount</th>
+                                        <th>Status</th>
+                                        <th>Reason</th>
+                                        <th>Processed</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <template for:each={detail.refundRows} for:item="refund">
+                                        <tr key={refund.id}>
+                                            <td class="pf-detail-num">{refund.amountText}</td>
+                                            <td>{refund.status}</td>
+                                            <td>{refund.reasonCode}</td>
+                                            <td>{refund.processedText}</td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                </div>
+            </template>
+        </div>
+    </dialog>
+</template>

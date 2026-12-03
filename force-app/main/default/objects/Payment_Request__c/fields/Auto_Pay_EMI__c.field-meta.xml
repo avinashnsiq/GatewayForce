@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Auto_Pay_EMI__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>Set when the Community payer ticked "Automatically pay my remaining EMI instalments" while paying any one instalment. PayForceEmiAutoChargeBatch reads it, together with Next_Auto_Charge_Date__c, Stripe_Customer_Id__c and Stripe_Payment_Method_Id__c, to charge the next unpaid instalment on its own each month. Cleared once the plan is fully paid or an auto-charge is declined, so nothing keeps trying a card that no longer works.</description>
+    <inlineHelpText>The payer opted in to automatic EMI instalments; PayForceEmiAutoChargeBatch is billing this plan on its own.</inlineHelpText>
+    <label>Auto Pay EMI</label>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

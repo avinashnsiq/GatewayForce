@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Link_Validity_Days__c</fullName>
+    <defaultValue>7</defaultValue>
+    <description>How many days a payment link raised from a record of this object stays valid. Set from the Config Hub mapping editor to one of 1, 3, 7, 14, 30, 60 or 90; a blank value is read as 7.</description>
+    <externalId>false</externalId>
+    <inlineHelpText>Days a payment link raised from this object stays valid.</inlineHelpText>
+    <label>Link Validity Days</label>
+    <precision>3</precision>
+    <required>false</required>
+    <scale>0</scale>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Number</type>
+    <unique>false</unique>
+</CustomField>

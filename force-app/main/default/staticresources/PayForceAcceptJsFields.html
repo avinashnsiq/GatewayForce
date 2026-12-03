@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<!--
+    PayForceAcceptJsFields
+    ======================
+    The Authorize.Net card fields, drawn inline in the checkout and tokenised by Accept.js the
+    moment the payer presses the page's own "Pay securely" button - so one click validates the
+    fields AND submits, the way Stripe's does. It replaces PayForceAcceptUIBridge, whose AcceptUI
+    lightbox is a second form with a second "Pay" button that cannot be avoided: AcceptUI has no way
+    to be driven without its own popup, and Authorize.Net has no Stripe-style hosted-field iframes.
+    Accept.js is the only route to a single-click checkout, and it needs the card inputs to be ours.
+
+    WHAT THAT COSTS, PLAINLY
+    AcceptUI kept the card number on Authorize.Net's origin. Here the three inputs live in this
+    document, so a card number is typed into a page served from the site's own origin before Accept.js
+    sends it straight to Authorize.Net. It still never reaches Salesforce or Apex - the only thing
+    that leaves this frame for the checkout is the opaqueData token - but it is no longer the
+    SAQ A posture AcceptUI had; a merchant's PCI questionnaire for this form moves to SAQ A-EP.
+
+    WHY A FRAME AT ALL, AND NOT INPUTS IN THE LWC
+    Lightning Web Security fetches and sandboxes any <script> an LWC inserts, and Accept.js sends no
+    CORS headers, so it can never be loaded from LWC code (the same failure that put AcceptUI in a
+    bridge - see PayForceAcceptUIBridge). Living in this frame also keeps the card number out of the
+    checkout component's own JS entirely: the parent never sees anything but the token.
+
+    WHAT CROSSES THE FRAME BOUNDARY
+    parent -> here  {source:'payforce-acceptjs-cmd', type:'init',     theme, disabled, mode}
+                    {source:'payforce-acceptjs-cmd', type:'tokenize', id, name}
+    here -> parent  {source:'payforce-acceptjs', type:'hello' | 'ready' | 'loaderror'}
+                    {source:'payforce-acceptjs', type:'height', value}
+                    {source:'payforce-acceptjs', type:'result', id, ok, token, bank | error | inline}
+                    (inline: a field problem already shown beside its field - nothing to report)
+
+    TWO MODES, ONE FRAME
+    mode 'card' shows Card Number / MM-YY / CVV and tokenises cardData; mode 'bank' shows Routing
+    Number / Account Number / Account Type / Bank Name and tokenises bankData (an eCheck). Both give the
+    same kind of opaqueData token, so the Apex that receives it needs no knowledge of which it was.
+    The account holder's name is the checkout's own field, sent with the tokenize command as `name`;
+    Bank Name has no slot in an Accept.js token, so it travels beside the token as bank.bankName.
+    The card number, routing number and account number all stay in this document, exactly as the
+    card number always has - see WHAT THAT COSTS above; a bank account is not PAN, but it is held to
+    the same rule here.
+    Commands are accepted only from window.parent. apiLoginId, publicClientKey and environment come
+    in as URL query parameters; the first two are meant to sit in the browser by Authorize.Net's own
+    design (see PayForceCheckoutController's field doc), the same trust level as Stripe's
+    publishable key.
+-->
+<html>
+<head>
+    <meta charset="utf-8" />
+    <style type="text/css">
+        :root {
+            --ink: #f7f8f0;
+            --line: rgba(156, 213, 255, 0.28);
+            --accent: #9cd5ff;
+            --muted: #7aaace;
+            --danger: #e5484d;
+            --font: system-ui, sans-serif;
+            --size: 14px;
+        }
+        html, body { margin: 0; padding: 0; background: transparent; }
+        /* 2px so a focus ring is never clipped by the frame's edge. */
+        body { padding: 2px; font-family: var(--font); font-size: var(--size); color: var(--ink); }
+
+        /* The same metrics as .pf-surface__field-label / __field-box in payforceCheckoutSurface.css. */
+        .field { display: block; min-width: 0; }
+        .label {
+            display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem;
+            margin-bottom: 0.3rem;
+            font-size: 0.78em; font-weight: 700; color: var(--ink);
+        }
+        /* The name never wraps; it is the message that gives way when the row is narrow. */
+        .label > span:first-child { flex: none; white-space: nowrap; }
+        /* A field's own problem, on its label line and to the right of its name. */
+        .err {
+            min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-weight: 400; color: var(--danger);
+        }
+        .box {
+            box-sizing: border-box; display: block; width: 100%; min-height: 2.5rem;
+            padding: 0.62rem 0.75rem; border: 1px solid var(--line); border-radius: 0.55rem;
+            background: transparent; color: var(--ink); font-family: inherit; font-size: 1em;
+        }
+        .box::placeholder { color: var(--muted); }
+        .box:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--line); }
+        .box:disabled { opacity: 0.6; }
+        .box.invalid { border-color: var(--danger); }
+        .pair { display: flex; gap: 0.7rem; margin-top: 0.85rem; }
+        .pair.first { margin-top: 0; }
+        .pair > .field { flex: 1; }
+        [hidden] { display: none !important; }
+        select.box { cursor: pointer; }
+        select.box option { color: #16171a; background: #ffffff; }
+    </style>
+</head>
+<body>
+    <div id="form">
+        <div id="cardGroup">
+            <label class="field">
+                <span class="label"><span>Card Number</span><span class="err" id="cardNumberErr" role="alert"></span></span>
+                <input class="box" id="cardNumber" type="text" inputmode="numeric" autocomplete="cc-number"
+                       placeholder="1234 1234 1234 1234" maxlength="23" />
+            </label>
+            <div class="pair">
+                <label class="field">
+                    <span class="label"><span>MM / YY</span><span class="err" id="expiryErr" role="alert"></span></span>
+                    <input class="box" id="expiry" type="text" inputmode="numeric" autocomplete="cc-exp"
+                           placeholder="MM / YY" maxlength="7" />
+                </label>
+                <label class="field">
+                    <span class="label"><span>CVV</span><span class="err" id="cvvErr" role="alert"></span></span>
+                    <input class="box" id="cvv" type="text" inputmode="numeric" autocomplete="cc-csc"
+                           placeholder="CVC" maxlength="4" />
+                </label>
+            </div>
+        </div>
+
+        <!-- The account holder's name is NOT here: the checkout already has that field (labelled
+             "Account Holder Name" when ACH is picked) and sends it with the tokenize command. -->
+        <div id="bankGroup" hidden>
+            <div class="pair first">
+                <label class="field">
+                    <span class="label"><span>Routing Number</span><span class="err" id="routingErr" role="alert"></span></span>
+                    <input class="box" id="routing" type="text" inputmode="numeric" autocomplete="off"
+                           placeholder="9-digit routing number" maxlength="9" />
+                </label>
+                <label class="field">
+                    <span class="label"><span>Account Number</span><span class="err" id="accountErr" role="alert"></span></span>
+                    <input class="box" id="account" type="text" inputmode="numeric" autocomplete="off"
+                           placeholder="Account number" maxlength="17" />
+                </label>
+            </div>
+            <div class="pair">
+                <label class="field">
+                    <span class="label"><span>Account Type</span><span class="err" id="accountTypeErr" role="alert"></span></span>
+                    <select class="box" id="accountType">
+                        <option value="checking">Checking</option>
+                        <option value="savings">Savings</option>
+                        <option value="businessChecking">Business checking</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span class="label"><span>Bank Name</span><span class="err" id="bankNameErr" role="alert"></span></span>
+                    <input class="box" id="bankName" type="text" autocomplete="off"
+                           placeholder="Bank name (optional)" maxlength="100" />
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+        var params = new URLSearchParams(window.location.search);
+        var apiLoginId = params.get('apiLoginId') || '';
+        var publicClientKey = params.get('publicClientKey') || '';
+        var environment = params.get('environment') || 'Sandbox';
+
+        var acceptReady = false;
+        var cardInput = document.getElementById('cardNumber');
+        var expiryInput = document.getElementById('expiry');
+        var cvvInput = document.getElementById('cvv');
+        var inputs = [cardInput, expiryInput, cvvInput];
+
+        var routingInput = document.getElementById('routing');
+        var accountInput = document.getElementById('account');
+        var accountTypeInput = document.getElementById('accountType');
+        var bankNameInput = document.getElementById('bankName');
+        var bankInputs = [routingInput, accountInput, accountTypeInput, bankNameInput];
+        var allInputs = inputs.concat(bankInputs);
+
+        /** 'card' or 'bank': which group is showing. Set by the parent's init, never by the payer. */
+        var mode = 'card';
+
+        var LOAD_ERROR = 'Could not load the payment form. Please refresh and try again.';
+        var GENERIC_ERROR = 'The card was not accepted. Please try again.';
+        var GENERIC_BANK_ERROR = 'The bank account was not accepted. Please try again.';
+        var NAME_REQUIRED_ERROR = 'Enter the name on the bank account.';
+
+        function parentOrigin() {
+            try {
+                return document.referrer ? new URL(document.referrer).origin : '*';
+            } catch (e) {
+                return '*';
+            }
+        }
+
+        function post(message) {
+            message.source = 'payforce-acceptjs';
+            window.parent.postMessage(message, parentOrigin());
+        }
+
+        /*
+         * The form's own height, not the document's: Accept.js adds elements to <body> of its own, and
+         * the document measured 45px taller than the fields while it did.
+         */
+        var lastHeight = 0;
+        function reportHeight() {
+            var form = document.getElementById('form');
+            var height = Math.ceil(form.getBoundingClientRect().bottom) + 2;
+            if (height !== lastHeight) {
+                lastHeight = height;
+                post({ type: 'height', value: height });
+            }
+        }
+
+        /* ---------------------------------------------------------------- typing */
+
+        function digitsOf(value) {
+            return String(value || '').replace(/\D/g, '');
+        }
+
+        /** Marks a field bad and says why on its label line; setFieldError(input, '') clears both. */
+        function setFieldError(input, message) {
+            input.classList.toggle('invalid', !!message);
+            input.setAttribute('aria-invalid', message ? 'true' : 'false');
+            var slot = document.getElementById(input.id + 'Err');
+            slot.textContent = message || '';
+            // The full text on hover, for the half-width fields where a long message is clipped.
+            slot.title = message || '';
+        }
+
+        cardInput.addEventListener('input', function () {
+            var digits = digitsOf(cardInput.value).slice(0, 19);
+            cardInput.value = digits.replace(/(.{4})(?=.)/g, '$1 ');
+            setFieldError(cardInput, '');
+        });
+
+        expiryInput.addEventListener('input', function () {
+            var digits = digitsOf(expiryInput.value).slice(0, 4);
+            // A first digit above 1 can only be a month with its leading zero left off.
+            if (digits.length === 1 && digits > '1') {
+                digits = '0' + digits;
+            }
+            expiryInput.value = digits.length > 2 ? digits.slice(0, 2) + ' / ' + digits.slice(2) : digits;
+            setFieldError(expiryInput, '');
+        });
+
+        cvvInput.addEventListener('input', function () {
+            cvvInput.value = digitsOf(cvvInput.value).slice(0, 4);
+            setFieldError(cvvInput, '');
+        });
+
+        routingInput.addEventListener('input', function () {
+            routingInput.value = digitsOf(routingInput.value).slice(0, 9);
+            setFieldError(routingInput, '');
+        });
+
+        accountInput.addEventListener('input', function () {
+            accountInput.value = digitsOf(accountInput.value).slice(0, 17);
+            setFieldError(accountInput, '');
+        });
+
+        accountTypeInput.addEventListener('change', function () {
+            setFieldError(accountTypeInput, '');
+        });
+
+        bankNameInput.addEventListener('input', function () {
+            setFieldError(bankNameInput, '');
+        });
+
+        /* ------------------------------------------------------------ validation */
+
+        function luhnValid(number) {
+            var sum = 0;
+            var doubleIt = false;
+            for (var i = number.length - 1; i >= 0; i--) {
+                var digit = Number(number.charAt(i));
+                if (doubleIt) {
+                    digit *= 2;
+                    if (digit > 9) { digit -= 9; }
+                }
+                sum += digit;
+                doubleIt = !doubleIt;
+            }
+            return sum % 10 === 0;
+        }
+
+        /** Every problem at once, so one press marks every field that needs fixing. */
+        function validate() {
+            var problems = [];
+            var number = digitsOf(cardInput.value);
+            if (number.length < 13 || number.length > 19 || !luhnValid(number)) {
+                problems.push({ input: cardInput, message: 'Enter a valid card number.' });
+            }
+
+            var expiry = digitsOf(expiryInput.value);
+            var month = Number(expiry.slice(0, 2));
+            var year = 2000 + Number(expiry.slice(2, 4));
+            var now = new Date();
+            var expired = year < now.getFullYear() || (year === now.getFullYear() && month < now.getMonth() + 1);
+            if (expiry.length !== 4 || month < 1 || month > 12 || expired) {
+                problems.push({ input: expiryInput, message: 'Enter a valid date.' });
+            }
+
+            var code = digitsOf(cvvInput.value);
+            if (code.length < 3 || code.length > 4) {
+                problems.push({ input: cvvInput, message: 'Enter the security code.' });
+            }
+            return problems;
+        }
+
+        /**
+         * The ABA routing-number check: nine digits whose weighted sum (3, 7, 1 repeating) is a
+         * multiple of ten. Catches a mistyped number here rather than after a round trip to the bank.
+         */
+        function routingValid(number) {
+            if (!/^\d{9}$/.test(number)) {
+                return false;
+            }
+            var d = number.split('').map(Number);
+            var sum = 3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + (d[2] + d[5] + d[8]);
+            return sum % 10 === 0;
+        }
+
+        /** The bank group's problems, all at once, like validate() is for a card. */
+        function validateBank() {
+            var problems = [];
+            if (!routingValid(digitsOf(routingInput.value))) {
+                problems.push({ input: routingInput, message: 'Invalid routing no.' });
+            }
+            var account = digitsOf(accountInput.value);
+            if (account.length < 4 || account.length > 17) {
+                problems.push({ input: accountInput, message: 'Invalid account no.' });
+            }
+            if (['checking', 'savings', 'businessChecking'].indexOf(accountTypeInput.value) < 0) {
+                problems.push({ input: accountTypeInput, message: 'Choose an account type.' });
+            }
+            // Optional, but not unbounded: it ends up on the gateway's order description.
+            if (bankNameInput.value.trim().length > 100) {
+                problems.push({ input: bankNameInput, message: 'Use 100 characters or fewer.' });
+            }
+            return problems;
+        }
+
+        /* ---------------------------------------------------------- tokenising */
+
+        function tokenize(id, name) {
+            if (mode === 'bank') {
+                tokenizeBank(id, name);
+                return;
+            }
+            var problems = validate();
+            inputs.forEach(function (input) { setFieldError(input, ''); });
+            if (problems.length > 0) {
+                // Each problem is shown beside its own field, so nothing needs saying under the
+                // button: inline tells the parent the attempt is over without reporting an error.
+                problems.forEach(function (problem) { setFieldError(problem.input, problem.message); });
+                problems[0].input.focus();
+                post({ type: 'result', id: id, ok: false, inline: true });
+                return;
+            }
+            if (!acceptReady || !window.Accept) {
+                post({ type: 'result', id: id, ok: false, error: LOAD_ERROR });
+                return;
+            }
+
+            var expiry = digitsOf(expiryInput.value);
+            var secureData = {
+                authData: { clientKey: publicClientKey, apiLoginID: apiLoginId },
+                cardData: {
+                    cardNumber: digitsOf(cardInput.value),
+                    month: expiry.slice(0, 2),
+                    year: '20' + expiry.slice(2, 4),
+                    cardCode: digitsOf(cvvInput.value)
+                }
+            };
+
+            try {
+                window.Accept.dispatchData(secureData, function (response) {
+                    var resultCode = response && response.messages && response.messages.resultCode;
+                    var token = response && response.opaqueData && response.opaqueData.dataValue;
+                    if (resultCode === 'Ok' && token) {
+                        post({ type: 'result', id: id, ok: true, token: token });
+                        return;
+                    }
+                    var list = (response && response.messages && response.messages.message) || [];
+                    post({ type: 'result', id: id, ok: false, error: (list[0] && list[0].text) || GENERIC_ERROR });
+                });
+            } catch (e) {
+                post({ type: 'result', id: id, ok: false, error: GENERIC_ERROR });
+            }
+        }
+
+        /**
+         * The bank half of tokenize: the same Accept.js call with bankData instead of cardData, giving
+         * the same kind of opaqueData token. The holder's name comes from the checkout's own field, so
+         * a missing one cannot be marked beside a field in here - it is reported as an ordinary error.
+         */
+        function tokenizeBank(id, name) {
+            var problems = validateBank();
+            bankInputs.forEach(function (input) { setFieldError(input, ''); });
+            var holder = String(name || '').trim();
+            if (problems.length > 0 || !holder) {
+                problems.forEach(function (problem) { setFieldError(problem.input, problem.message); });
+                if (problems.length > 0) {
+                    problems[0].input.focus();
+                }
+                // inline when every problem is already beside a field; an error when the name is what is missing.
+                post({
+                    type: 'result', id: id, ok: false, inline: problems.length > 0 && !!holder,
+                    error: holder ? undefined : NAME_REQUIRED_ERROR
+                });
+                return;
+            }
+            if (!acceptReady || !window.Accept) {
+                post({ type: 'result', id: id, ok: false, error: LOAD_ERROR });
+                return;
+            }
+
+            var secureData = {
+                authData: { clientKey: publicClientKey, apiLoginID: apiLoginId },
+                bankData: {
+                    accountNumber: digitsOf(accountInput.value),
+                    routingNumber: digitsOf(routingInput.value),
+                    nameOnAccount: holder.slice(0, 22),
+                    accountType: accountTypeInput.value
+                }
+            };
+
+            try {
+                window.Accept.dispatchData(secureData, function (response) {
+                    var resultCode = response && response.messages && response.messages.resultCode;
+                    var token = response && response.opaqueData && response.opaqueData.dataValue;
+                    if (resultCode === 'Ok' && token) {
+                        post({ type: 'result', id: id, ok: true, token: token, bank: { bankName: bankNameInput.value.trim() } });
+                        return;
+                    }
+                    var list = (response && response.messages && response.messages.message) || [];
+                    post({ type: 'result', id: id, ok: false, error: (list[0] && list[0].text) || GENERIC_BANK_ERROR });
+                });
+            } catch (e) {
+                post({ type: 'result', id: id, ok: false, error: GENERIC_BANK_ERROR });
+            }
+        }
+
+        /* ------------------------------------------------------------- commands */
+
+        function applyTheme(theme) {
+            var root = document.documentElement.style;
+            var map = { ink: '--ink', line: '--line', accent: '--accent', muted: '--muted', font: '--font', fontSize: '--size' };
+            Object.keys(map).forEach(function (key) {
+                if (theme && theme[key]) {
+                    root.setProperty(map[key], String(theme[key]));
+                }
+            });
+        }
+
+        function applyDisabled(disabled) {
+            allInputs.forEach(function (input) { input.disabled = !!disabled; });
+        }
+
+        /** Shows one group and clears the other's messages, so a stale error never follows a switch. */
+        function applyMode(next) {
+            var wanted = (next === 'bank') ? 'bank' : 'card';
+            if (wanted === mode) {
+                return;
+            }
+            mode = wanted;
+            document.getElementById('cardGroup').hidden = (mode !== 'card');
+            document.getElementById('bankGroup').hidden = (mode !== 'bank');
+            allInputs.forEach(function (input) { setFieldError(input, ''); });
+        }
+
+        window.addEventListener('message', function (event) {
+            // Only the checkout that embeds this frame may drive it.
+            if (event.source !== window.parent || !event.data || event.data.source !== 'payforce-acceptjs-cmd') {
+                return;
+            }
+            if (event.data.type === 'init') {
+                applyTheme(event.data.theme);
+                applyDisabled(event.data.disabled);
+                applyMode(event.data.mode);
+                reportHeight();
+            } else if (event.data.type === 'tokenize') {
+                tokenize(event.data.id, event.data.name);
+            }
+        });
+
+        /* --------------------------------------------------------------- Accept.js */
+
+        (function loadAcceptJs() {
+            var url = environment === 'Live'
+                ? 'https://js.authorize.net/v1/Accept.js'
+                : 'https://jstest.authorize.net/v1/Accept.js';
+            var script = document.createElement('script');
+            script.src = url;
+            script.async = true;
+            script.onload = function () {
+                acceptReady = true;
+                post({ type: 'ready' });
+            };
+            script.onerror = function () {
+                post({ type: 'loaderror' });
+            };
+            document.body.appendChild(script);
+        })();
+
+        // Listener is registered above; tell the parent so it can send the theme.
+        post({ type: 'hello' });
+        reportHeight();
+        // A theme (font size) or a late font changes the form's height after the first report.
+        if (window.ResizeObserver) {
+            new ResizeObserver(reportHeight).observe(document.getElementById('form'));
+        }
+    </script>
+</body>
+</html>

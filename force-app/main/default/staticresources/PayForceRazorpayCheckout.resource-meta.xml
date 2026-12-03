@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<StaticResource xmlns="http://soap.sforce.com/2006/04/metadata">
+    <cacheControl>Public</cacheControl>
+    <contentType>text/html</contentType>
+    <description>Razorpay Standard Checkout runner inside a plain same-origin iframe, outside Lightning Web Security (lwr_bootstrap_locker). Loaded by payforceRazorpayModal.</description>
+</StaticResource>

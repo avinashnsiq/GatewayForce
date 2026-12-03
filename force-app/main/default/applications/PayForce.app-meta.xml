@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomApplication xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>GatewayForce payment platform. Every area is its own tab, so the Salesforce navigation bar is the app navigation and the whole width below belongs to the content.</description>
+    <formFactors>Large</formFactors>
+    <isNavAutoTempTabsDisabled>false</isNavAutoTempTabsDisabled>
+    <isNavPersonalizationDisabled>false</isNavPersonalizationDisabled>
+    <isNavTabPersistenceDisabled>false</isNavTabPersistenceDisabled>
+    <isOmniPinnedViewEnabled>false</isOmniPinnedViewEnabled>
+    <label>GatewayForce</label>
+    <navType>Standard</navType>
+    <tabs>PayForce_Dashboard</tabs>
+    <tabs>PayForce_Transactions</tabs>
+    <tabs>PayForce_Refunds</tabs>
+    <tabs>PayForce_Settlements</tabs>
+    <tabs>PayForce_Config_Hub</tabs>
+    <tabs>PayForce_Auto_Charge_Test</tabs>
+    <uiType>Lightning</uiType>
+</CustomApplication>

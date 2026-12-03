@@ -49,8 +49,16 @@ public with sharing class PayForceScheduledPaymentService {
     private static final String STATUS_CANCELLED = 'Cancelled';
     private static final String DEFAULT_CURRENCY = 'USD';
 
+    // Amount__c is a 16,2 Currency field - 14 integer digits. A value past this overflows the field
+    // at insert time and throws a raw DML exception instead of a message anyone asked for, so this is
+    // checked up front and turned into one of our own.
+    private static final Decimal MAX_AMOUNT = 99999999999999.99;
+
     private static final String NO_MERCHANT_MESSAGE = 'No merchant is set up yet. Finish the Configuration Hub first.';
     private static final String BAD_AMOUNT_MESSAGE = 'Enter an amount greater than zero.';
+    private static final String TOO_LARGE_AMOUNT_MESSAGE = 'Enter an amount up to 99,999,999,999,999.99.';
+    @TestVisible private static final String OVER_OWED_TEMPLATE =
+        'This schedules {0}, more than the {1} still owed on this record. Lower the amount, or update the record\'s own amount first.';
     private static final String NO_DATE_MESSAGE = 'Choose a date and time to send the payment link.';
     private static final String TOO_SOON_TEMPLATE = 'Choose a time at least {0} minutes from now.';
     private static final String NOT_FOUND_MESSAGE = 'That scheduled payment no longer exists, or you do not have access to it.';
@@ -88,23 +96,36 @@ public with sharing class PayForceScheduledPaymentService {
         Id recordId, Decimal amount, String currencyCode, Datetime scheduledFor, String description, String email
     ) {
         if (amount == null || amount <= 0) {
-            throw new AuraHandledException(BAD_AMOUNT_MESSAGE);
+            throw userError(BAD_AMOUNT_MESSAGE);
+        }
+        if (amount > MAX_AMOUNT) {
+            throw userError(TOO_LARGE_AMOUNT_MESSAGE);
         }
         if (scheduledFor == null) {
-            throw new AuraHandledException(NO_DATE_MESSAGE);
+            throw userError(NO_DATE_MESSAGE);
         }
         if (scheduledFor < System.now().addMinutes(MIN_LEAD_MINUTES)) {
-            throw new AuraHandledException(
-                String.format(TOO_SOON_TEMPLATE, new List<String>{ String.valueOf(MIN_LEAD_MINUTES) })
-            );
+            throw userError(String.format(TOO_SOON_TEMPLATE, new List<String>{ String.valueOf(MIN_LEAD_MINUTES) }));
         }
         if (String.isBlank(email) || !Pattern.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$', email)) {
-            throw new AuraHandledException(BAD_EMAIL_MESSAGE);
+            throw userError(BAD_EMAIL_MESSAGE);
         }
 
         Merchant__c merchant = PayForceLinkService.defaultMerchant();
         if (merchant == null) {
-            throw new AuraHandledException(NO_MERCHANT_MESSAGE);
+            throw userError(NO_MERCHANT_MESSAGE);
+        }
+
+        // The same ceiling PayForceLinkService.raiseLink holds a link to: never schedule more than
+        // the source record still shows as owed. A record with no mapping has nothing to check.
+        if (recordId != null) {
+            Decimal owed = PayForceLinkService.currentMappedAmount(recordId);
+            if (owed != null && amount > owed) {
+                throw userError(String.format(OVER_OWED_TEMPLATE, new List<String>{
+                    amount.setScale(2, System.RoundingMode.HALF_UP).format(),
+                    owed.setScale(2, System.RoundingMode.HALF_UP).format()
+                }));
+            }
         }
 
         Decimal booked = amount.setScale(2, System.RoundingMode.HALF_UP);
@@ -137,7 +158,7 @@ public with sharing class PayForceScheduledPaymentService {
             // it forever - nothing would ever generate its link - so it is rolled back to Cancelled,
             // a state a person can see and act on, rather than left silently unreachable.
             update new Payment_Request__c(Id = request.Id, Status__c = STATUS_CANCELLED);
-            throw new AuraHandledException('Could not schedule the payment: ' + e.getMessage());
+            throw userError('Could not schedule the payment: ' + e.getMessage());
         }
 
         // Plain DML, not USER_MODE: Scheduled_Job_Id__c is new and has no FLS grant configured for
@@ -171,7 +192,7 @@ public with sharing class PayForceScheduledPaymentService {
     @AuraEnabled
     public static void cancelScheduledPayment(Id paymentRequestId) {
         if (paymentRequestId == null) {
-            throw new AuraHandledException('Select a scheduled payment first.');
+            throw userError('Select a scheduled payment first.');
         }
 
         // Plain query, not WITH USER_MODE: Scheduled_Job_Id__c is new and has no FLS grant
@@ -183,11 +204,11 @@ public with sharing class PayForceScheduledPaymentService {
             LIMIT 1
         ];
         if (found.isEmpty()) {
-            throw new AuraHandledException(NOT_FOUND_MESSAGE);
+            throw userError(NOT_FOUND_MESSAGE);
         }
         Payment_Request__c request = found[0];
         if (request.Status__c != STATUS_SCHEDULED) {
-            throw new AuraHandledException(
+            throw userError(
                 String.format(NOT_SCHEDULED_TEMPLATE, new List<String>{ String.valueOf(request.Status__c) })
             );
         }
@@ -225,5 +246,16 @@ public with sharing class PayForceScheduledPaymentService {
 
     private static String resolveCurrency(String currencyCode) {
         return String.isBlank(currencyCode) ? DEFAULT_CURRENCY : currencyCode.trim().toUpperCase();
+    }
+
+    /**
+     * AuraHandledException.getMessage() returns a generic "Script-thrown exception" placeholder
+     * unless setMessage() is also called - see PayForceRecurringPaymentService.userError for the
+     * same established pattern elsewhere in this codebase.
+     */
+    private static AuraHandledException userError(String message) {
+        AuraHandledException ex = new AuraHandledException(message);
+        ex.setMessage(message);
+        return ex;
     }
 }

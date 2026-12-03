@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Payer_Account__c</fullName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <description>The account this payment's own Payment_Link__c was sent to, copied from Payment_Link__r.Payer_Account__c at capture time. This is what extends the org's existing "Customer Community User" Sharing Set to Payment__c - Payment__c has no Account/Contact path of its own otherwise, and a CspLitePortal (high-volume Community) user cannot be granted access any other way: neither Apex Managed Sharing nor a Public Group accepts that license type as a share target (confirmed live - both throw "invalid user or group"), leaving a Sharing Set the only mechanism this license supports at all.</description>
+    <externalId>false</externalId>
+    <inlineHelpText>The customer account this payment's link was sent to. Set automatically so the payer's own Community login can see this payment.</inlineHelpText>
+    <label>Payer Account</label>
+    <referenceTo>Account</referenceTo>
+    <relationshipLabel>Payments</relationshipLabel>
+    <relationshipName>Payments</relationshipName>
+    <required>false</required>
+    <trackTrending>false</trackTrending>
+    <type>Lookup</type>
+</CustomField>

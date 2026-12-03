@@ -1,6 +1,9 @@
 import { LightningElement, api, wire } from 'lwc';
 import getMyPayments from '@salesforce/apex/PayForceMyPaymentsController.getMyPayments';
 import getMyEmiPlans from '@salesforce/apex/PayForceMyPaymentsController.getMyEmiPlans';
+import getMyPendingPayments from '@salesforce/apex/PayForceMyPaymentsController.getMyPendingPayments';
+import getPaymentDetail from '@salesforce/apex/PayForceMyPaymentsController.getPaymentDetail';
+import getRecentActivity from '@salesforce/apex/PayForceMyPaymentsController.getRecentActivity';
 
 /**
  * payforceMyPayments
@@ -25,6 +28,17 @@ import getMyEmiPlans from '@salesforce/apex/PayForceMyPaymentsController.getMyEm
 const REFUND_STATUSES = new Set(['Refunded', 'Partly refunded', 'Refund requested']);
 
 /**
+ * Where the bell remembers when this payer last opened it. A browser-local convenience, not a
+ * record of anything - it only decides which of Apex's own rows are drawn with the "new" dot, and
+ * losing it (a different device, a cleared browser) costs nothing worse than a few older rows
+ * looking new again for one visit.
+ */
+const ACTIVITY_LAST_SEEN_KEY = 'pf_mp_activity_last_seen';
+/** How often the bell asks Apex for anything new while this page stays open. */
+const ACTIVITY_POLL_MS = 45000;
+const ACTIVITY_BADGE_CAP = 9;
+
+/**
  * The rail. Icons come from payforceIcon's 24x24 stroke set, so they match the merchant console's.
  *
  * "Overview" and "Instalments" rather than "Home" and "EMI": the rail is a list of sections, and a
@@ -42,6 +56,7 @@ const NAV = [
 /** The status chips over the transactions table. Refunded covers all three refund states. */
 const FILTERS = [
     { key: 'all', label: 'All' },
+    { key: 'awaiting', label: 'Awaiting payment' },
     { key: 'completed', label: 'Completed' },
     { key: 'authorized', label: 'Authorized' },
     { key: 'refunded', label: 'Refunded' }
@@ -59,9 +74,22 @@ export default class PayforceMyPayments extends LightningElement {
     loaded = false;
     error;
 
+    /**
+     * Links the payer was sent and has not paid (QA BUG-058): opened and abandoned, or never
+     * opened. Held apart from `rows` on purpose - everything built on `rows` (Overview totals, the
+     * Refunds section, the status chips) means money that has moved, and an unpaid request is not
+     * that. Only the Transactions list merges the two, in visibleRows.
+     */
+    pendingRows = [];
+
     emiPlans = [];
     emiLoaded = false;
     emiError;
+    /** The raw rows Apex returned, kept so toggling a plan open/closed can re-decorate without a
+     *  fresh wire call - see handleTogglePlan. */
+    _rawEmiPlans = [];
+    /** Which plans (by requestId) the payer has clicked open. Survives a data refresh. */
+    expandedPlanIds = new Set();
 
     /**
      * Which of the four sections the rail is showing.
@@ -76,8 +104,23 @@ export default class PayforceMyPayments extends LightningElement {
     /** Which status chip is pressed on the transactions table. Reset whenever a section is opened. */
     statusFilter = 'all';
 
+    /** Current page (1-based) for the Transactions / Refunds table, 20 rows per page. */
+    currentPage = 1;
+
+    /** Current page (1-based) for the Instalment plans list, 20 plans per page. */
+    emiPage = 1;
+
     /** The reference from the redirect, if the payer has just come back from paying. */
     justPaid;
+
+    /* ---------------------------------------------------------------------------------------
+     * The bell
+     * ------------------------------------------------------------------------------------- */
+
+    activityItems = [];
+    activityOpen = false;
+    activityLoaded = false;
+    _activityPollHandle;
 
     connectedCallback() {
         try {
@@ -88,6 +131,204 @@ export default class PayforceMyPayments extends LightningElement {
             }
         } catch (e) {
             /* No banner. The history below is the part that matters. */
+        }
+
+        this.loadActivity();
+        this.loadPending();
+        // A poll rather than a push: a new link or a completed payment can be written by an
+        // internal user, a Stripe webhook or the nightly EMI auto-charge batch, none of which are
+        // this payer's own browser session - there is nobody here to notify in the same request.
+        this._activityPollHandle = window.setInterval(() => {
+            this.loadActivity();
+            this.loadPending();
+        }, ACTIVITY_POLL_MS);
+        // Coming back to this tab (or to the page through the browser's Back button) after leaving a
+        // checkout unfinished is exactly when the unpaid request has to be there, not 45 seconds on.
+        this._onVisible = () => {
+            if (document.visibilityState === 'visible') {
+                this.loadPending();
+            }
+        };
+        document.addEventListener('visibilitychange', this._onVisible);
+        window.addEventListener('pageshow', this._onVisible);
+    }
+
+    disconnectedCallback() {
+        if (this._activityPollHandle) {
+            window.clearInterval(this._activityPollHandle);
+        }
+        if (this._onVisible) {
+            document.removeEventListener('visibilitychange', this._onVisible);
+            window.removeEventListener('pageshow', this._onVisible);
+        }
+    }
+
+    /**
+     * Imperative rather than @wire: an unpaid request is the one thing here that changes while the
+     * payer is away, so it must not be served from a cache. A failure leaves whatever was showing -
+     * the history underneath is the part that must not fail alongside it.
+     */
+    async loadPending() {
+        try {
+            const data = await getMyPendingPayments();
+            this.pendingRows = (data || []).map((r) => this.decoratePending(r));
+            if (this.statusFilter === 'awaiting' && this.pendingRows.length === 0) {
+                this.statusFilter = 'all';
+            }
+        } catch (e) {
+            /* Keep the last good list. */
+        }
+    }
+
+    decoratePending(row) {
+        const sentText = this.when(row.sentOn);
+        return {
+            key: `pending-${row.requestId}`,
+            isPending: true,
+            requestId: row.requestId,
+            reference: row.reference,
+            merchantName: row.merchantName,
+            amountText: this.money(row.amount, row.currencyCode),
+            paidOnText: sentText ? `Sent ${sentText}` : '',
+            metaText: [row.merchantName, sentText ? `Sent ${sentText}` : ''].filter((p) => p).join(' · '),
+            status: 'Awaiting payment',
+            statusClass: 'pf-mp-pill pf-mp-wait',
+            payerDisplay: '—',
+            linkCreatedByDisplay: row.linkCreatedByName || '—',
+            methodDisplay: '—',
+            tokenShort: '—',
+            linkToken: row.linkToken
+        };
+    }
+
+    /** Opens the checkout for a link. A full page load - Checkout is its own site page. */
+    openCheckout(token) {
+        if (!token) {
+            return;
+        }
+        const base = (this.checkoutPath || '/checkout').trim() || '/checkout';
+        const joiner = base.includes('?') ? '&' : '?';
+        window.location.assign(`${base}${joiner}t=${encodeURIComponent(token)}`);
+    }
+
+    handlePayPending(event) {
+        event.stopPropagation();
+        this.openCheckout(event.currentTarget.dataset.token);
+    }
+
+    /** Best-effort only: a bell nobody can see the badge on is a worse failure than losing it. */
+    readLastSeen() {
+        try {
+            const stored = window.localStorage.getItem(ACTIVITY_LAST_SEEN_KEY);
+            return stored ? new Date(stored) : null;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    writeLastSeen(when) {
+        try {
+            window.localStorage.setItem(ACTIVITY_LAST_SEEN_KEY, when.toISOString());
+        } catch (e) {
+            /* Nothing persists across a reload, but this visit still works. */
+        }
+    }
+
+    async loadActivity() {
+        try {
+            const since = this.readLastSeen();
+            const items = await getRecentActivity({ since: since ? since.toISOString() : null });
+            this.activityItems = (items || []).map((item) => this.decorateActivity(item));
+            this.activityLoaded = true;
+        } catch (e) {
+            // The bell is a convenience. A payer's history underneath is the part that must not
+            // fail alongside it, so this is swallowed rather than surfaced as a page-level error.
+            this.activityLoaded = true;
+        }
+    }
+
+    decorateActivity(item) {
+        return {
+            key: `${item.kind}-${item.paymentId || item.linkToken || item.occurredOn}`,
+            kind: item.kind,
+            icon: item.kind === 'Link' ? 'link' : 'check',
+            title: item.title,
+            amountText: this.money(item.amount, item.currencyCode),
+            whenText: this.relativeTime(item.occurredOn),
+            isLink: item.kind === 'Link',
+            linkToken: item.linkToken,
+            paymentId: item.paymentId
+        };
+    }
+
+    relativeTime(isoString) {
+        if (!isoString) {
+            return '';
+        }
+        const then = new Date(isoString).getTime();
+        const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
+        if (minutes < 1) {
+            return 'just now';
+        }
+        if (minutes < 60) {
+            return `${minutes} min ago`;
+        }
+        const hours = Math.round(minutes / 60);
+        if (hours < 24) {
+            return `${hours} hour${hours > 1 ? 's' : ''} ago`;
+        }
+        const days = Math.round(hours / 24);
+        return `${days} day${days > 1 ? 's' : ''} ago`;
+    }
+
+    get hasActivity() {
+        return this.activityItems.length > 0;
+    }
+
+    get activityCount() {
+        return this.activityItems.length;
+    }
+
+    get activityBadgeText() {
+        return this.activityCount > ACTIVITY_BADGE_CAP ? `${ACTIVITY_BADGE_CAP}+` : String(this.activityCount);
+    }
+
+    get showActivityBadge() {
+        return this.hasActivity;
+    }
+
+    get activityPanelClass() {
+        return this.activityOpen ? 'pf-mp-activity-panel pf-is-open' : 'pf-mp-activity-panel';
+    }
+
+    /**
+     * Opens the panel and, the moment it is opened, moves the checkpoint forward - the payer has
+     * now seen everything currently in the list, so none of it should still read as new next time
+     * the badge is computed. What is already showing in the panel stays visible until it closes;
+     * only the COUNT resets, so nothing the payer is looking at vanishes out from under them.
+     */
+    handleToggleActivity() {
+        this.activityOpen = !this.activityOpen;
+        if (this.activityOpen) {
+            this.writeLastSeen(new Date());
+        }
+    }
+
+    handleCloseActivity() {
+        this.activityOpen = false;
+    }
+
+    handleActivityItemClick(event) {
+        const { kind, token, id } = event.currentTarget.dataset;
+        this.activityOpen = false;
+        if (kind === 'Link' && token) {
+            const base = (this.checkoutPath || '/checkout').trim() || '/checkout';
+            const joiner = base.includes('?') ? '&' : '?';
+            window.location.assign(`${base}${joiner}t=${encodeURIComponent(token)}`);
+            return;
+        }
+        if (kind === 'Payment' && id) {
+            this.openDetail(id);
         }
     }
 
@@ -106,6 +347,7 @@ export default class PayforceMyPayments extends LightningElement {
     @wire(getMyEmiPlans)
     wiredEmiPlans({ data, error }) {
         if (data) {
+            this._rawEmiPlans = data;
             this.emiPlans = data.map((p) => this.decoratePlan(p));
             this.emiLoaded = true;
             this.emiError = undefined;
@@ -123,15 +365,24 @@ export default class PayforceMyPayments extends LightningElement {
      * the whole plan would answer a question nobody asked.
      */
     decoratePlan(plan) {
+        // Computed once, ahead of the row map: a row with money still owed on it reads as "Unpaid"
+        // only while the plan could still take a payment. Once the link itself is the problem, every
+        // such row is the same problem, not a payer's oversight - the badge should say so.
+        const stale = plan.amountDue > 0 && plan.payable !== true;
         const instalments = (plan.instalments || []).map((i) => {
             const paid = i.paid === true;
+            const expired = !paid && stale;
             return {
                 key: `${plan.requestId}-${i.instalmentNumber}`,
                 label: `EMI ${i.instalmentNumber}`,
                 amountText: this.money(i.amount, plan.currencyCode),
                 paid,
-                status: paid ? 'Paid' : 'Unpaid',
-                statusClass: paid ? 'pf-mp-pill pf-mp-ok' : 'pf-mp-pill pf-mp-wait',
+                status: paid ? 'Paid' : expired ? 'Link expired' : 'Unpaid',
+                statusClass: paid
+                    ? 'pf-mp-pill pf-mp-ok'
+                    : expired
+                    ? 'pf-mp-pill pf-mp-expired'
+                    : 'pf-mp-pill pf-mp-wait',
                 // A button only where there is something to pay and somewhere to pay it.
                 canPay: !paid && plan.payable === true,
                 token: plan.linkToken,
@@ -146,6 +397,7 @@ export default class PayforceMyPayments extends LightningElement {
         const termsText = plan.noCost
             ? `${plan.months} months, No-Cost EMI`
             : `${plan.months} months at ${this.trimRate(plan.interestRate)}% a year`;
+        const expanded = this.expandedPlanIds.has(plan.requestId);
 
         return {
             ...plan,
@@ -153,6 +405,13 @@ export default class PayforceMyPayments extends LightningElement {
             instalmentRows: instalments,
             totalText: this.money(plan.totalPayable, plan.currencyCode),
             dueText: this.money(plan.amountDue, plan.currencyCode),
+            /* Whether EMI 1..N are showing under the header - see handleTogglePlan. Starts
+             * collapsed: a payer with several plans sees every summary at a glance first, and
+             * opens the ones they actually want the instalment-by-instalment view of. */
+            expanded,
+            chevronClass: expanded ? 'pf-mp-plan-chevron pf-is-open' : 'pf-mp-plan-chevron',
+            cardClass: stale ? 'pf-mp-card pf-mp-plan pf-mp-plan--expired' : 'pf-mp-card pf-mp-plan',
+            principalText: this.money(plan.principal, plan.currencyCode),
             progressText: `${paidCount} of ${plan.months} paid`,
             termsText,
             metaText: [plan.merchantName, plan.reference].filter((p) => p).join(' \u00b7 '),
@@ -167,7 +426,14 @@ export default class PayforceMyPayments extends LightningElement {
             nextPayLabel: next ? `Pay EMI ${next.number}` : '',
             settled: plan.amountDue === 0,
             // Stale link, but money still owed: say so rather than showing dead buttons.
-            stale: plan.amountDue > 0 && plan.payable !== true
+            stale,
+            planStatusText: plan.amountDue === 0 ? 'Paid' : stale ? 'Link expired' : 'Active',
+            planStatusClass:
+                plan.amountDue === 0
+                    ? 'pf-mp-pill pf-mp-ok'
+                    : stale
+                    ? 'pf-mp-pill pf-mp-expired'
+                    : 'pf-mp-pill pf-mp-wait'
         };
     }
 
@@ -198,75 +464,144 @@ export default class PayforceMyPayments extends LightningElement {
         );
     }
 
+    /**
+     * Expands or collapses one plan's instalment rows (EMI 1..N, each with its amount, status and
+     * Pay button). The summary header - reference, merchant, terms, progress, totals, the meter -
+     * stays visible either way; only the row-by-row breakdown underneath is what this toggles.
+     *
+     * Toggled in memory and re-derived from _rawEmiPlans rather than patching the decorated row in
+     * place - decoratePlan is the one place that knows how to build a row, and keeping it that way
+     * means this handler cannot drift from what a fresh wire response would produce.
+     */
+    handleTogglePlan(event) {
+        const requestId = event.currentTarget.dataset.request;
+        if (!requestId) {
+            return;
+        }
+        if (this.expandedPlanIds.has(requestId)) {
+            this.expandedPlanIds.delete(requestId);
+        } else {
+            this.expandedPlanIds.add(requestId);
+        }
+        this.emiPlans = this._rawEmiPlans.map((p) => this.decoratePlan(p));
+    }
+
     // ---------------------------------------------------------------- one payment, in full
+    //
+    // The modal itself is c/payforceTransactionDetail, shared with the merchant console's own
+    // payforceTransactions so a payer and an operator see one payment described the same way. This
+    // page's job is only to fetch the payer-scoped detail (getPaymentDetail, which refuses anything
+    // that is not this payer's own) and hand it to the shared component.
+
+    selectedPaymentId;
+    detailData;
+    detailLoading = false;
+    detailError;
 
     /**
-     * The row the payer has opened, or undefined.
-     *
-     * Held as the decorated row rather than an id, because everything the panel shows is already
-     * on it - the list was never a summary of something richer waiting behind a second call.
+     * Opens the payment named on the row or button that was activated - the whole row and its
+     * explicit View button both call this, so either one opens the same modal the same way.
      */
-    selectedRow;
-
-    get hasSelection() {
-        return Boolean(this.selectedRow);
-    }
-
-    /**
-     * The detail, as label/value pairs.
-     *
-     * A list rather than a block of markup so the panel renders only what this payment actually
-     * has: a refund line appears because there was a refund, not because every payment gets an
-     * empty one. Nothing is invented - every value here came from the same payer-scoped Apex call
-     * that built the row.
-     */
-    get detailRows() {
-        const row = this.selectedRow;
-        if (!row) {
-            return [];
-        }
-        const lines = [
-            { key: 'merchant', label: 'Merchant', value: row.merchantName },
-            { key: 'date', label: 'Date', value: row.paidOnText },
-            { key: 'amount', label: 'Amount', value: row.amountText },
-            { key: 'status', label: 'Status', value: row.status }
-        ];
-        if (row.refundStatus) {
-            lines.push({ key: 'refundStatus', label: 'Refund', value: row.refundStatus });
-        }
-        if (row.refundedAmount) {
-            lines.push({
-                key: 'refunded',
-                label: 'Refunded',
-                value: this.money(row.refundedAmount, row.currencyCode)
-            });
-        }
-        if (row.currencyCode) {
-            lines.push({ key: 'currency', label: 'Currency', value: row.currencyCode });
-        }
-        lines.push({ key: 'id', label: 'Record', value: row.paymentId });
-        return lines.filter((line) => line.value !== null && line.value !== undefined && line.value !== '');
-    }
-
-    handleOpenRow(event) {
-        const id = event.currentTarget.dataset.id;
-        this.selectedRow = this.rows.find((r) => r.paymentId === id);
-    }
-
-    handleCloseRow() {
-        this.selectedRow = undefined;
-    }
-
-    /** Escape closes it, because a panel that traps you is worse than no panel. */
-    handleDetailKey(event) {
-        if (event.key === 'Escape') {
-            this.handleCloseRow();
-        }
-    }
-
-    /** The scrim closes; a click inside it must not travel up and close it again. */
-    stopClick(event) {
+    async handleOpenRow(event) {
         event.stopPropagation();
+        const paymentId = event.currentTarget.dataset.id;
+        await this.openDetail(paymentId);
+    }
+
+    /** Enter or Space activates the row exactly as a click would - the role="button" contract. */
+    handleRowKeydown(event) {
+        if (event.key !== 'Enter' && event.key !== ' ') {
+            return;
+        }
+        event.preventDefault();
+        const paymentId = event.currentTarget.dataset.id;
+        this.openDetail(paymentId);
+    }
+
+    async openDetail(paymentId) {
+        this.selectedPaymentId = paymentId;
+        this.detailData = undefined;
+        this.detailError = undefined;
+        this.detailLoading = true;
+        const dialog = this.template.querySelector('c-payforce-transaction-detail');
+        if (dialog) {
+            dialog.openDialog();
+        }
+
+        try {
+            const data = await getPaymentDetail({ paymentId });
+            // A second click landing before the first round trip finished must not let a stale
+            // response overwrite whichever payment the payer is looking at now.
+            if (this.selectedPaymentId !== paymentId) {
+                return;
+            }
+            this.detailData = data;
+        } catch (e) {
+            if (this.selectedPaymentId === paymentId) {
+                this.detailError = this.readError(e);
+            }
+        } finally {
+            if (this.selectedPaymentId === paymentId) {
+                this.detailLoading = false;
+            }
+        }
+    }
+
+    handleDetailClosed() {
+        this.selectedPaymentId = undefined;
+        this.detailData = undefined;
+        this.detailError = undefined;
+        this.detailLoading = false;
+    }
+
+    // ---------------------------------------------------------------- one payment, printed
+    //
+    // A separate action from View, on its own separate overlay (c/payforceReceipt): pressing Print
+    // opens the receipt and hands it straight to the browser's print dialog, rather than making the
+    // payer open the full detail panel first and look for a print action inside it.
+
+    receiptData;
+    receiptLoading = false;
+    receiptError;
+
+    async handlePrintRow(event) {
+        event.stopPropagation();
+        const paymentId = event.currentTarget.dataset.id;
+        if (!paymentId) {
+            return;
+        }
+        this.receiptData = undefined;
+        this.receiptError = undefined;
+        this.receiptLoading = true;
+        const dialog = this.template.querySelector('c-payforce-receipt');
+        if (dialog) {
+            dialog.openDialog();
+        }
+
+        try {
+            const data = await getPaymentDetail({ paymentId });
+            this.receiptData = data;
+            // Waits a tick so the dialog has actually painted the fetched data before printNow reads
+            // it - printNow is a no-op until rawReceipt is set anyway, but this keeps the printed
+            // content from racing the reactive re-render that sets it. printNow prints through a
+            // hidden iframe on this same page rather than a popup window, so unlike the timing this
+            // component used to need to preserve, nothing about waiting here can block the print.
+            Promise.resolve().then(() => {
+                const receipt = this.template.querySelector('c-payforce-receipt');
+                if (receipt) {
+                    receipt.printNow();
+                }
+            });
+        } catch (e) {
+            this.receiptError = this.readError(e);
+        } finally {
+            this.receiptLoading = false;
+        }
+    }
+
+    handleReceiptClosed() {
+        this.receiptData = undefined;
+        this.receiptError = undefined;
     }
 
     decorate(row) {
@@ -282,7 +617,11 @@ export default class PayforceMyPayments extends LightningElement {
              * is what lets it be read down the list without hunting.
              */
             metaText: [row.merchantName, paidOnText].filter((p) => p).join(' · '),
-            statusClass: this.toneFor(row.status)
+            statusClass: this.toneFor(row.status),
+            payerDisplay: row.payerName || '—',
+            linkCreatedByDisplay: row.linkCreatedByName || '—',
+            methodDisplay: row.methodType || '—',
+            tokenShort: row.gatewayToken ? `${row.gatewayToken.slice(0, 14)}…` : '—'
         };
     }
 
@@ -379,10 +718,14 @@ export default class PayforceMyPayments extends LightningElement {
         this.tab = event.currentTarget.dataset.tab;
         // Opening a section should show all of it. A chip left pressed from last time is a trap.
         this.statusFilter = 'all';
+        this.currentPage = 1;
+        this.emiPage = 1;
     }
 
     get filters() {
-        return FILTERS.map((f) => ({
+        // The Awaiting chip only exists while something is awaiting - a chip that always answers
+        // "nothing" is noise, and one left pressed over an empty list would hide the chips too.
+        return FILTERS.filter((f) => f.key !== 'awaiting' || this.pendingRows.length > 0).map((f) => ({
             ...f,
             cls: this.statusFilter === f.key ? 'pf-mp-chip pf-mp-chip-on' : 'pf-mp-chip',
             pressed: this.statusFilter === f.key ? 'true' : 'false'
@@ -391,11 +734,12 @@ export default class PayforceMyPayments extends LightningElement {
 
     /* Refunds is already a filtered view; a second row of filters over it would only subtract. */
     get showFilters() {
-        return this.tab === 'transactions' && this.rows.length > 0;
+        return this.tab === 'transactions' && (this.rows.length > 0 || this.pendingRows.length > 0);
     }
 
     handleFilter(event) {
         this.statusFilter = event.currentTarget.dataset.filter;
+        this.currentPage = 1;
     }
 
     get filtered() {
@@ -407,9 +751,16 @@ export default class PayforceMyPayments extends LightningElement {
      * The chips then narrow Transactions further, and only Transactions.
      */
     get visibleRows() {
+        // Unpaid requests lead the Transactions list - they are what needs the payer's attention -
+        // and appear under All and their own chip only. Every other chip is about money that moved.
+        if (this.tab === 'transactions' && this.statusFilter === 'awaiting') {
+            return this.pendingRows;
+        }
         const scoped =
             this.tab === 'refunds'
                 ? this.rows.filter((r) => r.refundStatus || REFUND_STATUSES.has(r.status))
+                : this.tab === 'transactions' && !this.filtered
+                ? [...this.pendingRows, ...this.rows]
                 : this.rows;
 
         if (!this.filtered) {
@@ -426,6 +777,91 @@ export default class PayforceMyPayments extends LightningElement {
 
     get hasRows() {
         return !this.isHome && !this.isEmi && this.visibleRows.length > 0;
+    }
+
+    pageInfo(list, page, pageSize = 20) {
+        const total = list.length;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        const safePage = Math.min(Math.max(1, page), totalPages);
+        const start = (safePage - 1) * pageSize;
+        const end = Math.min(start + pageSize, total);
+        return {
+            items: list.slice(start, start + pageSize),
+            totalPages,
+            safePage,
+            showPagination: total > pageSize,
+            isFirstPage: safePage <= 1,
+            isLastPage: safePage >= totalPages,
+            summary: `Showing ${start + 1}\u2013${end} of ${total} (Page ${safePage} of ${totalPages})`
+        };
+    }
+
+    get pagedRows() {
+        return this.pageInfo(this.visibleRows, this.currentPage).items;
+    }
+
+    get showPagination() {
+        return this.pageInfo(this.visibleRows, this.currentPage).showPagination;
+    }
+
+    get isFirstPage() {
+        return this.pageInfo(this.visibleRows, this.currentPage).isFirstPage;
+    }
+
+    get isLastPage() {
+        return this.pageInfo(this.visibleRows, this.currentPage).isLastPage;
+    }
+
+    get pageSummary() {
+        return this.pageInfo(this.visibleRows, this.currentPage).summary;
+    }
+
+    handlePrevPage() {
+        const info = this.pageInfo(this.visibleRows, this.currentPage);
+        if (!info.isFirstPage) {
+            this.currentPage = info.safePage - 1;
+        }
+    }
+
+    handleNextPage() {
+        const info = this.pageInfo(this.visibleRows, this.currentPage);
+        if (!info.isLastPage) {
+            this.currentPage = info.safePage + 1;
+        }
+    }
+
+    get pagedEmiPlans() {
+        return this.pageInfo(this.emiPlans, this.emiPage, 10).items;
+    }
+
+    get showEmiPagination() {
+        return this.pageInfo(this.emiPlans, this.emiPage, 10).showPagination;
+    }
+
+    get isFirstEmiPage() {
+        return this.pageInfo(this.emiPlans, this.emiPage, 10).isFirstPage;
+    }
+
+    get isLastEmiPage() {
+        return this.pageInfo(this.emiPlans, this.emiPage, 10).isLastPage;
+    }
+
+    get emiPageSummary() {
+        return this.pageInfo(this.emiPlans, this.emiPage, 10).summary;
+    }
+
+    handlePrevEmiPage() {
+        const info = this.pageInfo(this.emiPlans, this.emiPage, 10);
+        if (!info.isFirstPage) {
+            this.emiPage = info.safePage - 1;
+        }
+    }
+
+    handleNextEmiPage() {
+        const info = this.pageInfo(this.emiPlans, this.emiPage, 10);
+        if (!info.isLastPage) {
+            this.emiPage = info.safePage + 1;
+        }
     }
 
     get showEmpty() {

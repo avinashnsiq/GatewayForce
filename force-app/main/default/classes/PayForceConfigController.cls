@@ -60,6 +60,8 @@ public with sharing class PayForceConfigController {
         @AuraEnabled public Decimal routingPriority;
         @AuraEnabled public Datetime lastTestDate;
         @AuraEnabled public String merchantAccountId;
+        /** The gateway's public key. Safe to send to a browser; the secret one never leaves Apex. */
+        @AuraEnabled public String publishableKey;
 
         private GatewayRow(Gateway_Connection__c g) {
             this.id = g.Id;
@@ -73,6 +75,7 @@ public with sharing class PayForceConfigController {
             this.routingPriority = g.Routing_Priority__c;
             this.lastTestDate = g.Last_Test_Date__c;
             this.merchantAccountId = g.Merchant_Account_ID__c;
+            this.publishableKey = g.Publishable_Key__c;
         }
     }
 
@@ -310,6 +313,7 @@ public with sharing class PayForceConfigController {
         for (Gateway_Connection__c g : [
             SELECT Id, Name, Merchant__c, Gateway_Name__c, Environment__c, Connection_Status__c,
                    Is_Active__c, Is_Default__c, Routing_Priority__c, Named_Credential_API_Name__c,
+                   Publishable_Key__c,
                    Last_Test_Date__c, Merchant_Account_ID__c
             FROM Gateway_Connection__c
             WHERE Merchant__c = :merchantId
@@ -319,6 +323,115 @@ public with sharing class PayForceConfigController {
             rows.add(new GatewayRow(g));
         }
         return rows;
+    }
+
+    /** Where PayForceWebhookResourceGuest actually listens - see that class for why the path is fixed.
+     *  The one URL a merchant ever needs to paste into Stripe: PayForceWebhookResourceGuest routes both
+     *  one-time and recurring/subscription events off this same endpoint, by Stripe event type. */
+    private static final String WEBHOOK_PATH = '/services/apexrest/GatewayForce/gatewayforce/webhook/stripe/';
+
+    /**
+     * Where PayForceWebhookRouterGuest listens for Authorize.Net. The gateway is in the path and the
+     * merchant is not: the verifier finds the merchant from the transaction itself (see
+     * PayForceAuthorizeNetWebhookVerifier). The last segment must equal the Gateway_Key__c of the
+     * Webhook_Gateway__mdt row, or the router answers 404 "unknown gateway".
+     */
+    private static final String AUTHORIZE_NET_WEBHOOK_PATH =
+        '/services/apexrest/GatewayForce/gatewayforce/webhook/v2/authorizenet';
+
+    /** As above, for PayPal - Webhook_Gateway__mdt.Gateway_Key__c 'paypal' is the last segment. */
+    private static final String PAYPAL_WEBHOOK_PATH =
+        '/services/apexrest/GatewayForce/gatewayforce/webhook/v2/paypal';
+
+    /** As above, for Braintree - Webhook_Gateway__mdt.Gateway_Key__c 'braintree' is the last segment. */
+    private static final String BRAINTREE_WEBHOOK_PATH =
+        '/services/apexrest/GatewayForce/gatewayforce/webhook/v2/braintree';
+
+    /** As above, for Razorpay - Webhook_Gateway__mdt.Gateway_Key__c 'razorpay' is the last segment. */
+    private static final String RAZORPAY_WEBHOOK_PATH =
+        '/services/apexrest/GatewayForce/gatewayforce/webhook/v2/razorpay';
+
+    /**
+     * The URL an admin pastes into the gateway's own Webhooks settings, built from this merchant's
+     * saved Site URL (Site Setup tab, just above Gateway Setup in the wizard) plus the path THAT
+     * gateway's endpoint listens on. The path differs per gateway - pasting one gateway's URL into
+     * another's dashboard sends its events to a verifier that cannot read them, which answers 401 and
+     * the webhook never processes.
+     *
+     * @param gatewayName the gateway whose keys the admin is looking at (the Config Hub's selected
+     *        gateway). Blank falls back to the merchant's active gateway.
+     *
+     * Null when there is no active site configuration yet, or none has a URL saved - the page
+     * asks for that first rather than showing a link that cannot work - and null for a gateway that
+     * has no webhook endpoint at all (Adyen, Square and the rest), rather than a URL that leads nowhere.
+     */
+    @AuraEnabled(cacheable=true)
+    public static String getWebhookUrl(Id merchantId, String gatewayName) {
+        if (merchantId == null) {
+            return null;
+        }
+        String gateway = String.isBlank(gatewayName) ? activeGatewayName(merchantId) : gatewayName.trim();
+        String path = webhookPathFor(gateway, merchantId);
+        if (path == null) {
+            return null;
+        }
+        List<Site_Configuration__c> sites = [
+            SELECT Site_URL__c
+            FROM Site_Configuration__c
+            WHERE Merchant__c = :merchantId AND Site_URL__c != null
+            ORDER BY Is_Active__c DESC, Site_Name__c NULLS LAST, Name
+            LIMIT 1
+        ];
+        if (sites.isEmpty() || String.isBlank(sites[0].Site_URL__c)) {
+            return null;
+        }
+        String base = sites[0].Site_URL__c.trim().replaceAll('/+$', '');
+        if (!Pattern.matches('(?i)^https?://.*', base)) {
+            base = 'https://' + base;
+        }
+        return base + path;
+    }
+
+    /**
+     * The path a gateway's webhook endpoint answers on, or null when it has none.
+     *
+     * STRIPE STAYS ON ITS ORIGINAL ENDPOINT, NOT /webhook/v2/stripe. Both exist, but only the original
+     * (PayForceWebhookResourceGuest) can process a Stripe delivery from the public site: it publishes a
+     * platform event that an Automated Process subscriber turns into the Payment__c update, and it
+     * carries the subscription events too. The v2 route writes inline, as the site Guest User, which
+     * cannot Edit Payment__c, and it has no recurring routes - so pointing Stripe at it would accept
+     * deliveries and quietly change nothing.
+     */
+    @TestVisible
+    private static String webhookPathFor(String gatewayName, Id merchantId) {
+        if (PayForceStripeAdapter.GATEWAY_NAME.equalsIgnoreCase(gatewayName)) {
+            return WEBHOOK_PATH + merchantId;
+        }
+        if (PayForceGatewayService.AUTHORIZE_NET_GATEWAY_NAME.equalsIgnoreCase(gatewayName)) {
+            return AUTHORIZE_NET_WEBHOOK_PATH;
+        }
+        if (PayForcePayPalAdapter.GATEWAY_NAME.equalsIgnoreCase(gatewayName)) {
+            return PAYPAL_WEBHOOK_PATH;
+        }
+        if (PayForceBraintreeAdapter.GATEWAY_NAME.equalsIgnoreCase(gatewayName)) {
+            return BRAINTREE_WEBHOOK_PATH;
+        }
+        if (PayForceRazorpayAdapter.GATEWAY_NAME.equalsIgnoreCase(gatewayName)) {
+            return RAZORPAY_WEBHOOK_PATH;
+        }
+        return null;
+    }
+
+    /** The gateway the merchant is transacting on right now, or null when none is active. */
+    private static String activeGatewayName(Id merchantId) {
+        List<Gateway_Connection__c> active = [
+            SELECT Gateway_Name__c
+            FROM Gateway_Connection__c
+            WHERE Merchant__c = :merchantId AND Is_Active__c = TRUE
+            ORDER BY Is_Default__c DESC, Routing_Priority__c ASC NULLS LAST, LastModifiedDate DESC
+            LIMIT 1
+        ];
+        return active.isEmpty() ? null : active[0].Gateway_Name__c;
     }
 
     @AuraEnabled
@@ -368,7 +481,11 @@ public with sharing class PayForceConfigController {
     public static ConnectionTestResult testConnection(Id gatewayConnectionId) {
         ConnectionTestResult r = new ConnectionTestResult();
         List<Gateway_Connection__c> rows = [
-            SELECT Id, Named_Credential_API_Name__c, Gateway_Name__c
+            SELECT Id, Named_Credential_API_Name__c, Gateway_Name__c,
+                   /* PayPal only - PayForcePayPalAdapter.ping reads these two directly off the row,
+                      the same reason resolveActiveGateway selects them - see that field's own
+                      description. Blank for every other gateway and never referenced for one. */
+                   PayPal_Client_Id__c, PayPal_Client_Secret__c
             FROM Gateway_Connection__c
             WHERE Id = :gatewayConnectionId
             LIMIT 1
@@ -384,31 +501,110 @@ public with sharing class PayForceConfigController {
         if (String.isBlank(credential) || !Pattern.matches('^[A-Za-z][A-Za-z0-9_]*$', credential)) {
             r.success = false;
             r.statusCode = 0;
-            r.message = 'Set a valid Named Credential API name on this connection first.';
+            r.message = 'This connection isn\'t fully set up yet. Please finish its configuration and try again.';
             return r;
         }
 
         /*
-         * Stripe gets a real authenticated call instead of a reachability ping. GET on the bare
-         * host answers 404 whatever key you hold, so the generic probe below would have called a
-         * bogus key "Connected". /v1/balance needs a working secret key and nothing else, which
-         * makes a pass here mean the thing the admin actually wants to know.
+         * Stripe and PayPal both get a real authenticated call instead of a reachability ping. GET
+         * on the bare host answers 404 (or, for PayPal, a plain 401 that has nothing to do with
+         * whether the Client ID/Secret are right) whatever key you hold, so the generic probe below
+         * would either call a bogus key "Connected" or call a genuine one "rejected" - neither is
+         * the thing the admin actually wants to know. Stripe's /v1/balance and PayPal's own OAuth2
+         * token exchange (see PayForcePayPalAdapter.ping) both need a working credential and nothing
+         * else, which is what a pass here actually means.
          */
         if (PayForceStripeAdapter.GATEWAY_NAME.equalsIgnoreCase(rows[0].Gateway_Name__c)) {
             PayForceGatewayService.AuthResult probe = PayForceGatewayService.pingConnection(rows[0]);
             r.success = probe.success == true;
             r.statusCode = r.success ? 200 : 0;
             if (r.success) {
-                r.message = 'Connected. Stripe accepted the stored secret key.';
+                r.message = 'Connected successfully. Your Stripe account is verified and ready to accept payments.';
                 update new Gateway_Connection__c(
                     Id = gatewayConnectionId,
                     Connection_Status__c = 'Tested',
                     Last_Test_Date__c = System.now()
                 );
             } else if (String.isBlank(probe.errorMessage)) {
-                r.message = 'Stripe rejected the call (' + probe.responseCode + '). Save a valid secret key and try again.';
+                r.message = 'Stripe couldn\'t verify your account. Please check your API key and try again.';
             } else {
                 r.message = probe.errorMessage;
+            }
+            return r;
+        }
+
+        if (PayForcePayPalAdapter.GATEWAY_NAME.equalsIgnoreCase(rows[0].Gateway_Name__c)) {
+            PayForceGatewayService.AuthResult probe = PayForceGatewayService.pingConnection(rows[0]);
+            r.success = probe.success == true;
+            r.statusCode = r.success ? 200 : 0;
+            if (r.success) {
+                r.message = 'Connected successfully. Your PayPal account is verified and ready to accept payments.';
+                update new Gateway_Connection__c(
+                    Id = gatewayConnectionId,
+                    Connection_Status__c = 'Tested',
+                    Last_Test_Date__c = System.now()
+                );
+            } else {
+                r.message = String.isBlank(probe.errorMessage)
+                    ? 'PayPal couldn\'t verify your account. Please check your Client ID and Secret and try again.'
+                    : probe.errorMessage;
+            }
+            return r;
+        }
+
+        if (PayForceBraintreeAdapter.GATEWAY_NAME.equalsIgnoreCase(rows[0].Gateway_Name__c)) {
+            PayForceGatewayService.AuthResult probe = PayForceGatewayService.pingConnection(rows[0]);
+            r.success = probe.success == true;
+            r.statusCode = r.success ? 200 : 0;
+            if (r.success) {
+                r.message = 'Connected successfully. Your Braintree account is verified and ready to accept payments.';
+                update new Gateway_Connection__c(
+                    Id = gatewayConnectionId,
+                    Connection_Status__c = 'Tested',
+                    Last_Test_Date__c = System.now()
+                );
+            } else {
+                r.message = String.isBlank(probe.errorMessage)
+                    ? 'Braintree couldn\'t verify your account. Please check your Public Key and Private Key and try again.'
+                    : probe.errorMessage;
+            }
+            return r;
+        }
+
+        if (PayForceRazorpayAdapter.GATEWAY_NAME.equalsIgnoreCase(rows[0].Gateway_Name__c)) {
+            PayForceGatewayService.AuthResult probe = PayForceGatewayService.pingConnection(rows[0]);
+            r.success = probe.success == true;
+            r.statusCode = r.success ? 200 : 0;
+            if (r.success) {
+                r.message = 'Connected successfully. Your Razorpay account is verified and ready to accept payments.';
+                update new Gateway_Connection__c(
+                    Id = gatewayConnectionId,
+                    Connection_Status__c = 'Tested',
+                    Last_Test_Date__c = System.now()
+                );
+            } else {
+                r.message = String.isBlank(probe.errorMessage)
+                    ? 'Razorpay couldn\'t verify your account. Please check your Key ID and Key Secret and try again.'
+                    : probe.errorMessage;
+            }
+            return r;
+        }
+
+        if (PayForceGatewayService.AUTHORIZE_NET_GATEWAY_NAME.equalsIgnoreCase(rows[0].Gateway_Name__c)) {
+            PayForceGatewayService.AuthResult probe = PayForceGatewayService.pingConnection(rows[0]);
+            r.success = probe.success == true;
+            r.statusCode = r.success ? 200 : 0;
+            if (r.success) {
+                r.message = 'Connected successfully. Your Authorize.Net account is verified and ready to accept payments.';
+                update new Gateway_Connection__c(
+                    Id = gatewayConnectionId,
+                    Connection_Status__c = 'Tested',
+                    Last_Test_Date__c = System.now()
+                );
+            } else {
+                r.message = String.isBlank(probe.errorMessage)
+                    ? 'Authorize.Net couldn\'t verify your account. Please check your API Login ID and Transaction Key and try again.'
+                    : probe.errorMessage;
             }
             return r;
         }
@@ -426,22 +622,25 @@ public with sharing class PayForceConfigController {
             // Named Credential, so it is reported as a failure with its own wording.
             r.success = res.getStatusCode() > 0 && res.getStatusCode() < 400;
             if (r.success) {
-                r.message = 'Connected. The gateway responded with ' + res.getStatusCode() + '.';
+                r.message = 'Connected successfully. Your payment gateway is verified and ready to accept payments.';
                 update new Gateway_Connection__c(
                     Id = gatewayConnectionId,
                     Connection_Status__c = 'Tested',
                     Last_Test_Date__c = System.now()
                 );
             } else if (res.getStatusCode() == 401 || res.getStatusCode() == 403) {
-                r.message = 'The gateway was reached but rejected the credentials. Check the key in Setup.';
+                r.message = 'We reached your payment gateway, but it rejected your saved credentials. Please check them and try again.';
             } else {
-                r.message = 'The gateway responded with ' + res.getStatusCode() + '.';
+                r.message = 'Your payment gateway returned an unexpected response. Please try again in a moment.';
             }
         } catch (Exception e) {
             r.success = false;
             r.statusCode = 0;
-            r.message = 'The gateway could not be reached. Confirm the Named Credential ' + credential + ' exists in Setup.';
-            System.debug(LoggingLevel.WARN, 'testConnection failed: ' + e.getTypeName() + ' - ' + e.getMessage());
+            r.message = 'We couldn\'t reach your payment gateway. Please check your connection setup and try again.';
+            System.debug(
+                LoggingLevel.WARN,
+                'testConnection failed for Named Credential ' + credential + ': ' + e.getTypeName() + ' - ' + e.getMessage()
+            );
         }
         return r;
     }
@@ -495,26 +694,31 @@ public with sharing class PayForceConfigController {
      * Order matters - it is the order the methods appear at checkout.
      */
     private static final Map<String, List<String>> GATEWAY_METHODS = new Map<String, List<String>>{
-        'Stripe' => new List<String>{ 'Cards', 'ACH', 'Apple Pay', 'Google Pay' },
-        'Authorize.Net' => new List<String>{ 'Cards', 'ACH', 'Apple Pay', 'PayPal' },
-        'PayPal' => new List<String>{ 'PayPal Wallet', 'Pay in 4', 'Cards' },
-        'Braintree' => new List<String>{ 'Cards', 'PayPal', 'Venmo', 'Apple Pay', 'Google Pay' },
+        'Stripe' => new List<String>{ 'Credit Card', 'Debit Card', 'ACH', 'Apple Pay', 'UPI' },
+        // No Apple Pay: this app's Apple Pay is Stripe's Payment Request Button and the Authorize.Net
+        // checkout has no path for it, so the chip would be offered and then do nothing.
+        'Authorize.Net' => new List<String>{ 'Credit Card', 'Debit Card', 'ACH' },
+        'PayPal' => new List<String>{ 'PayPal Wallet', 'Pay in 4', 'Credit Card', 'Debit Card' },
+        'Braintree' => new List<String>{ 'Credit Card', 'Debit Card', 'ACH' },
         'Adyen' => new List<String>{
-            'Cards', 'Wallets', 'Regional Direct Debits', 'Local Bank Transfers'
+            'Credit Card', 'Debit Card', 'Wallets', 'Regional Direct Debits', 'Local Bank Transfers'
         },
-        'Square' => new List<String>{ 'Cards', 'Apple Pay', 'Google Pay', 'Square Pay', 'Gift Cards' },
-        'Razorpay' => new List<String>{ 'Cards', 'UPI', 'Net Banking', 'Wallets', 'Pay Later' }
+        'Square' => new List<String>{ 'Credit Card', 'Debit Card', 'Apple Pay', 'UPI', 'Square Pay', 'Gift Cards' },
+        'Razorpay' => new List<String>{ 'Credit Card', 'Debit Card', 'UPI', 'Net Banking', 'Wallets', 'Pay Later' }
     };
 
     /**
      * Entries that used to be stored under a different name.
      *
-     * Cards replaced a separate Credit Card and Debit Card, so a merchant who had either switched
-     * on should find Cards switched on rather than a fresh row reading off. Old rows are read for
+     * Credit Card and Debit Card replaced the single combined Cards row, and UPI replaced Google
+     * Pay's row on the gateways that renamed it, so a merchant who had either switched on should
+     * find the new row switched on rather than a fresh one reading off. Old rows are read for
      * their state and left where they are; nothing is rewritten behind the admin.
      */
     private static final Map<String, List<String>> METHOD_ALIASES = new Map<String, List<String>>{
-        'Cards' => new List<String>{ 'Credit Card', 'Debit Card' },
+        'Credit Card' => new List<String>{ 'Cards' },
+        'Debit Card' => new List<String>{ 'Cards' },
+        'UPI' => new List<String>{ 'Google Pay' },
         'Wallets' => new List<String>{ 'Wallet' },
         'Local Bank Transfers' => new List<String>{ 'Bank Transfer' }
     };
@@ -536,10 +740,8 @@ public with sharing class PayForceConfigController {
 
     /** What the payer is told a method is, where the bare picklist value would be terse. */
     private static final Map<String, String> METHOD_BLURB = new Map<String, String>{
-        'Cards' => 'Visa, Mastercard, American Express',
         'ACH' => 'Direct debit from a US bank account',
         'Apple Pay' => 'Apple Pay on supported devices',
-        'Google Pay' => 'Google Pay on supported devices',
         'PayPal' => 'A PayPal balance or linked account',
         'PayPal Wallet' => 'Pay from a PayPal balance',
         'Pay in 4' => 'PayPal instalments, four payments',
@@ -562,7 +764,44 @@ public with sharing class PayForceConfigController {
     private static List<String> methodsFor(String gatewayName) {
         List<String> types = GATEWAY_METHODS.get(gatewayName);
         /* An unrecognised gateway still gets cards, which every processor here takes. */
-        return types == null ? new List<String>{ 'Cards' } : types;
+        return types == null ? new List<String>{ 'Credit Card', 'Debit Card' } : types;
+    }
+
+    /**
+     * The chip row for a checkout: the methods the merchant has switched on, narrowed to what the ACTIVE
+     * gateway can take.
+     *
+     * Payment_Method__c rows belong to the merchant, not to a gateway, so switching gateway leaves the old
+     * one's rows behind - a merchant who moves from PayPal to Authorize.Net still has "PayPal Wallet" and
+     * "Pay in 4" switched on, and the checkout offered them to payers who would pick one and find nothing
+     * to pay with. The Config Hub never showed them because it is built from the catalogue above; this puts
+     * the checkout on the same catalogue, so the two cannot disagree. Order is the merchant's own.
+     *
+     * A row stored under an old name (METHOD_ALIASES) counts as the current entries it became, so a merchant
+     * who still has the original combined "Cards" row switched on keeps both card chips.
+     */
+    public static List<String> narrowToGateway(String gatewayName, List<String> enabled) {
+        List<String> kept = new List<String>();
+        if (enabled == null) {
+            return kept;
+        }
+        List<String> catalogue = methodsFor(gatewayName);
+        Set<String> known = new Set<String>(catalogue);
+        for (String method : enabled) {
+            if (known.contains(method)) {
+                if (!kept.contains(method)) {
+                    kept.add(method);
+                }
+                continue;
+            }
+            for (String entry : catalogue) {
+                List<String> oldNames = METHOD_ALIASES.get(entry);
+                if (oldNames != null && oldNames.contains(method) && !kept.contains(entry)) {
+                    kept.add(entry);
+                }
+            }
+        }
+        return kept;
     }
 
     /**
@@ -770,6 +1009,7 @@ public with sharing class PayForceConfigController {
         String gatewayName,
         String environment,
         String merchantAccountId,
+        String publishableKey,
         String namedCredential
     ) {
         try {
@@ -781,6 +1021,12 @@ public with sharing class PayForceConfigController {
             g.Gateway_Name__c = gatewayName;
             g.Environment__c = String.isBlank(environment) ? 'Sandbox' : environment;
             g.Merchant_Account_ID__c = merchantAccountId;
+            /*
+             * The PUBLIC half of the key pair, stored in the clear on purpose: it has to reach the
+             * payer's browser for Stripe to mount the card fields inside our own checkout. The
+             * secret key is not here and never is - it lives in the Named Credential.
+             */
+            g.Publishable_Key__c = publishableKey;
             g.Named_Credential_API_Name__c = namedCredential;
             if (recordId == null) {
                 g.Connection_Status__c = 'Draft';

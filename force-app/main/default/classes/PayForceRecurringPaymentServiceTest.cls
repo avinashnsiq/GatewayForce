@@ -428,7 +428,7 @@ private class PayForceRecurringPaymentServiceTest {
     @IsTest
     static void getRecurringCheckoutUrlRefusesASubscriptionThatIsAlreadyActive() {
         Merchant__c m = PayForceTestDataFactory.merchant();
-        // Spent, not Pending: what PayForceRecurringWebhookController.applyCheckoutCompleted does to
+        // Spent, not Pending: what PayForceRecurringWebhookEventHandler.applyCheckoutCompleted does to
         // the link once Stripe confirms the subscription started. The payer cannot see
         // Recurring_Payment__c.Status__c, so this is where "already set up" is now recorded.
         Payment_Link__c link = linkCarrying(m, 'cs_test_active', 'https://checkout.stripe.com/pay/cs_test_active');

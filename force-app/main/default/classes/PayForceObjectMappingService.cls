@@ -21,11 +21,6 @@
  */
 public with sharing class PayForceObjectMappingService {
 
-    /** Standard objects a payment realistically hangs off. Everything custom is offered anyway. */
-    private static final Set<String> STANDARD_ALLOWED = new Set<String>{
-        'opportunity', 'order', 'case', 'account', 'contract', 'invoice', 'quote', 'asset'
-    };
-
     /** Field types that can carry an amount. Anything else would be a nonsense choice. */
     private static final Set<Schema.DisplayType> AMOUNT_TYPES = new Set<Schema.DisplayType>{
         Schema.DisplayType.CURRENCY, Schema.DisplayType.DOUBLE, Schema.DisplayType.INTEGER,
@@ -39,6 +34,35 @@ public with sharing class PayForceObjectMappingService {
         Schema.DisplayType.REFERENCE, Schema.DisplayType.ID
     };
 
+    /** The one field type that can carry an address to send a payment request to. */
+    private static final Set<Schema.DisplayType> EMAIL_TYPES = new Set<Schema.DisplayType>{
+        Schema.DisplayType.EMAIL
+    };
+
+    /**
+     * How long a payment link raised from a record of the mapped object stays valid. The window is
+     * stored on the mapping (Link_Validity_Days__c) so each object can have its own; a row that
+     * has none - saved before the field existed, or left blank - reads as the default.
+     *
+     * The choices are the ones the Config Hub dropdown offers. They are enforced here as well as
+     * in the LWC because saveMappingWithLinkValidity is callable by anything that can reach it.
+     */
+    public static final Integer DEFAULT_LINK_VALIDITY_DAYS = 7;
+    public static final Set<Integer> LINK_VALIDITY_CHOICES = new Set<Integer>{ 1, 3, 7, 14, 30, 60, 90 };
+
+    /**
+     * The days a link should stay valid for a stored Link_Validity_Days__c. Anything that is not
+     * one of the offered choices - blank, or a number written straight into the field - reads as
+     * the default, so a bad value can never produce a link that expires at some surprising moment.
+     */
+    public static Integer effectiveLinkValidityDays(Decimal stored) {
+        if (stored == null) {
+            return DEFAULT_LINK_VALIDITY_DAYS;
+        }
+        Integer days = stored.intValue();
+        return LINK_VALIDITY_CHOICES.contains(days) ? days : DEFAULT_LINK_VALIDITY_DAYS;
+    }
+
     // ------------------------------------------------------------------ wrappers
 
     public class MappingRow {
@@ -48,7 +72,11 @@ public with sharing class PayForceObjectMappingService {
         @AuraEnabled public String objectLabel;
         @AuraEnabled public String amountField;
         @AuraEnabled public String referenceField;
+        @AuraEnabled public String amountFieldLabel;
+        @AuraEnabled public String referenceFieldLabel;
         @AuraEnabled public Boolean enabled;
+        /** Never null: a mapping with no stored value reports the default. */
+        @AuraEnabled public Integer linkValidDays;
     }
 
     public class FieldOption {
@@ -76,8 +104,9 @@ public with sharing class PayForceObjectMappingService {
 
         for (Payment_Object_Mapping__c m : [
             SELECT Id, Name, Object_API_Name__c, Amount_Field_API_Name__c,
-                   Reference_Field_API_Name__c, Is_Enabled__c
+                   Reference_Field_API_Name__c, Is_Enabled__c, Link_Validity_Days__c
             FROM Payment_Object_Mapping__c
+            WITH USER_MODE
             ORDER BY Name
         ]) {
             MappingRow row = new MappingRow();
@@ -87,23 +116,59 @@ public with sharing class PayForceObjectMappingService {
             row.amountField = m.Amount_Field_API_Name__c;
             row.referenceField = m.Reference_Field_API_Name__c;
             row.enabled = m.Is_Enabled__c;
+            row.linkValidDays = effectiveLinkValidityDays(m.Link_Validity_Days__c);
             row.objectLabel = labelFor(m.Object_API_Name__c, objectLabels);
+            row.amountFieldLabel = fieldLabelFor(m.Object_API_Name__c, m.Amount_Field_API_Name__c);
+            row.referenceFieldLabel = fieldLabelFor(m.Object_API_Name__c, m.Reference_Field_API_Name__c);
             rows.add(row);
         }
         return rows;
     }
 
-    /** Objects a payment can be raised from: anything custom, plus the usual standard suspects. */
+    /**
+     * Best-effort denylist of standard objects that exist to run Salesforce itself - users,
+     * permissions, automation, setup, security, content infrastructure - rather than to hold a
+     * business record an amount could ever belong to. Schema has no "is this a Setup object" flag
+     * to check, so this is named case by case; a future release can always introduce one this list
+     * does not yet know about, which is an acceptable gap for a dropdown, not a security boundary.
+     */
+    private static final Set<String> SETUP_OBJECT_DENYLIST = new Set<String>{
+        'User', 'UserRole', 'UserLicense', 'UserLogin', 'UserPreference', 'UserAppMenuCustomization',
+        'Profile', 'PermissionSet', 'PermissionSetAssignment', 'PermissionSetLicense',
+        'PermissionSetLicenseAssign', 'PermissionSetGroup', 'PermissionSetGroupComponent',
+        'SetupEntityAccess', 'FieldPermissions', 'ObjectPermissions', 'CustomPermission',
+        'Group', 'GroupMember', 'CollaborationGroup', 'CollaborationGroupMember', 'Queue',
+        'QueueSobject', 'RecordType', 'BusinessHours', 'Organization', 'Network', 'NetworkMember',
+        'CronTrigger', 'CronJobDetail', 'AsyncApexJob', 'ApexClass', 'ApexTrigger', 'ApexPage',
+        'ApexComponent', 'ApexLog', 'ApexTestQueueItem', 'ApexTestResult', 'StaticResource',
+        'EmailTemplate', 'Folder', 'Document', 'ContentDocument', 'ContentVersion',
+        'ContentDocumentLink', 'ContentWorkspace', 'Report', 'ReportType', 'Dashboard',
+        'DashboardComponent', 'Scontrol', 'Site', 'CustomObject', 'CustomField', 'ValidationRule',
+        'Flow', 'FlowDefinition', 'FlowInterview', 'WorkflowRule', 'ProcessInstance',
+        'ProcessInstanceStep', 'LoginHistory', 'SetupAuditTrail', 'EventLogFile', 'AuthProvider',
+        'ConnectedApplication', 'OauthToken', 'WebLink', 'Territory', 'Territory2',
+        'TenantUsageEntitlement', 'CustomBrand', 'CustomBrandAsset', 'CronJob'
+    };
+
+    /**
+     * Every queryable business object in the org, standard or custom - not curated to "the usual
+     * suspects" (Contact, Lead, a niche standard object all stay in reach), but no longer the raw
+     * global describe either: that included every Setup/system object Salesforce generates for
+     * itself (users, permissions, sharing, history, feed, automation...), which is noise no admin
+     * is ever choosing "Amount__c on" for, and long enough to make the combobox unusable. The
+     * dropdown that renders this is a search-as-you-type combobox rather than a plain select
+     * precisely because even the filtered list can still run into the hundreds in a typical org.
+     */
     @AuraEnabled(cacheable=true)
     public static List<FieldOption> getObjectOptions() {
         Map<String, FieldOption> bySortKey = new Map<String, FieldOption>();
         for (Schema.SObjectType t : Schema.getGlobalDescribe().values()) {
             Schema.DescribeSObjectResult d = t.getDescribe();
-            if (!d.isQueryable() || d.isDeprecatedAndHidden() || d.isCustomSetting()) {
-                continue;
-            }
             String api = d.getName();
-            if (!d.isCustom() && !STANDARD_ALLOWED.contains(api.toLowerCase())) {
+            if (!d.isQueryable() || !d.isCreateable() || !d.isUpdateable()
+                || d.isDeprecatedAndHidden() || d.isCustomSetting()
+                || SETUP_OBJECT_DENYLIST.contains(api)
+                || endsWithAny(api, SYSTEM_SUFFIXES)) {
                 continue;
             }
             FieldOption o = new FieldOption();
@@ -122,6 +187,20 @@ public with sharing class PayForceObjectMappingService {
         return out;
     }
 
+    /** The auto-generated companion objects every SObject gets, standard or custom, none of them a place to store an amount. */
+    private static final List<String> SYSTEM_SUFFIXES = new List<String>{
+        'Share', 'History', 'Feed', 'ChangeEvent', 'Tag', '__mdt', '__e', '__b'
+    };
+
+    private static Boolean endsWithAny(String value, List<String> suffixes) {
+        for (String suffix : suffixes) {
+            if (value.endsWith(suffix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * The fields on one object that could hold an amount.
      *
@@ -137,6 +216,17 @@ public with sharing class PayForceObjectMappingService {
     @AuraEnabled(cacheable=true)
     public static List<FieldOption> getReferenceFields(String objectApiName) {
         return fieldsOfType(objectApiName, REFERENCE_TYPES);
+    }
+
+    /**
+     * The Email-typed fields on one object, for the mapping that auto-fills who a payment
+     * request is sent to. Reuses the same Reference_Field_API_Name__c slot getReferenceFields
+     * draws from - only the choices on screen narrow to Email fields, nothing about how the
+     * value is stored or validated in saveMapping changes.
+     */
+    @AuraEnabled(cacheable=true)
+    public static List<FieldOption> getEmailFields(String objectApiName) {
+        return fieldsOfType(objectApiName, EMAIL_TYPES);
     }
 
     private static List<FieldOption> fieldsOfType(String objectApiName, Set<Schema.DisplayType> wanted) {
@@ -186,7 +276,28 @@ public with sharing class PayForceObjectMappingService {
         String developerName, String objectApiName, String amountField,
         String referenceField, Boolean enabled
     ) {
+        // No link window supplied: an existing mapping keeps the one it has, a new one gets the default.
+        return saveMappingWithLinkValidity(developerName, objectApiName, amountField, referenceField, enabled, null);
+    }
+
+    /**
+     * saveMapping plus the payment link window. It is a separate method rather than a sixth
+     * parameter because @AuraEnabled methods cannot be overloaded, and every existing caller passes
+     * five.
+     *
+     * @param linkValidDays one of LINK_VALIDITY_CHOICES, or null to leave an existing mapping's
+     *                      window alone (a new mapping then gets DEFAULT_LINK_VALIDITY_DAYS)
+     */
+    @AuraEnabled
+    public static SaveResult saveMappingWithLinkValidity(
+        String developerName, String objectApiName, String amountField,
+        String referenceField, Boolean enabled, Integer linkValidDays
+    ) {
         requireMetadataAdmin();
+
+        if (linkValidDays != null && !LINK_VALIDITY_CHOICES.contains(linkValidDays)) {
+            throw new AuraHandledException('Choose a link expiration of 1, 3, 7, 14, 30, 60 or 90 days.');
+        }
 
         if (String.isBlank(objectApiName)) {
             throw new AuraHandledException('Choose an object first.');
@@ -222,10 +333,17 @@ public with sharing class PayForceObjectMappingService {
             row.Id = (Id) developerName;
         } else {
             for (Payment_Object_Mapping__c existing : [
-                SELECT Id FROM Payment_Object_Mapping__c WHERE Object_API_Name__c = :objectApiName LIMIT 1
+                SELECT Id FROM Payment_Object_Mapping__c WHERE Object_API_Name__c = :objectApiName WITH USER_MODE LIMIT 1
             ]) {
                 row.Id = existing.Id;
             }
+        }
+
+        // Left unset on an update when nothing was chosen, so an upsert never overwrites a stored window.
+        if (linkValidDays != null) {
+            row.Link_Validity_Days__c = linkValidDays;
+        } else if (row.Id == null) {
+            row.Link_Validity_Days__c = DEFAULT_LINK_VALIDITY_DAYS;
         }
 
         try {
@@ -249,7 +367,7 @@ public with sharing class PayForceObjectMappingService {
         }
 
         List<Payment_Object_Mapping__c> rows = [
-            SELECT Id, Name, Is_Enabled__c FROM Payment_Object_Mapping__c WHERE Id = :developerName LIMIT 1
+            SELECT Id, Name, Is_Enabled__c FROM Payment_Object_Mapping__c WHERE Id = :developerName WITH USER_MODE LIMIT 1
         ];
         if (rows.isEmpty()) {
             throw new AuraHandledException('That mapping no longer exists.');
@@ -263,6 +381,29 @@ public with sharing class PayForceObjectMappingService {
         return out;
     }
 
+    /** Undoes disableMapping. Everything the mapping said - the object, the fields, the link window - was kept, so this is the one field flipping back, not a reconstruction. */
+    @AuraEnabled
+    public static SaveResult enableMapping(String developerName) {
+        requireMetadataAdmin();
+        if (String.isBlank(developerName)) {
+            throw new AuraHandledException('No mapping was named.');
+        }
+
+        List<Payment_Object_Mapping__c> rows = [
+            SELECT Id, Name, Is_Enabled__c FROM Payment_Object_Mapping__c WHERE Id = :developerName WITH USER_MODE LIMIT 1
+        ];
+        if (rows.isEmpty()) {
+            throw new AuraHandledException('That mapping no longer exists.');
+        }
+        rows[0].Is_Enabled__c = true;
+        update rows[0];
+
+        SaveResult out = new SaveResult();
+        out.developerName = rows[0].Id;
+        out.message = rows[0].Name + ' is enabled. A record of that type can raise a payment link again.';
+        return out;
+    }
+
     /** Removes a mapping outright. Possible here in a way it never was under custom metadata. */
     @AuraEnabled
     public static SaveResult deleteMapping(String developerName) {
@@ -271,7 +412,7 @@ public with sharing class PayForceObjectMappingService {
             throw new AuraHandledException('No mapping was named.');
         }
         List<Payment_Object_Mapping__c> rows = [
-            SELECT Id, Name FROM Payment_Object_Mapping__c WHERE Id = :developerName LIMIT 1
+            SELECT Id, Name FROM Payment_Object_Mapping__c WHERE Id = :developerName WITH USER_MODE LIMIT 1
         ];
         if (rows.isEmpty()) {
             throw new AuraHandledException('That mapping no longer exists.');
@@ -280,7 +421,7 @@ public with sharing class PayForceObjectMappingService {
         delete rows[0];
 
         SaveResult out = new SaveResult();
-        out.message = name + ' removed.';
+        out.message = 'Payment mapping for ' + name + ' has been deleted. Payment links can no longer be created from ' + name + ' pages.';
         return out;
     }
 
@@ -304,6 +445,16 @@ public with sharing class PayForceObjectMappingService {
         }
         base = base.removeEnd('_');
         return base.length() > 40 ? base.substring(0, 40) : base;
+    }
+
+    /** The label an admin sees on the record, falling back to the API name if the field is gone. */
+    private static String fieldLabelFor(String objectApiName, String fieldApiName) {
+        if (String.isBlank(fieldApiName)) {
+            return null;
+        }
+        Schema.SObjectType t = String.isBlank(objectApiName) ? null : Schema.getGlobalDescribe().get(objectApiName);
+        Schema.SObjectField f = (t == null) ? null : t.getDescribe().fields.getMap().get(fieldApiName);
+        return (f == null) ? fieldApiName : f.getDescribe().getLabel();
     }
 
     private static String labelFor(String objectApiName, Map<String, String> cache) {

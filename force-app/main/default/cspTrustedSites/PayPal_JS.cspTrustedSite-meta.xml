@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CspTrustedSite xmlns="http://soap.sforce.com/2006/04/metadata">
+    <context>All</context>
+    <description>Loads the PayPal JS SDK (Card Fields) so the checkout mounts PayPal's own hosted card number/expiry/CVV fields on our page instead of redirecting to PayPal. Fields are PayPal's own iframes; no card number enters our origin.</description>
+    <endpointUrl>https://www.paypal.com</endpointUrl>
+    <isActive>true</isActive>
+</CspTrustedSite>

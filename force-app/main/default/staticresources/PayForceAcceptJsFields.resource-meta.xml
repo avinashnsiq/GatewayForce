@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<StaticResource xmlns="http://soap.sforce.com/2006/04/metadata">
+    <cacheControl>Public</cacheControl>
+    <contentType>text/html</contentType>
+    <description>Authorize.Net card fields + Accept.js tokenising, drawn inline so one Pay press validates and submits - see the file's own header. Loaded in an iframe by payforceAuthorizeNetButton; same-origin, so no CSP Trusted Site is needed for the frame itself.</description>
+</StaticResource>

@@ -16,8 +16,9 @@
  * THIS CLASS NEVER CHARGES A CARD ITSELF
  *   startRecurringPayment only creates the standing records and asks Stripe to open a Checkout Session.
  *   Nothing is billed until the payer completes that Checkout page, and every billing cycle after the
- *   first is entirely Stripe's own clock - GatewayForce learns about it from the
- *   PayForceRecurringWebhookController webhook, not by polling or scheduling anything here.
+ *   first is entirely Stripe's own clock - GatewayForce learns about it from the same
+ *   PayForceWebhookResourceGuest webhook every other Stripe event posts to, not by polling or scheduling
+ *   anything here.
  *
  * ONLY STRIPE IS WIRED, LIKE PayForceGatewayService.refund()
  *   Subscriptions are a Stripe Billing concept with no agreed cross-gateway shape, so a merchant on
@@ -36,8 +37,8 @@
  *   to match - and `without sharing` does not rescue it either, which was measured against this org
  *   rather than assumed. The Stripe URL the payer needs is therefore copied onto the link itself at
  *   setup, in Payment_Link__c.Checkout_Url__c. The inbound webhook that reacts to Stripe's own billing
- *   events lives in PayForceRecurringWebhookController instead, `without sharing`, for the same reason
- *   PayForceWebhookResource is.
+ *   events is PayForceWebhookResourceGuest itself, `without sharing` - the same one endpoint every Stripe
+ *   event posts to, one-time and recurring alike.
  *
  * WHY A COMMUNITY LINK ROUTES THROUGH /link BUT A GUEST LINK DOES NOT
  *   PayForceLinkService.checkoutUrl already faces this choice for the one-time flow and answers it the
@@ -145,7 +146,7 @@ public with sharing class PayForceRecurringPaymentService {
      *   later checkout.session.completed webhook back to this record therefore does not use Stripe
      *   metadata (which would need an Id that does not exist yet) - it uses the Checkout Session id
      *   itself, stamped onto Recurring_Payment__c.Stripe_Checkout_Session_Id__c at insert time and
-     *   looked up by PayForceRecurringWebhookController.applyCheckoutCompleted.
+     *   looked up by PayForceRecurringWebhookEventHandler.applyCheckoutCompleted.
      *
      *   One consequence: if Stripe refuses the session, nothing is written at all - there is no
      *   half-created record to clean up or retry from, the same way PayForceCheckoutController.startCheckout
@@ -392,7 +393,7 @@ public with sharing class PayForceRecurringPaymentService {
      *
      *   The two validity rules below are the link's own, the same ones the checkout page already
      *   applied before it rendered the button. Spending the link is what now says "already set up":
-     *   PayForceRecurringWebhookController.applyCheckoutCompleted marks it used when Stripe confirms
+     *   PayForceRecurringWebhookEventHandler.applyCheckoutCompleted marks it used when Stripe confirms
      *   the subscription started, because the Recurring_Payment__c.Status__c that used to say so is
      *   invisible to the payer.
      */

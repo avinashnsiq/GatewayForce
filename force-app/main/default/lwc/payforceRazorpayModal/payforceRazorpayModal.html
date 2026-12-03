@@ -1,0 +1,19 @@
+<template>
+    <template lwc:if={isOpen}>
+        <div class="pf-rzp-modal" role="dialog" aria-modal="true" aria-label="Razorpay Checkout">
+            <template lwc:if={isLoading}>
+                <div class="pf-rzp-modal__loading">
+                    <c-payforce-orbit size="44" label="Opening Razorpay Checkout..."></c-payforce-orbit>
+                    <button type="button" class="pf-rzp-modal__cancel" onclick={handleCancel}>Cancel</button>
+                </div>
+            </template>
+            <iframe
+                class="pf-rzp-modal__frame"
+                src={frameUrl}
+                title="Razorpay Checkout"
+                allow="payment *"
+                onload={handleFrameLoad}
+            ></iframe>
+        </div>
+    </template>
+</template>

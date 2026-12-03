@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Authorize_Net_Api_Login_Id__c</fullName>
+    <label>Authorize.Net API Login ID</label>
+    <description>Authorize.Net requires merchantAuthentication (API Login ID + Transaction Key) embedded inside every request's JSON body, not in an HTTP header - the one auth shape the Named Credential's automatic secret injection cannot reach (see PayForceCredentialService header comment). This field exists so PayForceGatewayService can read the value directly. Plain Text rather than EncryptedText deliberately: this org's EncryptedText fields return masked asterisks to Apex/SOQL even with View Encrypted Data granted to the running user's profile (confirmed live, char-code compared, not a debug-log artifact), which made the value permanently unreadable by the one thing that needs it. Hidden from every profile's UI via Field-Level Security instead - see that setting on this field.</description>
+    <inlineHelpText>Authorize.Net Merchant Interface: Account, Settings, API Credentials &amp; Keys, API Login ID.</inlineHelpText>
+    <externalId>false</externalId>
+    <length>100</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

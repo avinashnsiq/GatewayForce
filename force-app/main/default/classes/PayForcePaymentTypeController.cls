@@ -78,6 +78,7 @@ public with sharing class PayForcePaymentTypeController {
                 SELECT Id, Name, Merchant__c, Request_Type__c, Is_Enabled__c
                 FROM Payment_Type__c
                 WHERE Merchant__c = :merchantId
+                WITH USER_MODE
                 ORDER BY Is_Enabled__c DESC, CreatedDate
                 LIMIT 500
             ]) {
@@ -131,6 +132,7 @@ public with sharing class PayForcePaymentTypeController {
                 SELECT Id
                 FROM Payment_Type__c
                 WHERE Merchant__c = :merchantId AND Request_Type__c = :requestType
+                WITH USER_MODE
                 ORDER BY CreatedDate
                 LIMIT 1
             ];

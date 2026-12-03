@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Section_Order__c</fullName>
+    <label>Section Order</label>
+    <description>The order of the checkout's top-level blocks, as arranged by dragging them in the Config Hub's Live Portal preview. A comma separated list of section ids, e.g. header,card,footer. Read by the checkout page so a payer sees the same arrangement the merchant designed. An unknown or missing id falls back to the shipped order rather than dropping the block.</description>
+    <inlineHelpText>Set by dragging blocks in the Live Portal preview. Comma separated: header,card,footer.</inlineHelpText>
+    <externalId>false</externalId>
+    <length>255</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

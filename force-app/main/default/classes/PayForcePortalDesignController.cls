@@ -97,6 +97,15 @@ public with sharing class PayForcePortalDesignController {
         @AuraEnabled public String socialLinks;
         @AuraEnabled public String footerAlignment;
 
+        /**
+         * The arrangement a merchant dragged out in the Live Portal preview, as comma separated
+         * ids: sectionOrder over the top-level blocks, cardRowOrder over the rows in the payment
+         * card. Persisted so the checkout page can render in the same order the preview showed -
+         * before these existed the dragging was a local nicety no payer ever saw.
+         */
+        @AuraEnabled public String sectionOrder;
+        @AuraEnabled public String cardRowOrder;
+
         @AuraEnabled public Map<String, String> themeTokens;
     }
 
@@ -202,10 +211,10 @@ public with sharing class PayForcePortalDesignController {
             cfg.Site_Name__c = design.siteName;
             cfg.Site_URL__c = design.siteUrl;
             cfg.Experience_Site_Name__c = design.experienceSiteName;
-            cfg.Logo_URL__c = design.logoUrl;
+            applyImage(cfg, 'logo', design.logoUrl);
             cfg.Theme__c = String.isBlank(design.theme) ? 'Custom' : design.theme;
             cfg.Background_Color__c = design.backgroundColor;
-            cfg.Background_Image_URL__c = design.backgroundImageUrl;
+            applyImage(cfg, 'background', design.backgroundImageUrl);
             cfg.Primary_Color__c = design.primaryColor;
             cfg.Accent_Color__c = design.accentColor;
             cfg.Muted_Color__c = design.mutedColor;
@@ -231,6 +240,8 @@ public with sharing class PayForcePortalDesignController {
             cfg.Copyright_Text__c = design.copyrightText;
             cfg.Social_Links__c = design.socialLinks;
             cfg.Footer_Alignment__c = design.footerAlignment;
+            cfg.Section_Order__c = design.sectionOrder;
+            cfg.Card_Row_Order__c = design.cardRowOrder;
             cfg.Guest_Access_Enabled__c = design.guestAccessEnabled == true;
             cfg.Community_Access_Enabled__c = design.communityAccessEnabled == true;
             cfg.Is_Active__c = design.isActive == null ? true : design.isActive;
@@ -289,9 +300,11 @@ public with sharing class PayForcePortalDesignController {
                    Theme_Mode__c, Heading_Weight__c, Body_Weight__c, Header_Background_Color__c,
                    Header_Text_Color__c, Header_Text__c, Logo_Placement__c, Navigation_Appearance__c,
                    Show_Portal_Branding__c, Show_Footer__c, Footer_Background_Color__c, Footer_Text_Color__c,
-                   Footer_Text__c, Show_Logo_In_Footer__c, Copyright_Text__c, Social_Links__c, Footer_Alignment__c
+                   Footer_Text__c, Show_Logo_In_Footer__c, Copyright_Text__c, Social_Links__c, Footer_Alignment__c,
+                   Section_Order__c, Card_Row_Order__c, Logo_Image_Data__c, Background_Image_Data__c
             FROM Site_Configuration__c
             WHERE Merchant__c = :merchantId AND Is_Active__c = TRUE
+            WITH USER_MODE
             ORDER BY LastModifiedDate DESC
             LIMIT 1
         ];
@@ -307,9 +320,11 @@ public with sharing class PayForcePortalDesignController {
                    Theme_Mode__c, Heading_Weight__c, Body_Weight__c, Header_Background_Color__c,
                    Header_Text_Color__c, Header_Text__c, Logo_Placement__c, Navigation_Appearance__c,
                    Show_Portal_Branding__c, Show_Footer__c, Footer_Background_Color__c, Footer_Text_Color__c,
-                   Footer_Text__c, Show_Logo_In_Footer__c, Copyright_Text__c, Social_Links__c, Footer_Alignment__c
+                   Footer_Text__c, Show_Logo_In_Footer__c, Copyright_Text__c, Social_Links__c, Footer_Alignment__c,
+                   Section_Order__c, Card_Row_Order__c, Logo_Image_Data__c, Background_Image_Data__c
             FROM Site_Configuration__c
             WHERE Id = :configId
+            WITH USER_MODE
             LIMIT 1
         ];
         return rows.isEmpty() ? null : rows[0];
@@ -349,10 +364,12 @@ public with sharing class PayForcePortalDesignController {
             d.siteName = cfg.Site_Name__c;
             d.siteUrl = cfg.Site_URL__c;
             d.experienceSiteName = cfg.Experience_Site_Name__c;
-            d.logoUrl = cfg.Logo_URL__c;
+            d.logoUrl = String.isNotBlank(cfg.Logo_Image_Data__c) ? cfg.Logo_Image_Data__c : cfg.Logo_URL__c;
             d.theme = cfg.Theme__c;
             d.backgroundColor = safeHex(cfg.Background_Color__c, INVERTED_GROUND);
-            d.backgroundImageUrl = cfg.Background_Image_URL__c;
+            d.backgroundImageUrl = String.isNotBlank(cfg.Background_Image_Data__c)
+                ? cfg.Background_Image_Data__c
+                : cfg.Background_Image_URL__c;
             d.primaryColor = safeHex(cfg.Primary_Color__c, INVERTED_CARD);
             d.accentColor = safeHex(cfg.Accent_Color__c, INVERTED_ACCENT);
             d.mutedColor = safeHex(cfg.Muted_Color__c, INVERTED_MUTED);
@@ -370,6 +387,8 @@ public with sharing class PayForcePortalDesignController {
             d.headerBackgroundColor = cfg.Header_Background_Color__c;
             d.headerTextColor = cfg.Header_Text_Color__c;
             d.headerText = cfg.Header_Text__c;
+            d.sectionOrder = cfg.Section_Order__c;
+            d.cardRowOrder = cfg.Card_Row_Order__c;
             d.logoPlacement = cfg.Logo_Placement__c;
             d.navigationAppearance = cfg.Navigation_Appearance__c;
             d.showPortalBranding = cfg.Show_Portal_Branding__c;
@@ -424,10 +443,64 @@ public with sharing class PayForcePortalDesignController {
         }
     }
 
+    /**
+     * Turns an internal failure into something the admin on screen can act on.
+     *
+     * THE CAUSE IS INCLUDED, DELIBERATELY.
+     *   This used to report the bare userMessage and log the real exception, so "The portal design
+     *   could not be saved." was the entire story an admin got - no field, no reason, nothing to do
+     *   next but guess. That is the right posture on a payer-facing checkout, where a stack trace
+     *   tells a stranger about our internals; it is the wrong one here. The Config Hub is reachable
+     *   only by staff who administer this org, and the causes are things only they can fix: a field
+     *   they cannot edit, a validation rule, a picklist value that is no longer valid.
+     *
+     *   The message is still bounded and scrubbed rather than passed through raw, because a DML
+     *   exception can be long and can quote record data back.
+     */
+
+    /**
+     * Puts an image where it can actually be stored.
+     *
+     * The Config Hub's uploader reads a file with FileReader.readAsDataURL, which produces a data
+     * URI thousands of characters long. Logo_URL__c and Background_Image_URL__c are Url fields and
+     * cap at 255, so an upload could never be saved through them - the DML failed and the admin got
+     * "The portal design could not be saved." with nothing to act on. That is what these two
+     * companion Long Text Area fields exist for.
+     *
+     * Exactly one of the pair holds a value at a time. Writing both would leave the checkout
+     * choosing between two images, and clearing the other is what makes "remove" work.
+     */
+    private static void applyImage(Site_Configuration__c cfg, String slot, String value) {
+        Boolean isData = String.isNotBlank(value) && value.trim().toLowerCase().startsWith('data:');
+        String url = isData ? null : value;
+        String data = isData ? value.trim() : null;
+
+        if (slot == 'logo') {
+            cfg.Logo_URL__c = url;
+            cfg.Logo_Image_Data__c = data;
+        } else {
+            cfg.Background_Image_URL__c = url;
+            cfg.Background_Image_Data__c = data;
+        }
+    }
+
     private static AuraHandledException asUserError(Exception e, String userMessage) {
         System.debug(LoggingLevel.ERROR, 'PayForcePortalDesignController: ' + e.getTypeName() + ' - ' + e.getMessage());
-        AuraHandledException ex = new AuraHandledException(userMessage);
-        ex.setMessage(userMessage);
+
+        String cause = (e == null) ? null : e.getMessage();
+        if (String.isNotBlank(cause)) {
+            cause = cause.replaceAll('\\s+', ' ').trim();
+            if (cause.length() > CAUSE_MAX_LENGTH) {
+                cause = cause.substring(0, CAUSE_MAX_LENGTH) + '…';
+            }
+        }
+
+        String full = String.isBlank(cause) ? userMessage : userMessage + ' ' + cause;
+        AuraHandledException ex = new AuraHandledException(full);
+        ex.setMessage(full);
         return ex;
     }
+
+    /** Long enough to carry a DML message and its field name; short enough not to be a payload. */
+    private static final Integer CAUSE_MAX_LENGTH = 400;
 }

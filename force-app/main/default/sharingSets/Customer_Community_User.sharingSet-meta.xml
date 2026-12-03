@@ -24,6 +24,12 @@
         <objectField>Payer_Account__c</objectField>
         <userField>Account</userField>
     </accessMappings>
+    <accessMappings>
+        <accessLevel>Read</accessLevel>
+        <object>Payment__c</object>
+        <objectField>Payer_Account__c</objectField>
+        <userField>Account</userField>
+    </accessMappings>
     <description>Sharing set for Customer Community User</description>
     <name>Customer Community User</name>
     <profiles>customer community user</profiles>

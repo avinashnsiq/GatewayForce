@@ -20,7 +20,8 @@ public with sharing class PayForceLinkService {
 
     /** Hex from a 256-bit platform key: unguessable, URL-safe, fixed length. */
     private static final Integer TOKEN_BYTES = 32;
-    private static final Integer DEFAULT_VALID_DAYS = 7;
+    /** What a link gets when its object has no mapping, or the mapping has no window of its own. */
+    private static final Integer DEFAULT_VALID_DAYS = PayForceObjectMappingService.DEFAULT_LINK_VALIDITY_DAYS;
     private static final Integer DEFAULT_MAX_USES = 1;
     private static final String DEFAULT_CURRENCY = 'USD';
 
@@ -76,8 +77,18 @@ public with sharing class PayForceLinkService {
         @AuraEnabled public Decimal suggestedAmount;
         @AuraEnabled public String suggestedAmountSource;
         @AuraEnabled public Boolean gatewayReady = false;
+        /** False when the merchant has no active Site_Configuration__c - see checkoutUrl's own fallback. */
+        @AuraEnabled public Boolean siteReady = false;
+        /**
+         * True until proven otherwise by a real record: with no recordId (an App Page with nothing
+         * to check) there is nothing to block on, so this starts true rather than guessing at a
+         * record this call was never given.
+         */
+        @AuraEnabled public Boolean mappingReady = true;
         @AuraEnabled public String blocker;
         @AuraEnabled public List<String> defaultRecipients = new List<String>();
+        /** The mapping's link window for this record's object, or the default when it has none. */
+        @AuraEnabled public Integer defaultValidDays = DEFAULT_VALID_DAYS;
     }
 
     /**
@@ -104,10 +115,16 @@ public with sharing class PayForceLinkService {
         @AuraEnabled public String paymentStatus;
         @AuraEnabled public Id paymentId;
         @AuraEnabled public String methodType;
+        @AuraEnabled public String paymentType;
+        @AuraEnabled public String recipientEmail;
         @AuraEnabled public Decimal refundedAmount;
+        /** The gateway that took the payment; the refund form needs it to know whether a partial refund is allowed. */
+        @AuraEnabled public String gatewayName;
         @AuraEnabled public String failureReason;
         @AuraEnabled public String deliveryChannel;
         @AuraEnabled public Date dueDate;
+        /** When a Scheduled request will actually fire - a real moment, not just the day dueDate carries. */
+        @AuraEnabled public Datetime scheduledDateTime;
         @AuraEnabled public Datetime sentDate;
         @AuraEnabled public Datetime createdDate;
         @AuraEnabled public Datetime processedDate;
@@ -130,13 +147,23 @@ public with sharing class PayForceLinkService {
         }
         ctx.merchantId = merchant.Id;
         ctx.merchantName = merchant.Name;
-        ctx.currencyCode = DEFAULT_CURRENCY;
+        ctx.currencyCode = String.isNotBlank(merchant.Default_Currency__c)
+            ? merchant.Default_Currency__c.trim().toUpperCase()
+            : DEFAULT_CURRENCY;
 
         ctx.gatewayReady = [
             SELECT COUNT() FROM Gateway_Connection__c WHERE Merchant__c = :merchant.Id AND Is_Active__c = TRUE
         ] > 0;
         if (!ctx.gatewayReady) {
             ctx.blocker = 'This merchant has no active gateway connection, so a link would have nowhere to send the payment.';
+        }
+
+        ctx.siteReady = [
+            SELECT COUNT() FROM Site_Configuration__c WHERE Merchant__c = :merchant.Id AND Is_Active__c = TRUE
+        ] > 0;
+        if (ctx.gatewayReady && !ctx.siteReady) {
+            ctx.blocker = 'Payments are currently paused for this site. Please ask your administrator to ' +
+                'activate the site before generating payment links.';
         }
 
         if (recordId != null) {
@@ -146,21 +173,38 @@ public with sharing class PayForceLinkService {
     }
 
     /**
-     * Pulls the name and a likely amount off the record the link is being raised from.
+     * Pulls the name, a likely amount, and a default recipient off the record the link is being
+     * raised from.
      *
      * The amount field is whatever Payment_Object_Mapping__c says it is for that object. When no
      * mapping exists the amount is simply left blank for the user to type, because guessing at a
-     * currency field by name is how a link ends up asking for the wrong number.
+     * currency field by name is how a link ends up asking for the wrong number. The recipient
+     * works the same way off Reference_Field_API_Name__c, which the Config Hub now offers only
+     * as an Email-mapping choice - the instanceof check below is what stops an object mapped
+     * before that change, still pointing at some other field type, from feeding a non-address
+     * into Send To.
      */
     private static void readSourceRecord(Id recordId, LinkContext ctx) {
         String objectApiName = recordId.getSObjectType().getDescribe().getName();
 
         List<Payment_Object_Mapping__c> mappings = [
-            SELECT Amount_Field_API_Name__c, Reference_Field_API_Name__c
+            SELECT Amount_Field_API_Name__c, Reference_Field_API_Name__c, Link_Validity_Days__c
             FROM Payment_Object_Mapping__c
             WHERE Object_API_Name__c = :objectApiName AND Is_Enabled__c = TRUE
             LIMIT 1
         ];
+        if (!mappings.isEmpty()) {
+            ctx.defaultValidDays = PayForceObjectMappingService.effectiveLinkValidityDays(mappings[0].Link_Validity_Days__c);
+        }
+
+        // Same priority order as gatewayReady/siteReady above - whichever is wrong first is the
+        // one message on screen, not the last blocker to run overwriting an earlier, truer one.
+        ctx.mappingReady = !mappings.isEmpty();
+        if (ctx.gatewayReady && ctx.siteReady && !ctx.mappingReady) {
+            ctx.blocker = 'This kind of record (' + recordId.getSObjectType().getDescribe().getLabel() +
+                ') is not set up to raise payments right now. Please ask your administrator to enable it ' +
+                'in the Configuration Hub.';
+        }
 
         Set<String> fields = new Set<String>{ 'Id' };
         Map<String, Schema.SObjectField> describe = recordId.getSObjectType().getDescribe().fields.getMap();
@@ -172,6 +216,12 @@ public with sharing class PayForceLinkService {
             fields.add(amountField);
         } else {
             amountField = null;
+        }
+        String emailField = mappings.isEmpty() ? null : mappings[0].Reference_Field_API_Name__c;
+        if (String.isNotBlank(emailField) && describe.containsKey(emailField.toLowerCase())) {
+            fields.add(emailField);
+        } else {
+            emailField = null;
         }
 
         String soql = 'SELECT ' + String.join(new List<String>(fields), ', ') +
@@ -190,6 +240,74 @@ public with sharing class PayForceLinkService {
                 ctx.suggestedAmountSource = objectApiName + '.' + amountField;
             }
         }
+        if (emailField != null) {
+            Object value = row.get(emailField);
+            if (value instanceof String && String.isNotBlank((String) value) && ((String) value).contains('@')) {
+                ctx.defaultRecipients = new List<String>{ (String) value };
+            }
+        }
+    }
+
+    /**
+     * How many days a link raised from this record should stay valid: the window on the enabled
+     * mapping for the record's object, or the default when there is no record, no mapping, or the
+     * mapping has no window. Read fresh at the moment a link is raised, never taken from a value the
+     * page cached earlier, so an admin's change applies to the very next link.
+     */
+    private static Integer mappedValidDays(Id recordId) {
+        if (recordId == null) {
+            return DEFAULT_VALID_DAYS;
+        }
+        String objectApiName = recordId.getSObjectType().getDescribe().getName();
+        List<Payment_Object_Mapping__c> mappings = [
+            SELECT Link_Validity_Days__c
+            FROM Payment_Object_Mapping__c
+            WHERE Object_API_Name__c = :objectApiName AND Is_Enabled__c = TRUE
+            LIMIT 1
+        ];
+        return mappings.isEmpty()
+            ? DEFAULT_VALID_DAYS
+            : PayForceObjectMappingService.effectiveLinkValidityDays(mappings[0].Link_Validity_Days__c);
+    }
+
+    /**
+     * The mapped amount field's current value on this record - null when there is no enabled
+     * mapping for its object type, no amount field configured on it, or the field does not
+     * describe as numeric.
+     *
+     * The one place raiseLink checks a link is never raised for more than a source record still
+     * shows as owed. Deliberately re-reads the record rather than trusting getLinkContext's own
+     * suggestedAmount: that value is read once, to pre-fill a form, and the same record can change
+     * - or another link can already be in flight - between then and the moment this link is
+     * actually raised.
+     */
+    public static Decimal currentMappedAmount(Id recordId) {
+        String objectApiName = recordId.getSObjectType().getDescribe().getName();
+
+        List<Payment_Object_Mapping__c> mappings = [
+            SELECT Amount_Field_API_Name__c
+            FROM Payment_Object_Mapping__c
+            WHERE Object_API_Name__c = :objectApiName AND Is_Enabled__c = TRUE
+            LIMIT 1
+        ];
+        if (mappings.isEmpty() || String.isBlank(mappings[0].Amount_Field_API_Name__c)) {
+            return null;
+        }
+        String amountField = mappings[0].Amount_Field_API_Name__c;
+
+        Map<String, Schema.SObjectField> describe = recordId.getSObjectType().getDescribe().fields.getMap();
+        if (!describe.containsKey(amountField.toLowerCase())) {
+            return null;
+        }
+
+        String soql = 'SELECT ' + String.escapeSingleQuotes(amountField) +
+            ' FROM ' + String.escapeSingleQuotes(objectApiName) + ' WHERE Id = :recordId LIMIT 1';
+        List<SObject> rows = Database.query(soql);
+        if (rows.isEmpty()) {
+            return null;
+        }
+        Object value = rows[0].get(amountField);
+        return (value instanceof Decimal) ? (Decimal) value : null;
     }
 
     // ------------------------------------------------------------------ community users
@@ -263,14 +381,29 @@ public with sharing class PayForceLinkService {
         String id18 = String.valueOf(recordId);
         Set<String> keys = new Set<String>{ id18, id18.left(15) };
         Integer rowLimit = MAX_RELATED_REQUESTS;
+        String queryString = 
+        'SELECT Id, Name, Amount__c, Status__c, Due_Date__c, Scheduled_Date_Time__c, Sent_Date__c, ' +
+        '       Delivery_Channel__c, CreatedDate, ' +
+        '       Merchant__r.Default_Currency__c, ' +
+        '       Payment__c, Payment__r.Status__c, Payment__r.Currency__c, ' +
+        '       Payment__r.Payment_Method_Type__c, Payment__r.Total_Refunded__c, ' +
+        '       Payment__r.Processed_Date__c, Payment__r.Gateway_Error_Message__c ' +
+        'FROM Payment_Request__c ' +
+        'WHERE Related_Record_Id__c IN :keys ' +
+        'WITH USER_MODE ' +
+        'ORDER BY CreatedDate DESC, Name DESC ' +
+        'LIMIT :rowLimit';
 
+        // Print the query to the Salesforce debug logs
+        System.debug('Executing SOQL Query: ' + queryString);
         for (Payment_Request__c request : [
-            SELECT Id, Name, Amount__c, Status__c, Due_Date__c, Sent_Date__c,
-                   Delivery_Channel__c, CreatedDate,
+            SELECT Id, Name, Amount__c, Status__c, Due_Date__c, Scheduled_Date_Time__c, Sent_Date__c,
+                   Delivery_Channel__c, Payment_Type__c, Recipient_Email__c, CreatedDate,
                    Merchant__r.Default_Currency__c,
                    Payment__c, Payment__r.Status__c, Payment__r.Currency__c,
                    Payment__r.Payment_Method_Type__c, Payment__r.Total_Refunded__c,
-                   Payment__r.Processed_Date__c, Payment__r.Gateway_Error_Message__c
+                   Payment__r.Processed_Date__c, Payment__r.Gateway_Error_Message__c,
+                   Payment__r.Gateway_Connection__r.Gateway_Name__c
             FROM Payment_Request__c
             WHERE Related_Record_Id__c IN :keys
             WITH USER_MODE
@@ -283,7 +416,10 @@ public with sharing class PayForceLinkService {
             row.amount = request.Amount__c;
             row.currencyCode = currencyOf(request);
             row.requestStatus = request.Status__c;
+            row.scheduledDateTime = request.Scheduled_Date_Time__c;
             row.deliveryChannel = request.Delivery_Channel__c;
+            row.paymentType = request.Payment_Type__c;
+            row.recipientEmail = request.Recipient_Email__c;
             row.dueDate = request.Due_Date__c;
             row.sentDate = request.Sent_Date__c;
             row.createdDate = request.CreatedDate;
@@ -294,6 +430,9 @@ public with sharing class PayForceLinkService {
                 row.paymentStatus = request.Payment__r.Status__c;
                 row.methodType = request.Payment__r.Payment_Method_Type__c;
                 row.refundedAmount = request.Payment__r.Total_Refunded__c;
+                if (request.Payment__r.Gateway_Connection__r != null) {
+                    row.gatewayName = request.Payment__r.Gateway_Connection__r.Gateway_Name__c;
+                }
                 row.failureReason = request.Payment__r.Gateway_Error_Message__c;
                 row.processedDate = request.Payment__r.Processed_Date__c;
             }
@@ -390,6 +529,22 @@ public with sharing class PayForceLinkService {
         if (amount == null || amount <= 0) {
             throw new AuraHandledException('Enter an amount greater than zero.');
         }
+        if (recordId != null) {
+            Decimal remaining = currentMappedAmount(recordId);
+            /*
+             * Only ever narrows what a mapped record allows, never invents a rule for one that
+             * has no mapping at all - a record with nothing configured has nothing to check
+             * against, exactly as it always has.
+             */
+            if (remaining != null && amount > remaining) {
+                throw new AuraHandledException(
+                    'This link asks for ' + amount.setScale(2, System.RoundingMode.HALF_UP) +
+                        ', more than the ' + remaining.setScale(2, System.RoundingMode.HALF_UP) +
+                        ' still owed on this record. Lower the amount, or update the record\'s own ' +
+                        'amount first.'
+                );
+            }
+        }
 
         Merchant__c merchant = defaultMerchant();
         if (merchant == null) {
@@ -403,7 +558,19 @@ public with sharing class PayForceLinkService {
          * the moment it is used, and the checkout already reads a null Expiry_Date__c as never
          * expired rather than as immediately invalid.
          */
-        Integer days = (validDays == null || validDays < 0) ? DEFAULT_VALID_DAYS : validDays;
+        Integer days = (validDays == null || validDays < 0) ? mappedValidDays(recordId) : validDays;
+        /*
+         * An EMI plan is settled instalment by instalment, sometimes months apart, and the payer
+         * has to be able to reach the same link for instalment 6 that they used for instalment 1 -
+         * whatever the mapped window says, and regardless of what a caller passed in. Overriding
+         * here, after the mapped-or-caller value is resolved above, means neither the Config Hub
+         * setting nor a future caller forgetting this rule can put a date on an EMI link. What
+         * still closes it is Max_Allowed_Uses__c below - one use per instalment - once every
+         * instalment is paid.
+         */
+        if (plan != null) {
+            days = 0;
+        }
         String code = String.isBlank(currencyCode) ? DEFAULT_CURRENCY : currencyCode.trim().toUpperCase();
         Datetime expires = (days == 0) ? null : System.now().addDays(days);
 
@@ -470,8 +637,13 @@ public with sharing class PayForceLinkService {
          * exactly as it always was. The Experience Cloud site reads this alongside
          * Recipient_User_Type__c below to decide whether the checkout it serves requires login.
          */
-        if (isCommunity && recipients != null && !recipients.isEmpty()) {
-            request.Recipient_Email__c = String.join(recipients, ';');
+        if (recipients != null && !recipients.isEmpty()) {
+            for (String r : recipients) {
+                if (String.isNotBlank(r) && r.contains('@') && !r.contains(';')) {
+                    request.Recipient_Email__c = r.trim();
+                    break;
+                }
+            }
         }
         /*
          * Who the payment belongs to, as an account rather than an address.
@@ -535,6 +707,76 @@ public with sharing class PayForceLinkService {
         return out;
     }
 
+    // ------------------------------------------------------------------ resend
+
+    /**
+     * Re-sends the email for an already-raised link - same token, amount and expiry, to the same
+     * recipients - for the one thing "I didn't get the email" needs.
+     *
+     * Nothing is inserted. No new Payment_Request__c, no new Payment_Link__c: this reads the two
+     * records generateLink already wrote and calls the same deliver() a second time, so
+     * Transactions gains no row and its count does not move.
+     *
+     * @param recipients the addresses to send to - normally exactly what GeneratedLink.sentTo
+     *                    reported the first time, so a resend reaches who the original send did.
+     */
+    @AuraEnabled
+    public static String resendLink(Id paymentRequestId, List<String> recipients) {
+        if (paymentRequestId == null) {
+            throw new AuraHandledException('Nothing to resend.');
+        }
+
+        List<Payment_Request__c> requests = [
+            SELECT Id, Amount__c, Message__c, Recipient_Email__c, Merchant__c, Merchant__r.Name,
+                   Merchant__r.Default_Currency__c, Payment__r.Currency__c
+            FROM Payment_Request__c
+            WHERE Id = :paymentRequestId
+            WITH USER_MODE
+            LIMIT 1
+        ];
+        if (requests.isEmpty()) {
+            throw new AuraHandledException('That payment request no longer exists.');
+        }
+        Payment_Request__c request = requests[0];
+
+        List<String> targetRecipients = (recipients == null) ? new List<String>() : new List<String>(recipients);
+        if (targetRecipients.isEmpty() && String.isNotBlank(request.Recipient_Email__c)) {
+            for (String addr : request.Recipient_Email__c.split(';')) {
+                if (String.isNotBlank(addr)) {
+                    targetRecipients.add(addr.trim());
+                }
+            }
+        }
+        if (targetRecipients.isEmpty()) {
+            throw new AuraHandledException('No recipient email was saved on this payment request.');
+        }
+
+        List<Payment_Link__c> links = [
+            SELECT Id, Link_Token_URL__c, Expiry_Date__c
+            FROM Payment_Link__c
+            WHERE Payment_Request__c = :paymentRequestId
+            ORDER BY CreatedDate DESC
+            LIMIT 1
+        ];
+        if (links.isEmpty()) {
+            throw new AuraHandledException('No link was found to resend.');
+        }
+        Payment_Link__c link = links[0];
+
+        GeneratedLink out = new GeneratedLink();
+        out.paymentLinkId = link.Id;
+        out.paymentRequestId = request.Id;
+        out.url = link.Link_Token_URL__c;
+        out.amount = request.Amount__c;
+        out.currencyCode = currencyOf(request);
+        out.expiresOn = link.Expiry_Date__c;
+
+        // A read-only stand-in: deliver() only ever reads merchant.Name off it.
+        Merchant__c merchant = new Merchant__c(Id = request.Merchant__c, Name = request.Merchant__r.Name);
+        deliver(out, request, merchant, targetRecipients, request.Message__c);
+        return out.deliveryNote;
+    }
+
     // ------------------------------------------------------------------ scheduled fulfilment
 
     /**
@@ -579,7 +821,8 @@ public with sharing class PayForceLinkService {
         }
 
         Id recordId = String.isBlank(request.Related_Record_Id__c) ? null : Id.valueOf(request.Related_Record_Id__c);
-        Datetime expires = System.now().addDays(DEFAULT_VALID_DAYS);
+        // The window the admin set for this record's object, the same one an on-demand link gets.
+        Datetime expires = System.now().addDays(mappedValidDays(recordId));
         String token = newToken();
 
         /*
@@ -957,7 +1200,7 @@ public with sharing class PayForceLinkService {
          * Site URL on one merchant and generate links carrying another merchant's URL - or, as
          * here, no URL at all.
          */
-        List<Merchant__c> all = [SELECT Id, Name FROM Merchant__c ORDER BY Name];
+        List<Merchant__c> all = [SELECT Id, Name, Default_Currency__c FROM Merchant__c ORDER BY Name];
         if (all.isEmpty()) {
             return null;
         }

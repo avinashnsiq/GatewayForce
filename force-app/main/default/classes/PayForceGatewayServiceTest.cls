@@ -669,4 +669,125 @@ private class PayForceGatewayServiceTest {
         System.assertEquals(BAD_NAMED_CREDENTIAL_MESSAGE, message, 'The guard should say a Named Credential name is required');
         System.assertEquals(0, mock.callCount, 'Nothing may be sent to an endpoint assembled from a literal host');
     }
+
+    // ================================================================ bank debit (eCheck)
+
+    private static final String AUTHNET_APPROVED_BODY =
+        '{"transactionResponse":{"responseCode":"1","transId":"80060000123",' +
+        '"messages":[{"code":"1","description":"This transaction has been approved."}]},' +
+        '"messages":{"resultCode":"Ok","message":[{"code":"I00001","text":"Successful."}]}}';
+    private static final String AUTHNET_DECLINED_BODY =
+        '{"transactionResponse":{"responseCode":"2","transId":"0",' +
+        '"errors":[{"errorCode":"2","errorText":"This transaction has been declined."}]},' +
+        '"messages":{"resultCode":"Error","message":[{"code":"E00027","text":"The transaction was unsuccessful."}]}}';
+
+    private static Merchant__c merchantOnAuthorizeNet() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Gateway_Connection__c g = PayForceTestDataFactory.gateway(m, true, 'Authorize.Net');
+        g.Authorize_Net_Api_Login_Id__c = 'testLoginId';
+        g.Authorize_Net_Transaction_Key__c = 'testTransactionKey';
+        update g;
+        return m;
+    }
+
+    @isTest
+    static void authorizeBankSendsOneAuthCaptureCarryingTheOpaqueTokenAndNothingElse() {
+        Merchant__c m = merchantOnAuthorizeNet();
+        PayForceGatewayMock mock = new PayForceGatewayMock(200, AUTHNET_APPROVED_BODY);
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceGatewayService.authorizeBank(m.Id, AMOUNT, 'USD', PAYMENT_METHOD_TOKEN, 'Test Bank');
+        Test.stopTest();
+
+        Assert.isTrue(result.success, 'An approved eCheck is a success.');
+        Assert.areEqual('80060000123', result.transactionToken, 'The gateway transaction id is returned.');
+        Assert.areEqual(1, mock.callCount, 'A bank debit is exactly one callout: there is no capture step.');
+
+        String body = mock.lastRequest.getBody();
+        Assert.isTrue(body.contains('"transactionType":"authCaptureTransaction"'), 'An eCheck is a one-step debit.');
+        Assert.isFalse(body.contains('authOnlyTransaction'), 'An eCheck cannot be authorised and held.');
+        Assert.isFalse(body.contains('priorAuthCaptureTransaction'), 'An eCheck has no prior-auth capture.');
+        Assert.isTrue(body.contains('"dataValue":"' + PAYMENT_METHOD_TOKEN + '"'), 'The instrument is the opaque token.');
+        Assert.isTrue(body.contains('"description":"ACH payment - Test Bank"'), 'The bank name reaches the order description.');
+        Assert.isFalse(body.contains('bankAccount'), 'No raw bank account is ever placed in the request.');
+        Assert.isFalse(PAN_SHAPED_DIGIT_RUN.matcher(body).find(), 'No digit run shaped like an account or card number.');
+        Assert.isTrue(mock.lastRequest.getEndpoint().startsWith('callout:'), 'The callout goes through the Named Credential.');
+    }
+
+    @isTest
+    static void authorizeBankWithNoBankNameStillDescribesTheOrder() {
+        Merchant__c m = merchantOnAuthorizeNet();
+        PayForceGatewayMock mock = new PayForceGatewayMock(200, AUTHNET_APPROVED_BODY);
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        PayForceGatewayService.authorizeBank(m.Id, AMOUNT, 'USD', PAYMENT_METHOD_TOKEN, '  ');
+        Test.stopTest();
+
+        Assert.isTrue(mock.lastRequest.getBody().contains('"description":"ACH payment"'), 'A blank bank name is left out.');
+    }
+
+    @isTest
+    static void authorizeBankReportsADeclineAsNotSuccessful() {
+        Merchant__c m = merchantOnAuthorizeNet();
+        Test.setMock(HttpCalloutMock.class, new PayForceGatewayMock(200, AUTHNET_DECLINED_BODY));
+
+        Test.startTest();
+        PayForceGatewayService.AuthResult result =
+            PayForceGatewayService.authorizeBank(m.Id, AMOUNT, 'USD', PAYMENT_METHOD_TOKEN, null);
+        Test.stopTest();
+
+        Assert.isFalse(result.success, 'A declined debit is not a success.');
+        Assert.areEqual('2', result.responseCode, 'The gateway response code is kept.');
+        Assert.isTrue(String.isNotBlank(result.errorMessage), 'The decline reason is kept.');
+    }
+
+    @isTest
+    static void authorizeBankRefusesAMerchantThatIsNotOnAuthorizeNetWithoutCallingOut() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+        PayForceGatewayMock mock = new PayForceGatewayMock(200, AUTHNET_APPROVED_BODY);
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        String message = null;
+        try {
+            PayForceGatewayService.authorizeBank(m.Id, AMOUNT, 'USD', PAYMENT_METHOD_TOKEN, null);
+        } catch (PayForceGatewayService.GatewayException e) {
+            message = e.getMessage();
+        }
+        Test.stopTest();
+
+        Assert.isNotNull(message, 'A gateway that cannot debit a bank account must say so.');
+        Assert.isTrue(message.contains('only wired for Authorize.Net'), 'The message names the limitation.');
+        Assert.areEqual(0, mock.callCount, 'Nothing is sent to the wrong gateway.');
+    }
+
+    @isTest
+    static void authorizeBankRejectsABlankTokenAndANonPositiveAmountWithoutCallingOut() {
+        Merchant__c m = merchantOnAuthorizeNet();
+        PayForceGatewayMock mock = new PayForceGatewayMock(200, AUTHNET_APPROVED_BODY);
+        Test.setMock(HttpCalloutMock.class, mock);
+
+        Test.startTest();
+        String blankToken = null;
+        String zeroAmount = null;
+        try {
+            PayForceGatewayService.authorizeBank(m.Id, AMOUNT, 'USD', ' ', null);
+        } catch (PayForceGatewayService.GatewayException e) {
+            blankToken = e.getMessage();
+        }
+        try {
+            PayForceGatewayService.authorizeBank(m.Id, 0, 'USD', PAYMENT_METHOD_TOKEN, null);
+        } catch (PayForceGatewayService.GatewayException e) {
+            zeroAmount = e.getMessage();
+        }
+        Test.stopTest();
+
+        Assert.areEqual(PAYMENT_METHOD_TOKEN_REQUIRED_MESSAGE, blankToken, 'A token is required.');
+        Assert.areEqual(AMOUNT_REQUIRED_MESSAGE, zeroAmount, 'A positive amount is required.');
+        Assert.areEqual(0, mock.callCount, 'No callout for a request that cannot be legal.');
+    }
 }

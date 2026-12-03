@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>67.0</apiVersion>
+    <isExposed>true</isExposed>
+    <masterLabel>Auto-Charge Test Tool</masterLabel>
+    <description>Sandbox-only: fires a real EMI auto-charge or recurring-payment renewal right now, using the real code paths, so you can verify auto-deduct works and Salesforce updates without waiting for the nightly job or a real billing date.</description>
+    <targets>
+        <target>lightning__AppPage</target>
+        <target>lightning__Tab</target>
+    </targets>
+</LightningComponentBundle>

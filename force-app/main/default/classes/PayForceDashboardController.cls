@@ -432,6 +432,7 @@ public with sharing class PayForceDashboardController {
                     SUM(Total_Refunded__c) payRefunded
                 FROM Payment__c
                 WHERE CreatedDate >= :windowStart
+                WITH USER_MODE
                 GROUP BY Status__c
             ]) {
                 String statusValue = (String) row.get('payStatus');
@@ -465,6 +466,7 @@ public with sharing class PayForceDashboardController {
                 SELECT COUNT(Id) refundRowCount, SUM(Refund_Amount__c) refundTotal
                 FROM Refund__c
                 WHERE Status__c = :REFUND_STATUS_PROCESSED AND CreatedDate >= :windowStart
+                WITH USER_MODE
             ];
             if (!refundRows.isEmpty()) {
                 figures.refundCount = toInteger(refundRows[0].get('refundRowCount'));
@@ -478,6 +480,7 @@ public with sharing class PayForceDashboardController {
                 SELECT SUM(Expected_Amount__c) pendingTotal
                 FROM Settlement_Batch__c
                 WHERE Reconciliation_Status__c = :RECONCILIATION_STATUS_PENDING AND Batch_Date__c >= :windowStartDate
+                WITH USER_MODE
             ];
             if (!settlementRows.isEmpty()) {
                 figures.pendingSettlementAmount = money(toDecimal(settlementRows[0].get('pendingTotal')));
@@ -486,7 +489,7 @@ public with sharing class PayForceDashboardController {
             // ---------------------------------------------------------------- QUERY 4 of 4
             // Chargeback__c carries no amount field of its own, so a count is all there is to
             // take here; the disputed value lives on the parent Payment__c.Amount__c.
-            figures.disputeCount = [SELECT COUNT() FROM Chargeback__c WHERE CreatedDate >= :windowStart];
+            figures.disputeCount = [SELECT COUNT() FROM Chargeback__c WHERE CreatedDate >= :windowStart WITH USER_MODE];
 
             return figures;
         } catch (Exception e) {
@@ -529,6 +532,7 @@ public with sharing class PayForceDashboardController {
                 SELECT DAY_ONLY(convertTimezone(CreatedDate)) trendDay, SUM(Amount__c) trendAmount
                 FROM Payment__c
                 WHERE CreatedDate >= :windowStart AND Status__c IN :VOLUME_STATUSES
+                WITH USER_MODE
                 GROUP BY DAY_ONLY(convertTimezone(CreatedDate))
             ]) {
                 Date bucket = (Date) row.get('trendDay');
@@ -588,6 +592,7 @@ public with sharing class PayForceDashboardController {
                 SELECT Payment_Method_Type__c methodKey, COUNT(Id) methodCount, SUM(Amount__c) methodAmount
                 FROM Payment__c
                 WHERE Status__c IN :BREAKDOWN_STATUSES
+                WITH USER_MODE
                 GROUP BY Payment_Method_Type__c
             ]) {
                 String methodType = (String) row.get('methodKey');
@@ -657,6 +662,7 @@ public with sharing class PayForceDashboardController {
             for (Payment__c payment : [
                 SELECT Id, Name, Status__c, Amount__c, Currency__c, CreatedDate, Merchant__c, Merchant__r.Name
                 FROM Payment__c
+                WITH USER_MODE
                 ORDER BY CreatedDate DESC, Name DESC
                 LIMIT :feedLimit
             ]) {
@@ -666,6 +672,7 @@ public with sharing class PayForceDashboardController {
             for (Refund__c refundRecord : [
                 SELECT Id, Name, Status__c, Refund_Amount__c, CreatedDate, Payment__r.Name, Payment__r.Currency__c
                 FROM Refund__c
+                WITH USER_MODE
                 ORDER BY CreatedDate DESC, Name DESC
                 LIMIT :feedLimit
             ]) {
@@ -675,6 +682,7 @@ public with sharing class PayForceDashboardController {
             for (Webhook_Event__c webhookEvent : [
                 SELECT Id, Name, Event_Type__c, Processing_Status__c, CreatedDate
                 FROM Webhook_Event__c
+                WITH USER_MODE
                 ORDER BY CreatedDate DESC, Name DESC
                 LIMIT :feedLimit
             ]) {

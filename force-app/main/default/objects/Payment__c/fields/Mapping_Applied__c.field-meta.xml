@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Mapping_Applied__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>True once this payment&apos;s mapped Payment_Object_Mapping__c amount field has been reduced by Amount__c. Guards against applying the reduction twice across the two paths that can do it (the synchronous attempt and the sweep batch).</description>
+    <label>Mapping Applied</label>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Checkbox</type>
+</CustomField>

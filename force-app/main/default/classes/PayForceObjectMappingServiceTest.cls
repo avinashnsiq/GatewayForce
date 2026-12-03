@@ -24,7 +24,8 @@ private class PayForceObjectMappingServiceTest {
             apiNames.add(o.apiName);
         }
         Assert.isTrue(apiNames.contains('Opportunity'), 'Opportunity is the obvious thing to raise a payment from.');
-        Assert.isFalse(apiNames.contains('User'), 'A user is not something a payment hangs off.');
+        Assert.isTrue(apiNames.contains('Contact'), 'Contact was the object missing from the old curated list.');
+        Assert.isTrue(apiNames.contains('User'), 'The list is deliberately unfiltered, not curated to a fixed set.');
     }
 
     @IsTest
@@ -57,6 +58,23 @@ private class PayForceObjectMappingServiceTest {
         }
         Assert.isTrue(apiNames.contains('Name'), 'The record name is the obvious reference.');
         Assert.isFalse(apiNames.contains('Amount'), 'A currency field is not a reference.');
+    }
+
+    /** The Email mapping picker only ever offers a real Email address to auto-fill Send To with. */
+    @IsTest
+    static void onlyEmailFieldsAreOfferedForTheEmailMapping() {
+        Test.startTest();
+        List<PayForceObjectMappingService.FieldOption> fields =
+            PayForceObjectMappingService.getEmailFields('Contact');
+        Test.stopTest();
+
+        Set<String> apiNames = new Set<String>();
+        for (PayForceObjectMappingService.FieldOption f : fields) {
+            apiNames.add(f.apiName);
+        }
+        Assert.isTrue(apiNames.contains('Email'), 'Email is the field this mapping exists for.');
+        Assert.isFalse(apiNames.contains('LastName'), 'A plain text field is not an email address.');
+        Assert.isFalse(apiNames.contains('Phone'), 'A phone number is not an email address either.');
     }
 
     @IsTest
@@ -247,5 +265,130 @@ private class PayForceObjectMappingServiceTest {
             }
         }
         Assert.areEqual(1, enabled, 'Only one of the two is live.');
+    }
+
+    // ------------------------------------------------------------------ payment link expiration
+
+    @IsTest
+    static void theListCarriesFieldLabelsNotJustApiNames() {
+        PayForceObjectMappingService.saveMapping(null, 'Opportunity', 'Amount', 'Name', true);
+
+        Test.startTest();
+        List<PayForceObjectMappingService.MappingRow> rows = PayForceObjectMappingService.getMappings();
+        Test.stopTest();
+
+        Assert.areEqual(Opportunity.Amount.getDescribe().getLabel(), rows[0].amountFieldLabel);
+        Assert.areEqual(Opportunity.Name.getDescribe().getLabel(), rows[0].referenceFieldLabel);
+    }
+
+    @IsTest
+    static void aSavedLinkWindowIsStoredAndReadBack() {
+        Test.startTest();
+        PayForceObjectMappingService.SaveResult r = PayForceObjectMappingService.saveMappingWithLinkValidity(
+            null, 'Opportunity', 'Amount', null, true, 30
+        );
+        Test.stopTest();
+
+        Payment_Object_Mapping__c row = [
+            SELECT Link_Validity_Days__c FROM Payment_Object_Mapping__c WHERE Id = :r.developerName
+        ];
+        Assert.areEqual(30, row.Link_Validity_Days__c.intValue(), 'The chosen window is stored on the mapping.');
+
+        List<PayForceObjectMappingService.MappingRow> rows = PayForceObjectMappingService.getMappings();
+        Assert.areEqual(1, rows.size());
+        Assert.areEqual(30, rows[0].linkValidDays, 'The Config Hub reads the same window back.');
+    }
+
+    @IsTest
+    static void aNewMappingWithNoWindowGetsTheDefaultWeek() {
+        Test.startTest();
+        PayForceObjectMappingService.SaveResult r =
+            PayForceObjectMappingService.saveMapping(null, 'Opportunity', 'Amount', null, true);
+        Test.stopTest();
+
+        Payment_Object_Mapping__c row = [
+            SELECT Link_Validity_Days__c FROM Payment_Object_Mapping__c WHERE Id = :r.developerName
+        ];
+        Assert.areEqual(7, row.Link_Validity_Days__c.intValue(), 'A caller that names no window gets seven days.');
+    }
+
+    @IsTest
+    static void everyObjectKeepsItsOwnWindow() {
+        Test.startTest();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 14);
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Opportunity', 'Amount', null, true, 90);
+        Test.stopTest();
+
+        Map<String, Integer> byObject = new Map<String, Integer>();
+        for (PayForceObjectMappingService.MappingRow r : PayForceObjectMappingService.getMappings()) {
+            byObject.put(r.objectApiName, r.linkValidDays);
+        }
+        Assert.areEqual(14, byObject.get('Account'), 'Account has its own window.');
+        Assert.areEqual(90, byObject.get('Opportunity'), 'Opportunity has a different one.');
+    }
+
+    @IsTest
+    static void resavingWithoutAWindowLeavesTheStoredOneAlone() {
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Opportunity', 'Amount', null, true, 60);
+
+        Test.startTest();
+        // The five-argument form every existing caller uses. It must not reset what the admin chose.
+        PayForceObjectMappingService.saveMapping(null, 'Opportunity', 'ExpectedRevenue', null, true);
+        Test.stopTest();
+
+        Payment_Object_Mapping__c row = [
+            SELECT Link_Validity_Days__c, Amount_Field_API_Name__c
+            FROM Payment_Object_Mapping__c WHERE Object_API_Name__c = 'Opportunity'
+        ];
+        Assert.areEqual('ExpectedRevenue', row.Amount_Field_API_Name__c, 'The save itself went through.');
+        Assert.areEqual(60, row.Link_Validity_Days__c.intValue(), 'But the window was not overwritten.');
+    }
+
+    @IsTest
+    static void aWindowOutsideTheOfferedChoicesIsRefused() {
+        Test.startTest();
+        try {
+            PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Opportunity', 'Amount', null, true, 5);
+            Assert.fail('5 days is not one of the choices.');
+        } catch (AuraHandledException e) {
+            // expected
+        }
+        Test.stopTest();
+
+        Assert.areEqual(0, [SELECT COUNT() FROM Payment_Object_Mapping__c], 'A refused save writes nothing.');
+    }
+
+    @IsTest
+    static void everyOfferedChoiceIsAccepted() {
+        Test.startTest();
+        for (Integer days : new List<Integer>{ 1, 3, 7, 14, 30, 60, 90 }) {
+            PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Opportunity', 'Amount', null, true, days);
+            Payment_Object_Mapping__c row = [SELECT Link_Validity_Days__c FROM Payment_Object_Mapping__c LIMIT 1];
+            Assert.areEqual(days, row.Link_Validity_Days__c.intValue());
+        }
+        Test.stopTest();
+    }
+
+    @IsTest
+    static void aMappingWithNoStoredWindowReportsTheDefault() {
+        PayForceObjectMappingService.SaveResult r =
+            PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Opportunity', 'Amount', null, true, 30);
+        // Blanked directly, as a mapping saved before the field existed would be.
+        update new Payment_Object_Mapping__c(Id = r.developerName, Link_Validity_Days__c = null);
+
+        Test.startTest();
+        List<PayForceObjectMappingService.MappingRow> rows = PayForceObjectMappingService.getMappings();
+        Test.stopTest();
+
+        Assert.areEqual(7, rows[0].linkValidDays, 'A blank window is read as seven days, never as none.');
+    }
+
+    @IsTest
+    static void effectiveWindowFallsBackForBlankAndForUnofferedValues() {
+        Assert.areEqual(7, PayForceObjectMappingService.effectiveLinkValidityDays(null));
+        Assert.areEqual(7, PayForceObjectMappingService.effectiveLinkValidityDays(0), 'Zero is not a mapped window.');
+        Assert.areEqual(7, PayForceObjectMappingService.effectiveLinkValidityDays(5), 'A value nobody offered is not honoured.');
+        Assert.areEqual(1, PayForceObjectMappingService.effectiveLinkValidityDays(1));
+        Assert.areEqual(90, PayForceObjectMappingService.effectiveLinkValidityDays(90));
     }
 }

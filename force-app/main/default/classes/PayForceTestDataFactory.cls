@@ -215,7 +215,7 @@ public class PayForceTestDataFactory {
     public static Payment_Link__c link(Payment_Request__c pr, String token) {
         // Read the lookup directly rather than through getPopulatedFieldsAsMap(). This org carries the
         // GatewayForce namespace, so that map is keyed GatewayForce__Merchant__c and a containsKey on the
-        // bare name silently misses, leaving the link with no merchant — which then strands the gateway
+        // bare name silently misses, leaving the link with no merchant â€” which then strands the gateway
         // lookup and the theme lookup downstream. Direct field access resolves the namespace for us.
         Id merchantId = pr.Merchant__c;
 
@@ -532,7 +532,7 @@ public class PayForceTestDataFactory {
      * Other. The field is optional but restricted, so blank becomes Other rather than null.
      *
      * Processing_Status__c is required and is left at Received, the declared default, because
-     * advancing it to Processed, Failed or Duplicate is what PayForceWebhookResource is tested on.
+     * advancing it to Processed, Failed or Duplicate is what PayForceWebhookResourceGuest is tested on.
      *
      * Raw_Payload__c is a small synthetic JSON body. It deliberately does NOT read any field off
      * the payment beyond its Id: a caller may hand in a record queried without

@@ -1,0 +1,21 @@
+/*
+ * The frame is a plain block in the card's flow, sized by the height the frame reports. Its document
+ * paints nothing of its own (transparent body), so the card's background shows through and the
+ * fields read as part of the same form.
+ */
+:host {
+    display: block;
+}
+
+/*
+ * The frame's document has 2px of body padding so a focus ring is never clipped by its edge. The
+ * negative margin gives that 2px back, which puts the fields flush with the customer and name inputs
+ * above and below them instead of inset from them.
+ */
+.pf-acceptjs-frame {
+    display: block;
+    width: calc(100% + 4px);
+    margin: -2px;
+    border: 0;
+    background: transparent;
+}

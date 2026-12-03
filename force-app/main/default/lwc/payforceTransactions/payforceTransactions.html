@@ -28,7 +28,7 @@
                     <input
                         id="txn-search"
                         type="search"
-                        placeholder="Payment number, gateway token or merchant"
+                        placeholder="Payment number, gateway token, merchant or payer"
                         onkeyup={handleSearch}
                     />
                 </div>
@@ -61,37 +61,66 @@
                             <thead>
                                 <tr>
                                     <th>Payment</th>
-                                    <th>Merchant</th>
+                                    <th>Owner Name</th>
+                                    <th>Paid By</th>
+                                    <th>Created By</th>
                                     <th class="pf-num">Amount</th>
                                     <th>Status</th>
                                     <th>Method</th>
-                                    <th>Gateway token</th>
-                                    <th>Created</th>
-                                    <th></th>
+                                    <th>Transaction No</th>
+                                    <th>Created Date</th>
+                                    <th style="text-align: center;">Action</th>
                                 </tr>
                             </thead>
                             <tbody>
+                                <!--
+                                    Every row is clickable and opens the same detail panel a
+                                    keyboard user reaches with Enter or Space - role="button" and
+                                    tabindex make that real rather than a mouse-only affordance
+                                    dressed up to look like one.
+
+                                    The Capture button inside the last cell stops its own click from
+                                    bubbling up to the row (see handleCapture), so pressing it
+                                    settles the payment instead of also opening the detail panel on
+                                    top of it.
+                                -->
                                 <template for:each={rows} for:item="row">
-                                    <tr key={row.id}>
+                                    <tr
+                                        key={row.id}
+                                        class="pf-row-clickable"
+                                        data-id={row.id}
+                                        role="button"
+                                        tabindex="0"
+                                        onkeydown={handleRowKeydown}
+                                    >
                                         <td class="pf-strong">{row.name}</td>
                                         <td>{row.merchantName}</td>
+                                        <td>{row.payerDisplay}</td>
+                                        <td>{row.linkCreatedByDisplay}</td>
                                         <td class="pf-num">{row.amountText}</td>
                                         <td><span class={row.tone}>{row.status}</span></td>
                                         <td>{row.methodType}</td>
                                         <td class="pf-mono">{row.tokenShort}</td>
                                         <td>{row.createdText}</td>
                                         <td>
-                                            <template if:true={row.canCapture}>
+                                            <div class="pf-row-actions">
                                                 <button
-                                                    class="pf-btn pf-btn-accent pf-btn-sm"
+                                                    class="pf-btn pf-btn-ghost pf-btn-sm"
                                                     data-id={row.id}
-                                                    onclick={handleCapture}
-                                                    disabled={row.capturing}
-                                                >
-                                                    <template if:true={row.capturing}>Capturing…</template>
-                                                    <template if:false={row.capturing}>Capture</template>
-                                                </button>
-                                            </template>
+                                                    onclick={handleViewClick}
+                                                >View</button>
+                                                <template if:true={row.canCapture}>
+                                                    <button
+                                                        class="pf-btn pf-btn-accent pf-btn-sm"
+                                                        data-id={row.id}
+                                                        onclick={handleCapture}
+                                                        disabled={row.capturing}
+                                                    >
+                                                        <template if:true={row.capturing}>Capturing…</template>
+                                                        <template if:false={row.capturing}>Capture</template>
+                                                    </button>
+                                                </template>
+                                            </div>
                                         </td>
                                     </tr>
                                 </template>
@@ -120,5 +149,18 @@
                 </template>
             </template>
         </div>
+
+        <!--
+            THE DETAIL PANEL - a shared component (c/payforceTransactionDetail), also used by
+            payforceMyPayments so the merchant console and the payer's own portal show one
+            transaction the same way. This page owns fetching the data (getTransactionDetail);
+            the modal itself, its markup and its native-<dialog> top-layer trick live there.
+        -->
+        <c-payforce-transaction-detail
+            raw-detail={detailData}
+            loading={detailLoading}
+            error={detailError}
+            onclose={handleDetailClosed}
+        ></c-payforce-transaction-detail>
     </div>
 </template>

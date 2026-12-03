@@ -14,7 +14,11 @@
             <p class="pf-error">{error}</p>
         </template>
         <template if:true={notice}>
-            <p class="pf-note">{notice}</p>
+            <div class="pf-note pf-note-dismissible" role="status">
+                <span>{notice}</span>
+                <button type="button" class="pf-note-close" onclick={handleDismissNotice}
+                        aria-label="Close message" title="Close">&times;</button>
+            </div>
         </template>
 
         <div class="pf-card">

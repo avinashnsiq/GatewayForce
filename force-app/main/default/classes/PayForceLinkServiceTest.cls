@@ -8,9 +8,15 @@
 @IsTest
 private class PayForceLinkServiceTest {
 
+    /**
+     * A merchant fully ready to raise a link: an active gateway and an active site, since
+     * getLinkContext now blocks on either being missing (see the site-readiness check this test
+     * class's own contextReportsTheMerchantAndALiveGateway asserts against).
+     */
     private static Merchant__c merchantWithGateway() {
         Merchant__c m = PayForceTestDataFactory.merchant();
         PayForceTestDataFactory.gateway(m, true);
+        PayForceTestDataFactory.siteConfig(m);
         return m;
     }
 
@@ -71,6 +77,45 @@ private class PayForceLinkServiceTest {
         // Guessing at a currency field by name is how a link ends up asking for the wrong number.
         Assert.isNull(ctx.suggestedAmount, 'With no object mapping the amount must be left for the user.');
         Assert.isNull(ctx.suggestedAmountSource, 'Nothing to attribute the amount to.');
+    }
+
+    /** The Config Hub's Email mapping is what Send To defaults from when a link is raised off a record. */
+    @IsTest
+    static void contextDefaultsTheRecipientFromAnEmailMapping() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMapping(null, 'Contact', 'MailingLatitude', 'Email', true);
+        // A literal `new Contact(...)` fails here on this org's required custom field - see the
+        // note on PayForceTestDataFactory.payerAccount for why the factory builds it instead.
+        PayForceTestDataFactory.payerAccount('payer@example.com');
+        Contact c = [SELECT Id FROM Contact WHERE Email = 'payer@example.com' LIMIT 1];
+
+        Test.startTest();
+        PayForceLinkService.LinkContext ctx = PayForceLinkService.getLinkContext(c.Id);
+        Test.stopTest();
+
+        Assert.areEqual(
+            new List<String>{ 'payer@example.com' }, ctx.defaultRecipients,
+            'Send To should default to the address the Email mapping points at.'
+        );
+    }
+
+    /**
+     * A mapping saved before the Email mapping replaced the general-purpose Reference field can
+     * still point at something that is not an address - Name, an invoice number field, and so on.
+     * Reading it into Send To regardless would drop a non-address into a required email box.
+     */
+    @IsTest
+    static void contextIgnoresAReferenceFieldThatIsNotAnEmailAddress() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMapping(null, 'Account', 'AnnualRevenue', 'Name', true);
+        Account a = new Account(Name = 'Not An Address');
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.LinkContext ctx = PayForceLinkService.getLinkContext(a.Id);
+        Test.stopTest();
+
+        Assert.isTrue(ctx.defaultRecipients.isEmpty(), 'A non-address value must never default into Send To.');
     }
 
     // ------------------------------------------------------------------ generate
@@ -418,6 +463,54 @@ private class PayForceLinkServiceTest {
     }
 
     @IsTest
+    static void anAmountOverTheMappedRecordsOwnBalanceIsRefused() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMapping(null, 'Account', 'AnnualRevenue', null, true);
+        Account target = new Account(Name = 'Balance Guard Test Account', AnnualRevenue = 100);
+        insert target;
+
+        Test.startTest();
+        try {
+            PayForceLinkService.generateLink(target.Id, 150, 'USD', 7, null, null, null);
+            Assert.fail('150 is more than the 100 this account still shows as owed.');
+        } catch (AuraHandledException e) {
+            // expected
+        }
+        Test.stopTest();
+
+        Assert.areEqual(0, [SELECT COUNT() FROM Payment_Request__c WHERE Related_Record_Id__c = :String.valueOf(target.Id)],
+            'A refused link must write nothing.');
+    }
+
+    @IsTest
+    static void anAmountAtOrUnderTheMappedRecordsOwnBalanceIsAllowed() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMapping(null, 'Account', 'AnnualRevenue', null, true);
+        Account target = new Account(Name = 'Balance Guard Ok Account', AnnualRevenue = 100);
+        insert target;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink link = PayForceLinkService.generateLink(target.Id, 100, 'USD', 7, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(100, link.amount, 'Exactly the balance owed is allowed, not just strictly less.');
+    }
+
+    @IsTest
+    static void aRecordWithNoMappingHasNoBalanceToCheckAgainst() {
+        merchantWithGateway();
+        Account target = new Account(Name = 'No Mapping Balance Account');
+        insert target;
+        // Deliberately no PayForceObjectMappingService.saveMapping call for Account.
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink link = PayForceLinkService.generateLink(target.Id, 999999, 'USD', 7, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(999999, link.amount, 'With nothing mapped there is nothing to refuse against.');
+    }
+
+    @IsTest
     static void withNoMerchantThereIsNothingToRaiseAgainst() {
         Test.startTest();
         try {
@@ -476,6 +569,48 @@ private class PayForceLinkServiceTest {
         Assert.isNotNull(g.paymentLinkId, 'The link is saved before anything is sent.');
         Assert.isNotNull(g.deliveryNote, 'The outcome of the send is always reported.');
         Assert.isNotNull([SELECT Id FROM Payment_Link__c WHERE Id = :g.paymentLinkId LIMIT 1], 'The link is real.');
+    }
+
+    // ------------------------------------------------------------------ resend
+
+    /** The whole point: resending must never look like a second link was raised. */
+    @IsTest
+    static void resendingCreatesNoNewRequestOrLink() {
+        merchantWithGateway();
+        PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(
+            null, 25, 'USD', 7, new List<String>{ 'payer@example.invalid' }, 'Invoice 9', null
+        );
+        Integer requestsBefore = [SELECT COUNT() FROM Payment_Request__c];
+        Integer linksBefore = [SELECT COUNT() FROM Payment_Link__c];
+
+        Test.startTest();
+        String note = PayForceLinkService.resendLink(
+            g.paymentRequestId, new List<String>{ 'payer@example.invalid' }
+        );
+        Test.stopTest();
+
+        Assert.areEqual(requestsBefore, [SELECT COUNT() FROM Payment_Request__c],
+            'A resend must not raise a second request.');
+        Assert.areEqual(linksBefore, [SELECT COUNT() FROM Payment_Link__c],
+            'A resend must not mint a second link.');
+        Assert.isNotNull(note, 'The outcome of the resend is always reported.');
+    }
+
+    @IsTest
+    static void resendingAnUnknownRequestIsRefused() {
+        merchantWithGateway();
+
+        Test.startTest();
+        String refused;
+        try {
+            PayForceLinkService.resendLink(null, new List<String>{ 'payer@example.invalid' });
+            Assert.fail('There is nothing to resend without a request to resend it for.');
+        } catch (AuraHandledException e) {
+            refused = 'refused';
+        }
+        Test.stopTest();
+
+        Assert.areEqual('refused', refused, 'A blank request id is refused rather than guessed at.');
     }
 
     // ------------------------------------------------------------------ generateEmiLink
@@ -623,5 +758,197 @@ private class PayForceLinkServiceTest {
         Assert.isNull(request.EMI_Months__c, 'Null months is how the checkout knows to show no breakdown.');
         Assert.isNull(request.EMI_Total_Payable__c);
         Assert.isFalse(request.EMI_No_Cost__c);
+    }
+
+    /**
+     * The whole reason for the EMI carve-out in raiseLink: a payer settling instalment 6 in month
+     * 6 needs the same link that worked for instalment 1, whatever a caller passes in.
+     */
+    @IsTest
+    static void generateEmiLinkNeverExpiresRegardlessOfWhatIsPassed() {
+        merchantWithGateway();
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateEmiLink(
+            null, 1200, 'USD', 7, new List<String>(), null, 'Guest', 6, 12, false
+        );
+        Test.stopTest();
+
+        Assert.isNull(out.expiresOn, 'An EMI link must not expire, even though 7 valid days was passed in.');
+        Payment_Link__c link = [SELECT Expiry_Date__c FROM Payment_Link__c WHERE Id = :out.paymentLinkId];
+        Assert.isNull(link.Expiry_Date__c, 'And the stored record carries no expiry either.');
+    }
+
+    /** Same guarantee, this time against the Config Hub's own mapped window rather than a caller-supplied one. */
+    @IsTest
+    static void generateEmiLinkNeverExpiresUnderAMappedWindow() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 7);
+        Account a = new Account(Name = 'EMI Window Co', AnnualRevenue = 5000);
+        insert a;
+
+        Test.startTest();
+        // Null validity is what the record page sends when nobody picked a window themselves -
+        // exactly what would fall back to the Account's 7-day mapping for an ordinary link.
+        PayForceLinkService.GeneratedLink out = PayForceLinkService.generateEmiLink(
+            a.Id, 1200, 'USD', null, new List<String>(), null, 'Guest', 6, 12, false
+        );
+        Test.stopTest();
+
+        Assert.isNull(out.expiresOn, 'The Account object is mapped to a 7-day window, but an EMI plan must ignore it.');
+    }
+
+    // ------------------------------------------------------------------ mapped link expiration
+
+    /** The days between now and a link's expiry, rounded, so a test is not tied to the second it ran in. */
+    private static Long daysUntil(Datetime expiresOn) {
+        return Math.round((expiresOn.getTime() - System.now().getTime()) / 86400000.0);
+    }
+
+    @IsTest
+    static void contextReportsTheMappedLinkWindow() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 30);
+        Account a = new Account(Name = 'Window Context Co');
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.LinkContext ctx = PayForceLinkService.getLinkContext(a.Id);
+        Test.stopTest();
+
+        Assert.areEqual(30, ctx.defaultValidDays, 'The record page is told the window its object is mapped to.');
+    }
+
+    @IsTest
+    static void contextFallsBackToAWeekWithoutAMapping() {
+        merchantWithGateway();
+        Account a = new Account(Name = 'Window No Mapping Co');
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.LinkContext withRecord = PayForceLinkService.getLinkContext(a.Id);
+        PayForceLinkService.LinkContext withoutRecord = PayForceLinkService.getLinkContext(null);
+        Test.stopTest();
+
+        Assert.areEqual(7, withRecord.defaultValidDays, 'No mapping means the default week.');
+        Assert.areEqual(7, withoutRecord.defaultValidDays, 'No record means the default week.');
+    }
+
+    @IsTest
+    static void aLinkFollowsItsObjectsMappedWindow() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 60);
+        Account a = new Account(Name = 'Mapped Window Co', AnnualRevenue = 100);
+        insert a;
+
+        Test.startTest();
+        // Null validity is what the record page sends when nobody picked a window themselves.
+        PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(a.Id, 10, 'USD', null, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(60, daysUntil(g.expiresOn), 'The link lives as long as the Account mapping says.');
+        Payment_Link__c link = [SELECT Expiry_Date__c FROM Payment_Link__c WHERE Id = :g.paymentLinkId];
+        Assert.areEqual(60, daysUntil(link.Expiry_Date__c), 'And so does the stored record, not just the reply.');
+    }
+
+    @IsTest
+    static void differentObjectsRaiseLinksWithDifferentWindows() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 3);
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Opportunity', 'Amount', null, true, 90);
+        Account a = new Account(Name = 'Short Window Co', AnnualRevenue = 100);
+        insert a;
+        Opportunity o = new Opportunity(
+            Name = 'Long Window Deal', StageName = 'Prospecting', CloseDate = Date.today().addDays(30), Amount = 100
+        );
+        insert o;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink fromAccount = PayForceLinkService.generateLink(a.Id, 10, 'USD', null, null, null, null);
+        PayForceLinkService.GeneratedLink fromOpp = PayForceLinkService.generateLink(o.Id, 10, 'USD', null, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(3, daysUntil(fromAccount.expiresOn), 'Account is mapped to three days.');
+        Assert.areEqual(90, daysUntil(fromOpp.expiresOn), 'Opportunity is mapped to ninety.');
+    }
+
+    @IsTest
+    static void aRecordWithNoMappingGetsTheDefaultWeek() {
+        merchantWithGateway();
+        Account a = new Account(Name = 'Unmapped Window Co');
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(a.Id, 10, 'USD', null, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(7, daysUntil(g.expiresOn), 'Nothing configured means seven days.');
+    }
+
+    @IsTest
+    static void aMappingWithNoStoredWindowGetsTheDefaultWeek() {
+        merchantWithGateway();
+        PayForceObjectMappingService.SaveResult r =
+            PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 90);
+        update new Payment_Object_Mapping__c(Id = r.developerName, Link_Validity_Days__c = null);
+        Account a = new Account(Name = 'Blank Window Co', AnnualRevenue = 100);
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(a.Id, 10, 'USD', null, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(7, daysUntil(g.expiresOn), 'A mapping saved before the field existed still gets a week.');
+    }
+
+    @IsTest
+    static void aWindowPickedOnTheCardStillBeatsTheMapping() {
+        merchantWithGateway();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 60);
+        Account a = new Account(Name = 'Explicit Window Co', AnnualRevenue = 100);
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink chosen = PayForceLinkService.generateLink(a.Id, 10, 'USD', 1, null, null, null);
+        PayForceLinkService.GeneratedLink noLimit = PayForceLinkService.generateLink(a.Id, 10, 'USD', 0, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(1, daysUntil(chosen.expiresOn), 'A deliberate choice is honoured.');
+        Assert.isNull(noLimit.expiresOn, 'And so is a deliberate No limit.');
+    }
+
+    @IsTest
+    static void aDisabledMappingNoLongerSetsTheWindow() {
+        merchantWithGateway();
+        PayForceObjectMappingService.SaveResult r =
+            PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 60);
+        PayForceObjectMappingService.disableMapping(r.developerName);
+        Account a = new Account(Name = 'Disabled Window Co', AnnualRevenue = 100);
+        insert a;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink g = PayForceLinkService.generateLink(a.Id, 10, 'USD', null, null, null, null);
+        Test.stopTest();
+
+        Assert.areEqual(7, daysUntil(g.expiresOn), 'A switched-off mapping is treated as no mapping.');
+    }
+
+    @IsTest
+    static void aScheduledLinkFollowsTheMappedWindowToo() {
+        Merchant__c m = merchantWithGateway();
+        PayForceObjectMappingService.saveMappingWithLinkValidity(null, 'Account', 'AnnualRevenue', null, true, 30);
+        Account a = new Account(Name = 'Scheduled Window Co', AnnualRevenue = 100);
+        insert a;
+        Payment_Request__c request = new Payment_Request__c(
+            Merchant__c = m.Id, Amount__c = 10, Status__c = 'Scheduled', Delivery_Channel__c = 'Email',
+            Related_Record_Id__c = String.valueOf(a.Id), Scheduled_Date_Time__c = System.now().addDays(1)
+        );
+        insert request;
+
+        Test.startTest();
+        PayForceLinkService.GeneratedLink g = PayForceLinkService.fulfillScheduledRequest(request.Id);
+        Test.stopTest();
+
+        Assert.areEqual(30, daysUntil(g.expiresOn), 'A link minted by the scheduler uses the same window.');
     }
 }

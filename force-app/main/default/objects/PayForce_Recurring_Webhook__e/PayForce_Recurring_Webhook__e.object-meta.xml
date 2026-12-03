@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Raised by the recurring-subscription Stripe webhook endpoint once Stripe has confirmed an event. Exists for the same reason PayForce_Webhook__e does: the endpoint runs as the site Guest User, which can neither see Webhook_Event__c/Recurring_Payment__c nor edit them - the user license refuses it - so the ledger row and every Recurring_Payment__c/Payment__c/Payment_Link__c write is handed to a trigger that runs as the Automated Process user instead.</description>
+    <eventType>HighVolume</eventType>
+    <label>PayForce Recurring Webhook</label>
+    <pluralLabel>PayForce Recurring Webhooks</pluralLabel>
+    <publishBehavior>PublishAfterCommit</publishBehavior>
+</CustomObject>

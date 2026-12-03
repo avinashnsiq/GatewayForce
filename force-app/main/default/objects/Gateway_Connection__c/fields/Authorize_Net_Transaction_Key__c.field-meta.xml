@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Authorize_Net_Transaction_Key__c</fullName>
+    <label>Authorize.Net Transaction Key</label>
+    <description>Paired with Authorize_Net_Api_Login_Id__c - see that field's description, including why this is plain Text rather than EncryptedText. Authorize.Net's transaction key, needed by PayForceGatewayService to build merchantAuthentication in the request body. Hidden from every profile's UI via Field-Level Security; readable only by Apex, which never logs it, returns it to a caller, or writes it to any other field.</description>
+    <inlineHelpText>Authorize.Net Merchant Interface: Account, Settings, API Credentials &amp; Keys, New Transaction Key.</inlineHelpText>
+    <externalId>false</externalId>
+    <length>100</length>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

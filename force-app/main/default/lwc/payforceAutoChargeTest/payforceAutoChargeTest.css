@@ -1,0 +1,63 @@
+@import 'c/payforceStyles';
+
+.pf-act {
+    max-width: 640px;
+    margin: 0 auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    color: var(--pf-ink);
+}
+.pf-act-head h2 {
+    margin: 0 0 6px;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+}
+.pf-act-sub {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--pf-ink-3);
+}
+.pf-act-section {
+    border: 1px solid var(--pf-line);
+    border-radius: var(--pf-radius);
+    background: var(--pf-surface);
+    padding: 16px 18px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.pf-act-section h3 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 800;
+}
+.pf-act-empty {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--pf-ink-3);
+    line-height: 1.5;
+}
+.pf-act-result {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 10px 12px;
+    border-radius: var(--pf-radius-sm);
+}
+.pf-act-ok {
+    background: var(--pf-ok-bg);
+    color: var(--pf-ok);
+    border: 1px solid var(--pf-ok-line);
+}
+.pf-act-error {
+    background: var(--pf-danger-bg);
+    color: var(--pf-danger);
+    border: 1px solid var(--pf-danger-line);
+}
+.pf-act-section select {
+    width: 100%;
+}

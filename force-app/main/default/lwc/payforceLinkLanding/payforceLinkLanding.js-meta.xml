@@ -24,6 +24,13 @@
                 label="Login Path"
                 description="Where a recurring link's payer signs in. The checkout address is passed as startURL, so they come back to the payment after signing in."
             />
+            <property
+                name="guestCheckoutPath"
+                type="String"
+                default="/guest-checkout"
+                label="Guest Checkout Path"
+                description="Where a Guest link's payer is sent - the URL of the Public Guest Checkout page on this site, with no query string. Guests are never sent to the Community checkout, which requires a login they have no account for."
+            />
         </targetConfig>
     </targetConfigs>
 </LightningComponentBundle>

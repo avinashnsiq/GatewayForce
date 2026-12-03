@@ -68,14 +68,12 @@ export default class PayforceLinkLanding extends LightningElement {
     @api loginPath = '/login';
 
     /**
-     * True when the link was raised for a Guest rather than a Community payer.
+     * Where a Guest link's payer is sent. Public, so they arrive able to pay without an account.
      *
-     * Decided by the absence of audience=community, which is exactly how the link was minted: the
-     * Community flow adds it and the Guest flow does not. Absence rather than any positive Guest
-     * marker, so a link from an older build - or one an admin trimmed - is treated as Guest rather
-     * than being sent somewhere it cannot go.
+     * A design attribute rather than a constant, for the same reason checkoutPath is one: moving
+     * the guest checkout page is an Experience Builder edit, not a code change.
      */
-    isGuest = false;
+    @api guestCheckoutPath = '/guest-checkout';
 
     connectedCallback() {
         let target = (this.checkoutPath || '').trim() || '/';
@@ -84,14 +82,36 @@ export default class PayforceLinkLanding extends LightningElement {
             const audience = firstMatch(params, AUDIENCE_KEYS);
             if (String(audience || '').toLowerCase() !== COMMUNITY_AUDIENCE) {
                 /*
-                 * Guest stops here, and is told so.
+                 * Guest goes to the guest checkout, which is a different page from the Community
+                 * one and Public where that is RequiresLogin.
                  *
-                 * This page is public, so nothing has to be signed in to read this message. The
-                 * alternative - forwarding a Guest to Checkout - would put them in front of a login
-                 * they have no account for, which says nothing true about why they cannot pay.
-                 * No token is stashed and no redirect happens: there is nowhere yet to send them.
+                 * The two audiences part here and nowhere else. Below this branch nothing changes:
+                 * a Community payer still stashes, still hops to /checkout, still signs in first
+                 * for a recurring link. What used to stand here was a placeholder saying the guest
+                 * feature was in progress - a dead end on a page a real payer was sent to.
+                 *
+                 * Forwarding them to the Community checkout instead would put them in front of a
+                 * login they have no account for, which is why that was never the fix. The guest
+                 * checkout needs no account, so there is somewhere to send them now.
                  */
-                this.isGuest = true;
+                const guestTarget = (this.guestCheckoutPath || '').trim() || '/guest-checkout';
+                const guestToken = firstMatch(params, TOKEN_KEYS);
+                if (guestToken) {
+                    const guestRecordId = firstMatch(params, RECORD_KEYS);
+                    const guestKind = firstMatch(params, KIND_KEYS);
+                    try {
+                        stash(guestToken, guestRecordId, audience, guestKind);
+                    } catch (e) {
+                        // Storage unavailable - a private window, or a browser blocking site data.
+                        // The query string below carries the token on its own and there is no login
+                        // in the guest flow to lose it across, so this costs nothing here.
+                    }
+                    this.redirect(withLink(guestTarget, guestToken, guestRecordId, guestKind));
+                    return;
+                }
+                // No token to carry. The guest checkout renders its own "not valid" state for an
+                // empty token, so this page does not need a second copy of that message.
+                this.redirect(guestTarget);
                 return;
             }
 

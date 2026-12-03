@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CspTrustedSite xmlns="http://soap.sforce.com/2006/04/metadata">
+    <context>All</context>
+    <description>Apple's own Apple Pay payment sheet endpoint, needed for Stripe's Payment Request Button to offer Apple Pay. Requires a verified domain with Stripe first - until then canMakePayment() just reports Apple Pay unavailable.</description>
+    <endpointUrl>https://apple-pay-gateway.apple.com</endpointUrl>
+    <isActive>true</isActive>
+</CspTrustedSite>

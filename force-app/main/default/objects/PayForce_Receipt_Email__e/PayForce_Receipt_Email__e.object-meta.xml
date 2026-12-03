@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomObject xmlns="http://soap.sforce.com/2006/04/metadata">
+    <deploymentStatus>Deployed</deploymentStatus>
+    <description>Raised when a Payment__c transitions to Captured, so a receipt can be emailed to the payer. A dedicated event rather than reusing PayForce_Mapping_Update__e's fallback: sending the receipt needs to READ Payment_Link__c/Payment_Request__c/Recurring_Payment__c to find the payer's address, and a blocked SELECT returns zero rows rather than throwing - unlike a blocked DML, there is nothing for a direct-call-then-catch-and-fall-back pattern to catch. Publishing unconditionally and doing the read in this event's own Automated-Process subscriber context is the only way the read is reliable regardless of which of the seven capture paths PayForceCapturedPaymentTriggerHandler names raised the payment, Guest checkout included.</description>
+    <eventType>HighVolume</eventType>
+    <label>PayForce Receipt Email</label>
+    <pluralLabel>PayForce Receipt Emails</pluralLabel>
+    <publishBehavior>PublishAfterCommit</publishBehavior>
+</CustomObject>

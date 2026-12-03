@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!--
+        The request behind a guest link: the amount, the reference, the due date and the instalment
+        plan. Reached only through Payment_Link__c.Payment_Request__r, and a parent field cannot be
+        read without access to the parent record, so the link rule is not sufficient on its own.
+
+        There is no audience field on a request to narrow by: the audience is a property of the link
+        raised from it, not of the request. So the criterion is a formality, and Status__c is the
+        field it is written against because it is the only always-populated one this object will
+        accept. Every request has a status, so this shares them all.
+
+        THE OBVIOUS CRITERIA ARE NOT AVAILABLE
+          Merchant__c and Amount__c were each tried first and each rejected by the platform as "not a
+          valid workflow field": criteria-based sharing takes neither a relationship field nor, in
+          this org, a currency field. That leaves the picklist.
+
+        Read only, and still unreachable without a token: no guest surface queries this object except
+        through the link, and the link needs its own 256 bit token to resolve at all.
+    -->
+    <sharingGuestRules>
+        <fullName>PayForce_Guest_Payment_Requests</fullName>
+        <accessLevel>Read</accessLevel>
+        <description>Lets the Payment Checkout site's Guest User read the payment request behind a guest payment link. Reached only through the link, which is itself reachable only with its token.</description>
+        <label>PayForce Guest Payment Requests</label>
+        <sharedTo>
+            <guestUser>Payment_Checkout</guestUser>
+        </sharedTo>
+        <criteriaItems>
+            <field>Status__c</field>
+            <operation>notEqual</operation>
+            <value></value>
+        </criteriaItems>
+    </sharingGuestRules>
+</SharingRules>

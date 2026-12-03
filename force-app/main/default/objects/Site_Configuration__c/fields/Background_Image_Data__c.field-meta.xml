@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Background_Image_Data__c</fullName>
+    <label>Background Image Data</label>
+    <description>An uploaded background image, held as a data URI. Background_Image_URL__c is a Url field and caps at 255 characters, which no uploaded image can fit - so an upload lands here and a pasted https address lands there. The checkout prefers this when both are set. Written by the Config Hub; not meant to be edited by hand.</description>
+    <inlineHelpText>Set by uploading an image in the Config Hub. Paste a hosted address into Background Image URL instead if you would rather link to one.</inlineHelpText>
+    <externalId>false</externalId>
+    <length>131072</length>
+    <visibleLines>3</visibleLines>
+    <required>false</required>
+    <trackHistory>false</trackHistory>
+    <trackTrending>false</trackTrending>
+    <type>LongTextArea</type>
+</CustomField>

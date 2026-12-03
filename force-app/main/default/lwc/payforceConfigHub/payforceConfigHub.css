@@ -82,8 +82,17 @@
 }
 
 .pf-step {
-    flex: 1;
-    min-width: 0;
+    /*
+     * flex-basis auto (not the 0% that the "flex: 1" shorthand sets) sizes each segment to its own
+     * label first and only then shares out whatever room is left - and min-width: max-content
+     * backs that up by refusing to shrink a segment past its label's natural width even under
+     * pressure. Together they are what makes "Below [620px] the strip scrolls rather than crushing
+     * the labels" (see .pf-steps-scroll above) actually true: a plain "flex: 1" divides the bar
+     * into seven equal columns regardless of content, which is what was truncating "Payment Type"
+     * to "Payment T…" even on a screen with room to spare elsewhere in the bar.
+     */
+    flex: 1 1 auto;
+    min-width: max-content;
     position: relative;
     display: flex;
     align-items: center;
@@ -152,8 +161,6 @@
     z-index: 2;
     font-size: 11.5px;
     color: #767c88;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 .pf-step-done .pf-step-label { color: var(--hub-ink-2); }
 .pf-step-on .pf-step-label { color: #1b3fd6; font-weight: 800; }
@@ -248,24 +255,35 @@
     padding: 0;
     border: none;
     border-radius: 50%;
-    background: none;
-    color: #9096a3;
+    background: var(--hub-now-bg);
+    color: var(--hub-now);
     cursor: help;
 }
 .pf-info-trigger:hover,
 .pf-info-trigger:focus-visible {
-    color: var(--hub-now);
-    background: var(--hub-now-bg);
+    background: var(--hub-now);
+    color: #ffffff;
     outline: none;
 }
 .pf-info-bubble {
     position: absolute;
-    top: calc(100% + 8px);
+    /* No real gap between the trigger and the bubble any more (margin-top below stands in for
+       one) - a gap here is dead space the mouse has to cross, and pointer-events:none over that
+       dead space was dropping the hover chain, which is what closed the bubble mid-move. */
+    top: 100%;
     left: 0;
+    margin-top: 8px;
+    /* Pulls the hit area up to touch the trigger, closing the gap the mouse used to fall through
+       on the way from the icon to the bubble. Visual position is unaffected since the bubble's
+       own top margin still separates its border from the trigger. */
+    padding-top: 8px;
     z-index: 20;
-    width: 280px;
+    width: 320px;
     max-width: 80vw;
-    padding: 10px 12px;
+    /* Long content (many steps) scrolls inside the bubble instead of running off the page. */
+    max-height: min(360px, 60vh);
+    overflow-y: auto;
+    box-sizing: border-box;
     border: 1px solid var(--hub-line);
     border-radius: 10px;
     background: #ffffff;
@@ -279,11 +297,84 @@
     visibility: hidden;
     transform: translateY(-4px);
     transition: opacity 0.12s, transform 0.12s, visibility 0.12s;
-    pointer-events: none;
+    /* Was none - that let the mouse pass straight through the bubble to whatever sits behind it,
+       which is not .pf-info-tip, so hovering the bubble itself never counted as still hovering
+       and the tooltip vanished before it could be read. */
+    pointer-events: auto;
 }
+/* Padding-top pushes real content down; a background-clip keeps that padding area from painting
+   as part of the visible card so it still reads as a gap, not a fat top border. */
+.pf-info-bubble { background-clip: content-box, border-box; }
 .pf-info-bubble b { color: var(--hub-ink); font-weight: 600; }
+.pf-info-bubble p { margin: 0 0 8px; }
+.pf-info-bubble p:last-child { margin-bottom: 0; }
+
+.pf-info-title {
+    font-weight: 700;
+    font-size: 13.5px;
+    color: var(--hub-ink);
+}
+.pf-info-lead {
+    color: var(--hub-ink-2);
+    padding-bottom: 10px;
+    margin-bottom: 10px !important;
+    border-bottom: 1px solid var(--hub-line-2, var(--hub-line));
+}
+
+/* One row per numbered step: a round badge on the left, everything about that step on the
+   right. Reads faster than a plain heading followed by a list, because the number that ties
+   them together is a shape, not one more line of text to parse. */
+.pf-info-step {
+    display: flex;
+    gap: 10px;
+    margin-top: 12px;
+}
+.pf-info-step:first-of-type { margin-top: 0; }
+.pf-info-badge {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 50%;
+    background: var(--hub-now-bg);
+    color: var(--hub-now);
+    font-size: 11px;
+    font-weight: 700;
+}
+.pf-info-step-body {
+    min-width: 0;
+    flex: 1;
+}
+.pf-info-step-body .pf-info-heading:first-child { margin-top: 0; }
+
+.pf-info-heading {
+    margin: 0 0 2px;
+    font-weight: 700;
+    color: var(--hub-ink);
+    font-size: 12.5px;
+}
+.pf-info-note { color: var(--hub-ink-2); font-size: 11.5px; }
+.pf-info-steps {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    list-style: decimal;
+}
+.pf-info-steps-plain {
+    list-style: none;
+    padding-left: 0;
+}
+.pf-info-steps li {
+    margin-bottom: 5px;
+    padding-left: 2px;
+}
+.pf-info-steps li:last-child { margin-bottom: 0; }
 .pf-info-tip:hover .pf-info-bubble,
-.pf-info-trigger:focus-visible + .pf-info-bubble {
+.pf-info-bubble:hover,
+.pf-info-trigger:focus-visible + .pf-info-bubble,
+.pf-info-bubble:focus-within {
     opacity: 1;
     visibility: visible;
     transform: translateY(0);
@@ -1038,7 +1129,7 @@
 
 .pf-option-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(120px, 140px));
     gap: 12px;
     margin: 4px 0 16px;
 }
@@ -1046,7 +1137,7 @@
     border: 1.5px solid var(--pf-line);
     border-radius: var(--pf-radius-md);
     background: var(--pf-surface);
-    padding: 20px 14px;
+    padding: 14px 10px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1081,64 +1172,6 @@
     padding: 6px 12px;
     border-radius: var(--pf-radius-sm);
     margin: 14px 28px 0;
-}
-
-.pf-centred {
-    text-align: center;
-    margin: 6px 0 0;
-}
-
-/* The widget as a merchant admin would see it on an Opportunity record page. */
-.pf-widget {
-    background: linear-gradient(160deg, var(--pf-brand), var(--pf-accent-text));
-    color: #ffffff;
-    border-radius: 16px;
-    padding: 26px;
-    max-width: 280px;
-    margin: 20px auto 4px;
-    text-align: center;
-    box-shadow: 0 16px 40px rgba(3, 45, 96, 0.16);
-    display: flex;
-    flex-direction: column;
-}
-.pf-widget-logo {
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-    opacity: 0.75;
-    margin-bottom: 16px;
-}
-.pf-widget-label {
-    font-size: 12px;
-    opacity: 0.7;
-}
-.pf-widget-amount {
-    font-family: var(--pf-mono);
-    font-size: 29px;
-    font-weight: 800;
-    margin: 6px 0 20px;
-    font-variant-numeric: tabular-nums;
-}
-.pf-pbtn {
-    display: block;
-    width: 100%;
-    padding: 10px;
-    border-radius: var(--pf-radius-sm);
-    font-weight: 700;
-    font-size: 13px;
-    margin-bottom: 8px;
-}
-.pf-pbtn:last-child {
-    margin-bottom: 0;
-}
-.pf-pbtn-solid {
-    background: #ffffff;
-    color: var(--pf-brand);
-}
-.pf-pbtn-outline {
-    background: transparent;
-    border: 1.5px solid rgba(255, 255, 255, 0.4);
-    color: #ffffff;
 }
 
 /* ---------------- status banners ---------------- */
@@ -1345,6 +1378,13 @@
     text-transform: none;
     letter-spacing: normal;
     font-weight: 700;
+    background: var(--pf-info-bg);
+    border-color: transparent;
+    color: var(--pf-accent-text);
+}
+.pf-preview-open:hover {
+    background: var(--pf-info-bg);
+    filter: brightness(0.96);
 }
 
 /* ---------------- preview popup ---------------- */
@@ -1377,29 +1417,24 @@ dialog.pf-preview-dialog::backdrop {
 }
 /* The actual branded surface, reusing the same classes and CSS custom properties (--pv-*) the
    embedded preview paints from - see previewStyle in the JS - just sized to fill the dialog. */
+/*
+ * Full page, edge to edge. No padding: the surface paints the merchant's background across the
+ * whole dialog, which is the point of opening it - the modal head bar is absolutely positioned and
+ * floats over the top of it.
+ */
 .pf-preview.pf-preview-full {
     position: relative;
     width: 100%;
     height: 100%;
     overflow-y: auto;
     overflow-x: hidden;
-    justify-content: center;
-    /* Top padding clears the absolutely-positioned .pf-preview-modal-head bar above. */
-    padding: 76px 24px 32px;
+    border: none;
+    border-radius: 0;
+    padding: 0;
     animation: pf-pop-in 0.18s ease;
 }
-.pf-preview-full .pf-pv-section {
-    width: 100%;
-    max-width: 440px;
-}
-@media (max-width: 640px) {
-    .pf-preview.pf-preview-full {
-        padding: 68px 14px 24px;
-    }
-    .pf-preview-full .pf-pv-section {
-        max-width: 100%;
-    }
-}
+
+
 .pf-preview-modal-head {
     position: absolute;
     top: 0;
@@ -1418,8 +1453,8 @@ dialog.pf-preview-dialog::backdrop {
     backdrop-filter: blur(6px);
 }
 .pf-preview-close {
-    background: rgba(0, 0, 0, 0.12);
-    color: inherit;
+    background: var(--pf-danger-bg, rgba(214, 62, 62, 0.12));
+    color: var(--pf-danger, #d63e3e);
     border: 0;
     border-radius: 50%;
     width: 26px;
@@ -1430,57 +1465,10 @@ dialog.pf-preview-dialog::backdrop {
     flex: none;
 }
 .pf-preview-close:hover {
-    background: rgba(0, 0, 0, 0.22);
+    background: var(--pf-danger, #d63e3e);
+    color: #ffffff;
 }
 
-/* ---------------- drag-and-drop reordering within the popup ---------------- */
-.pf-pv-section {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    position: relative;
-}
-.pf-pv-draggable {
-    cursor: grab;
-    transition: opacity 0.12s ease, outline-color 0.12s ease;
-    border-radius: 8px;
-}
-.pf-pv-draggable:active {
-    cursor: grabbing;
-}
-.pf-pv-dragging {
-    opacity: 0.4;
-}
-.pf-pv-drag-over {
-    outline: 2px dashed var(--pv-accent, #0176d3);
-    outline-offset: 3px;
-}
-.pf-pv-handle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
-    flex: none;
-    font-size: 11px;
-    letter-spacing: 1px;
-    line-height: 1;
-    opacity: 0.4;
-    user-select: none;
-    cursor: grab;
-}
-.pf-pv-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    border-radius: 6px;
-}
-.pf-pv-row > .pf-pv-row-body {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
 @keyframes pf-fade-in {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -1497,20 +1485,32 @@ dialog.pf-preview-dialog::backdrop {
  * from previewStyle and cascade down into the header, card and footer, so Background Image URL
  * and Typography reach every part of the preview without each child needing its own style.
  */
+/*
+ * A FRAME, NOT A SURFACE.
+ *
+ * This box used to paint the ground, the background image and the font itself, from --pv-* custom
+ * properties the old hand-rolled preview set. c-payforce-checkout-surface paints all of that now,
+ * exactly as it does on a real checkout page - so anything painted here would sit OVER the thing
+ * being previewed and show a merchant something no payer will ever see. That is how the background
+ * image ended up trapped behind the card with a flat fallback around it.
+ *
+ * What is left is the frame: a border, a rounded corner that clips the surface to it, and a height
+ * for the surface to fill so the image has somewhere to go.
+ */
 .pf-preview {
-    background: var(--pv-ground, #f7f8f0);
-    background-image: var(--pv-bg-image, none);
-    background-size: cover;
-    background-position: center;
-    background-repeat: no-repeat;
-    font-family: var(--pv-font-family, inherit);
     border: 1px solid var(--pf-line);
     border-radius: var(--pf-radius);
-    padding: 18px 16px 14px;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 11px;
+    min-height: 420px;
+}
+
+/* The surface takes the whole frame, so its ground and background image reach every edge. */
+.pf-preview c-payforce-checkout-surface {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
 }
 .pf-preview-logo {
     max-height: 30px;
@@ -1748,6 +1748,10 @@ dialog.pf-preview-dialog::backdrop {
     outline: 2px solid var(--pf-accent);
     outline-offset: 2px;
 }
+.pf-toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
 
 .pf-opt {
     color: var(--pf-ink-3);
@@ -1789,161 +1793,7 @@ dialog.pf-preview-dialog::backdrop {
     color: var(--pf-ink-3);
     text-align: center;
 }
-.pf-pv-header {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 12px;
-    border-radius: 10px;
-}
-.pf-pv-logo {
-    max-height: 26px;
-    max-width: 140px;
-    object-fit: contain;
-}
-/* The footer's logo sits smaller than the header's, matching the footer's reduced wordmark. */
-.pf-pv-logo-sm {
-    max-height: 18px;
-    max-width: 110px;
-}
-.pf-pv-word {
-    font-size: 11.5px;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-}
-.pf-pv-word-sm {
-    font-size: 10px;
-    opacity: 0.8;
-}
-.pf-pv-headertext {
-    font-size: 11px;
-    opacity: 0.8;
-}
 
-.pf-pv-card {
-    width: 100%;
-    background: var(--pv-card, #ffffff);
-    color: var(--pv-ink, #16171a);
-    border: 1px solid rgba(3, 45, 96, 0.1);
-    border-radius: 14px;
-    padding: 18px 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    box-shadow: 0 16px 40px rgba(3, 45, 96, 0.14);
-    text-align: center;
-}
-.pf-pv-card-logo {
-    max-height: 32px;
-    max-width: 150px;
-    object-fit: contain;
-    align-self: center;
-    margin-bottom: 2px;
-}
-.pf-pv-merchant {
-    font-size: 0.85em;
-    color: var(--pv-muted, #706e6b);
-}
-.pf-pv-amount {
-    font-family: var(--pf-mono);
-    font-size: 1.9em;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    margin-bottom: 8px;
-    font-variant-numeric: tabular-nums;
-}
-.pf-pv-label {
-    font-size: 0.78em;
-    font-weight: 700;
-    color: var(--pv-ink, #16171a);
-    text-align: left;
-    margin-top: 6px;
-}
-.pf-pv-input {
-    border: 1px solid rgba(3, 45, 96, 0.14);
-    border-radius: 7px;
-    padding: 8px 10px;
-    font-size: 0.85em;
-    color: var(--pv-muted, #8b8a88);
-    text-align: left;
-    background: rgba(255, 255, 255, 0.6);
-}
-.pf-pv-methods {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    margin: 10px 0 2px;
-}
-.pf-pv-method {
-    border: 1px solid rgba(3, 45, 96, 0.14);
-    border-radius: 7px;
-    padding: 7px 4px;
-    font-size: 0.78em;
-    font-weight: 700;
-    color: var(--pv-muted, #706e6b);
-}
-.pf-pv-method-on {
-    border-color: var(--pv-accent, #0176d3);
-    color: var(--pv-accent, #0176d3);
-    background: rgba(1, 118, 211, 0.06);
-}
-.pf-pv-pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-}
-.pf-pv-pair > div {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-}
-.pf-pv-btn {
-    background: var(--pv-accent, #0176d3);
-    color: #ffffff;
-    border-radius: 8px;
-    padding: 11px;
-    font-size: 0.92em;
-    font-weight: 700;
-    margin-top: 14px;
-}
-.pf-pv-disclaimer {
-    font-size: 0.7em;
-    color: var(--pv-muted, #8b8a88);
-    margin-top: 8px;
-}
-.pf-pv-footer {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 12px;
-    border-radius: 10px;
-    font-size: 11px;
-}
-.pf-pv-copy {
-    opacity: 0.75;
-    font-size: 10.5px;
-}
-
-/*
- * Typography cascades from .pf-preview via --pv-heading-weight / --pv-body-weight, so header,
- * card and footer all pick up the chosen weight without each needing its own inline style.
- * Defaults (800 / 400) match what these elements rendered as before this was wired up.
- */
-.pf-pv-amount,
-.pf-pv-btn,
-.pf-pv-label,
-.pf-pv-word {
-    font-weight: var(--pv-heading-weight, 800);
-}
-.pf-pv-merchant,
-.pf-pv-input,
-.pf-pv-disclaimer,
-.pf-pv-headertext,
-.pf-pv-copy {
-    font-weight: var(--pv-body-weight, 400);
-}
 
 /* ================= admin gateway settings ================= */
 
@@ -2084,6 +1934,10 @@ dialog.pf-preview-dialog::backdrop {
     justify-content: space-between;
     gap: 8px;
 }
+.pf-secret-label-text {
+    display: inline-flex;
+    align-items: center;
+}
 .pf-secret-state {
     font-size: 10.5px;
     font-weight: 700;
@@ -2161,6 +2015,57 @@ dialog.pf-preview-dialog::backdrop {
     font-weight: 700;
 }
 
+/* ---- webhook URL, under the Webhook Secret field ---- */
+.pf-webhook-url {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--pf-line);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+/* Its own cell, always in the left column; no divider because nothing sits above it to separate from. */
+.pf-webhook-cell {
+    grid-column: 1;
+}
+.pf-webhook-cell .pf-webhook-url {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+}
+@media (max-width: 860px) {
+    .pf-webhook-cell {
+        grid-column: auto;
+    }
+}
+.pf-webhook-url label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pf-ink-2);
+}
+.pf-webhook-url-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.pf-webhook-url-row input {
+    flex: 1;
+    min-width: 0;
+    background: var(--pf-surface);
+    font-family: var(--pf-mono);
+    font-size: 12px;
+    letter-spacing: 0.01em;
+    color: var(--pf-ink-2);
+    cursor: pointer;
+}
+.pf-webhook-url-row .pf-btn-sm {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
 /* ---- payment methods ---- */
 .pf-method-count {
     margin: 0 0 12px;
@@ -2212,31 +2117,167 @@ dialog.pf-preview-dialog::backdrop {
 }
 
 /* ---- add payment method dialog ---- */
+/*
+ * Same shape as the Generate Link modals (.pf-modal-scrim/.pf-modal/...) - refund, schedule,
+ * recurring, EMI, cash - kept local here since LWC does not share component CSS, but matched
+ * property for property so this reads as the one modal pattern the app uses, not a lookalike.
+ *
+ * align-items: center alone would center an oversized child by shifting it up by half the
+ * overflow, which on a short screen pushes the card's head past scrollTop 0 - unreachable, since
+ * scroll position can't go negative. margin: auto on the card (below) is what actually prevents
+ * that: an auto margin on a flex item's cross axis overrides align-items for that item, and
+ * degrades to 0 instead of negative when there is no room to center, so the card's top always
+ * lines up with the scrim's own top and stays reachable by scrolling down.
+ */
 .pf-modal-scrim {
     position: fixed;
     inset: 0;
     background: rgba(3, 45, 96, 0.42);
-    z-index: 90;
+    /* Above Salesforce's own chrome (global header, tab bar, utility bar), which sits in its own
+       stacking context with a very high z-index of its own - anything more modest here left the
+       modal's top edge rendering underneath that chrome instead of above it. */
+    z-index: 2147483001;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 24px 16px;
+    box-sizing: border-box;
 }
+/*
+ * The object combobox. A plain <select> stops being usable once every standard object is on
+ * offer rather than a curated handful, so this is search-as-you-type instead: an ordinary text
+ * box plus a filtered results panel, styled to match the rest of this modal's fields.
+ */
+.pf-obj-search {
+    position: relative;
+}
+.pf-obj-panel {
+    display: none;
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-width: 100%;
+    max-height: 220px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 4px;
+    border: 1.5px solid var(--pf-line);
+    border-radius: var(--pf-radius-sm);
+    background: var(--pf-surface);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+.pf-obj-panel.pf-is-open {
+    display: block;
+}
+.pf-obj-option {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    max-width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    padding: 7px 9px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--pf-ink);
+    cursor: pointer;
+}
+.pf-obj-option:hover {
+    background: var(--pf-ink-100);
+}
+.pf-obj-option.pf-is-selected {
+    background: var(--pf-info-bg);
+    color: var(--pf-accent-text);
+    font-weight: 600;
+}
+/* The object's label - most of the row's width, but never past it: a long standard/custom
+   object label (some run well past 30 characters) truncates with an ellipsis instead of
+   forcing the row, the panel and ultimately the page itself wider than the modal. */
+.pf-obj-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.pf-obj-api {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--pf-mono);
+    font-size: 10px;
+    color: var(--pf-ink-3);
+}
+
+/*
+ * width is 480px, not the 420px the other modals use: this one's Object field opens a
+ * search-as-you-type list of every mappable object in the org, and a handful of labels and API
+ * names run long enough to need the extra room even after pf-obj-label's own ellipsis-truncation.
+ * Everything else here is identical to the shared pattern on purpose.
+ */
 .pf-modal {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: min(420px, calc(100vw - 32px));
+    position: relative;
+    width: min(480px, 100%);
+    flex: none;
+    margin: auto;
     background: var(--pf-surface);
     border-radius: var(--pf-radius);
     box-shadow: 0 24px 60px rgba(3, 45, 96, 0.28);
-    z-index: 91;
+    z-index: 2147483002;
     display: flex;
     flex-direction: column;
-    max-height: calc(100vh - 60px);
+    max-height: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+@media (max-width: 480px) {
+    .pf-modal-scrim {
+        padding: 10px;
+    }
+    .pf-modal {
+        border-radius: var(--pf-radius-sm);
+    }
+    .pf-modal-head {
+        padding: 16px 16px 12px;
+    }
+    .pf-modal-body {
+        padding: 4px 16px 16px;
+        gap: 12px;
+    }
+    .pf-modal-foot {
+        flex-direction: column-reverse;
+        padding: 14px 16px;
+    }
+    .pf-modal-foot .pf-btn {
+        width: 100%;
+    }
+}
+.pf-modal input,
+.pf-modal select,
+.pf-modal textarea {
+    width: 100%;
+    box-sizing: border-box;
 }
 .pf-modal-head {
     display: flex;
     align-items: flex-start;
     gap: 12px;
     padding: 20px 22px 14px;
+    flex: none;
 }
 .pf-modal-icon {
     width: 36px;
@@ -2281,6 +2322,8 @@ dialog.pf-preview-dialog::backdrop {
     flex-direction: column;
     gap: 14px;
     overflow-y: auto;
+    overflow-x: hidden;
+    min-height: 0;
 }
 .pf-modal-foot {
     display: flex;
@@ -2290,43 +2333,13 @@ dialog.pf-preview-dialog::backdrop {
     border-top: 1px solid var(--pf-line);
     background: var(--pf-sunk);
     border-radius: 0 0 var(--pf-radius) var(--pf-radius);
-}
-
-/*
- * Laptop/mid-height screens: centering by translate(-50%,-50%) can push the head
- * above the visible viewport once the modal's content taller than the available
- * height. Anchoring near the top instead keeps the head, body and footer all
- * reachable, with the body still scrolling internally. Large desktop screens
- * (taller than 820px) are untouched, so the original centered look is unchanged.
- */
-@media (max-width: 1440px), (max-height: 220px) {
-    .pf-modal {
-        top: 16px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: min(420px, calc(100vw - 24px));
-        max-height: calc(100vh - 32px);
-        margin-top: 180px;
-    }
-    .pf-modal-head {
-        padding: 16px 18px 10px;
-    }
-    .pf-modal-body {
-        padding: 4px 18px 14px;
-        gap: 12px;
-    }
-    .pf-modal-foot {
-        padding: 12px 18px;
-    }
-}
-
-@media (max-width: 480px) {
-    .pf-modal {
-        top: 10px;
-        width: calc(100vw - 16px);
-        max-height: calc(100vh - 20px);
-    }
+    flex: none;
 }
 .pf-req {
     color: var(--pf-danger);
+}
+.pf-option-logo {
+    width: 63px;
+    height: 20px;
+    object-fit: contain;
 }

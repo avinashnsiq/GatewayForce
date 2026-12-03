@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <!--
+        Who is being paid. The checkout renders the merchant's name and denominates the amount in
+        their default currency, and both are read through Payment_Link__c.Merchant__r.
+
+        A merchant name is what the payer is about to send money to. It is on the page by design,
+        and it is the least sensitive record in this flow.
+
+        THIS RULE ALSO CARRIES THE GATEWAY.
+          Gateway_Connection__c is a detail of Merchant__c, so its org-wide default is Controlled By
+          Parent and it takes no sharing rule of its own. The platform refuses one outright. Access
+          to the merchant is therefore what lets PayForceGatewayService resolve a gateway at pay
+          time, and removing this rule silently breaks paying as well as naming.
+
+          No secret rides along. The only gateway field that matters to the callout is
+          Named_Credential_API_Name__c, which is the NAME of a Named Credential; the key itself lives
+          inside that credential where no user can read it back.
+    -->
+    <sharingGuestRules>
+        <fullName>PayForce_Guest_Merchants</fullName>
+        <accessLevel>Read</accessLevel>
+        <description>Lets the Payment Checkout site's Guest User read the merchant a guest payment link is for, so the checkout can name who is being paid and in which currency.</description>
+        <label>PayForce Guest Merchants</label>
+        <sharedTo>
+            <guestUser>Payment_Checkout</guestUser>
+        </sharedTo>
+        <criteriaItems>
+            <field>Name</field>
+            <operation>notEqual</operation>
+            <value></value>
+        </criteriaItems>
+    </sharingGuestRules>
+</SharingRules>

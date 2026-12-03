@@ -40,9 +40,9 @@ private class PayForceConfigControllerTest {
         Test.stopTest();
 
         Assert.areEqual(
-            new List<String>{ 'Cards', 'ACH', 'Apple Pay', 'Google Pay' },
+            new List<String>{ 'Credit Card', 'Debit Card', 'ACH', 'Apple Pay', 'UPI' },
             typesOf(rows),
-            'Stripe offers exactly its four methods, in catalogue order.'
+            'Stripe offers exactly its five methods, in catalogue order.'
         );
     }
 
@@ -56,15 +56,15 @@ private class PayForceConfigControllerTest {
     @IsTest
     static void everyGatewayOffersItsOwnMethods() {
         Map<String, List<String>> expected = new Map<String, List<String>>{
-            'Stripe' => new List<String>{ 'Cards', 'ACH', 'Apple Pay', 'Google Pay' },
-            'Authorize.Net' => new List<String>{ 'Cards', 'ACH', 'Apple Pay', 'PayPal' },
-            'PayPal' => new List<String>{ 'PayPal Wallet', 'Pay in 4', 'Cards' },
-            'Braintree' => new List<String>{ 'Cards', 'PayPal', 'Venmo', 'Apple Pay', 'Google Pay' },
+            'Stripe' => new List<String>{ 'Credit Card', 'Debit Card', 'ACH', 'Apple Pay', 'UPI' },
+            'Authorize.Net' => new List<String>{ 'Credit Card', 'Debit Card', 'ACH' },
+            'PayPal' => new List<String>{ 'PayPal Wallet', 'Pay in 4', 'Credit Card', 'Debit Card' },
+            'Braintree' => new List<String>{ 'Credit Card', 'Debit Card', 'ACH' },
             'Adyen' => new List<String>{
-                'Cards', 'Wallets', 'Regional Direct Debits', 'Local Bank Transfers'
+                'Credit Card', 'Debit Card', 'Wallets', 'Regional Direct Debits', 'Local Bank Transfers'
             },
-            'Square' => new List<String>{ 'Cards', 'Apple Pay', 'Google Pay', 'Square Pay', 'Gift Cards' },
-            'Razorpay' => new List<String>{ 'Cards', 'UPI', 'Net Banking', 'Wallets', 'Pay Later' }
+            'Square' => new List<String>{ 'Credit Card', 'Debit Card', 'Apple Pay', 'UPI', 'Square Pay', 'Gift Cards' },
+            'Razorpay' => new List<String>{ 'Credit Card', 'Debit Card', 'UPI', 'Net Banking', 'Wallets', 'Pay Later' }
         };
 
         Test.startTest();
@@ -104,8 +104,8 @@ private class PayForceConfigControllerTest {
     @IsTest
     static void duplicateRowsCollapseToOneEntry() {
         Merchant__c m = merchantOn('Stripe');
-        PayForceTestDataFactory.paymentMethod(m, 'Cards', false);
-        PayForceTestDataFactory.paymentMethod(m, 'Cards', true);
+        PayForceTestDataFactory.paymentMethod(m, 'Credit Card', false);
+        PayForceTestDataFactory.paymentMethod(m, 'Credit Card', true);
 
         Test.startTest();
         List<String> types = typesOf(PayForceConfigController.getPaymentMethods(m.Id));
@@ -113,27 +113,43 @@ private class PayForceConfigControllerTest {
 
         Integer seen = 0;
         for (String t : types) {
-            if (t == 'Cards') {
+            if (t == 'Credit Card') {
                 seen++;
             }
         }
         Assert.areEqual(1, seen, 'Two stored rows of one type are still one row on screen.');
-        Assert.areEqual(true, stateOf(PayForceConfigController.getPaymentMethods(m.Id), 'Cards'),
+        Assert.areEqual(true, stateOf(PayForceConfigController.getPaymentMethods(m.Id), 'Credit Card'),
             'An enabled duplicate wins, so switching a method on is not undone by an older row.');
     }
 
-    /** Cards replaced Credit Card and Debit Card; a merchant who had those keeps their setting. */
+    /** Credit Card and Debit Card replaced the combined Cards row; a merchant who had it keeps the setting on both. */
     @IsTest
     static void anOldNameStillCarriesItsState() {
         Merchant__c m = merchantOn('Stripe');
-        PayForceTestDataFactory.paymentMethod(m, 'Credit Card', true);
+        PayForceTestDataFactory.paymentMethod(m, 'Cards', true);
 
         Test.startTest();
         List<PayForceConfigController.MethodRow> rows = PayForceConfigController.getPaymentMethods(m.Id);
         Test.stopTest();
 
-        Assert.areEqual(true, stateOf(rows, 'Cards'),
-            'A Credit Card row that was on should show Cards as on, not a blank new entry.');
+        Assert.areEqual(true, stateOf(rows, 'Credit Card'),
+            'A Cards row that was on should show Credit Card as on, not a blank new entry.');
+        Assert.areEqual(true, stateOf(rows, 'Debit Card'),
+            'A Cards row that was on should show Debit Card as on too, not a blank new entry.');
+    }
+
+    /** Google Pay's row was renamed UPI on the gateways that use it; the old row's state carries over. */
+    @IsTest
+    static void googlePaysOldRowCarriesIntoUpi() {
+        Merchant__c m = merchantOn('Stripe');
+        PayForceTestDataFactory.paymentMethod(m, 'Google Pay', true);
+
+        Test.startTest();
+        List<PayForceConfigController.MethodRow> rows = PayForceConfigController.getPaymentMethods(m.Id);
+        Test.stopTest();
+
+        Assert.areEqual(true, stateOf(rows, 'UPI'),
+            'A Google Pay row that was on should show UPI as on, not a blank new entry.');
     }
 
     @IsTest
@@ -179,7 +195,7 @@ private class PayForceConfigControllerTest {
         List<String> types = typesOf(PayForceConfigController.getPaymentMethods(m.Id));
         Test.stopTest();
 
-        Assert.areEqual(new List<String>{ 'Cards' }, types,
+        Assert.areEqual(new List<String>{ 'Credit Card', 'Debit Card' }, types,
             'Every processor here takes cards, so that is the fallback.');
     }
 
@@ -216,6 +232,124 @@ private class PayForceConfigControllerTest {
         Test.stopTest();
 
         Assert.isNotNull(rows[0].siteName, 'The row the form binds to is the one that has a name.');
+    }
+
+    // ------------------------------------------------------------------ getWebhookUrl
+
+    @IsTest
+    static void webhookUrlIsBuiltFromTheSavedSiteUrl() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Site_Configuration__c sc = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = sc.Id, Site_URL__c = 'gatewayforce2-dev-ed.develop.my.site.com');
+
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(m.Id, 'Stripe');
+        Test.stopTest();
+
+        Assert.areEqual(
+            'https://gatewayforce2-dev-ed.develop.my.site.com/services/apexrest/GatewayForce/gatewayforce/webhook/stripe/' + m.Id,
+            url,
+            'https:// is added and the merchant id is appended, matching PayForceWebhookResourceGuest.'
+        );
+    }
+
+    @IsTest
+    static void webhookUrlForAuthorizeNetIsTheV2RouteWithNoMerchantId() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Site_Configuration__c sc = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = sc.Id, Site_URL__c = 'gatewayforce2-dev-ed.develop.my.site.com');
+
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(m.Id, 'Authorize.Net');
+        Test.stopTest();
+
+        Assert.areEqual(
+            'https://gatewayforce2-dev-ed.develop.my.site.com/services/apexrest/GatewayForce/gatewayforce/webhook/v2/authorizenet',
+            url,
+            'Authorize.Net posts to the router, keyed by gateway; the merchant is found from the transaction.'
+        );
+        Assert.isFalse(url.contains('/stripe'), 'Never the Stripe route: its verifier would answer 401.');
+    }
+
+    @IsTest
+    static void webhookUrlFollowsTheActiveGatewayWhenNoneIsNamed() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Site_Configuration__c sc = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = sc.Id, Site_URL__c = 'example.my.site.com');
+        PayForceTestDataFactory.gateway(m, true, 'Authorize.Net');
+
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(m.Id, null);
+        Test.stopTest();
+
+        Assert.isTrue(url.endsWith('/webhook/v2/authorizenet'), 'With Authorize.Net connected, its URL is shown.');
+    }
+
+    @IsTest
+    static void webhookUrlFollowsAnActiveStripeConnectionWhenNoneIsNamed() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Site_Configuration__c sc = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = sc.Id, Site_URL__c = 'example.my.site.com');
+        PayForceTestDataFactory.gateway(m, true, 'Stripe');
+
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(m.Id, '');
+        Test.stopTest();
+
+        Assert.isTrue(url.endsWith('/webhook/stripe/' + m.Id), 'With Stripe connected, Stripe\'s URL is shown, unchanged.');
+    }
+
+    @IsTest
+    static void webhookUrlIsNullForAGatewayWithNoWebhookEndpoint() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Site_Configuration__c sc = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = sc.Id, Site_URL__c = 'example.my.site.com');
+
+        Test.startTest();
+        String adyen = PayForceConfigController.getWebhookUrl(m.Id, 'Adyen');
+        String square = PayForceConfigController.getWebhookUrl(m.Id, 'Square');
+        String noneActive = PayForceConfigController.getWebhookUrl(m.Id, null);
+        Test.stopTest();
+
+        Assert.isNull(adyen, 'No Adyen endpoint exists, so no URL is offered.');
+        Assert.isNull(square, 'No Square endpoint exists, so no URL is offered.');
+        Assert.isNull(noneActive, 'No gateway named and none active: nothing to build.');
+    }
+
+    @IsTest
+    static void webhookUrlKeepsAnAlreadyQualifiedScheme() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        Site_Configuration__c sc = PayForceTestDataFactory.siteConfig(m);
+        update new Site_Configuration__c(Id = sc.Id, Site_URL__c = 'https://example.my.site.com/');
+
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(m.Id, 'Stripe');
+        Test.stopTest();
+
+        Assert.isTrue(url.startsWith('https://example.my.site.com/services/apexrest'),
+            'A trailing slash on the stored URL must not become a double slash.');
+        Assert.isFalse(url.contains('https://https://'), 'A URL that already has a scheme keeps exactly one.');
+    }
+
+    @IsTest
+    static void webhookUrlIsNullWithNoSiteUrlSaved() {
+        Merchant__c m = PayForceTestDataFactory.merchant();
+        PayForceTestDataFactory.siteConfig(m); // Site_URL__c left blank, as the factory leaves it.
+
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(m.Id, 'Stripe');
+        Test.stopTest();
+
+        Assert.isNull(url, 'Nothing to build a link from yet - the page should ask for the URL first.');
+    }
+
+    @IsTest
+    static void webhookUrlIsNullWithNoMerchant() {
+        Test.startTest();
+        String url = PayForceConfigController.getWebhookUrl(null, 'Stripe');
+        Test.stopTest();
+
+        Assert.isNull(url);
     }
 
     @IsTest
@@ -255,5 +389,67 @@ private class PayForceConfigControllerTest {
 
         Assert.isTrue(codes.contains('USD'), 'The dropdown is built from the picklist.');
         Assert.isTrue(codes.contains('INR'), 'Every active value is offered.');
+    }
+
+    // ------------------------------------------------------------------ the checkout's chip row
+
+    /** What a merchant who moved from PayPal to Authorize.Net still has switched on, in their own order. */
+    private static List<String> leftoverRows() {
+        return new List<String>{ 'Credit Card', 'Debit Card', 'ACH', 'Apple Pay', 'PayPal Wallet', 'Pay in 4' };
+    }
+
+    @IsTest
+    static void checkoutChipsOnAuthorizeNetDropPayPalsMethods() {
+        List<String> chips = PayForceConfigController.narrowToGateway('Authorize.Net', leftoverRows());
+
+        Assert.areEqual(
+            new List<String>{ 'Credit Card', 'Debit Card', 'ACH' }, chips,
+            'Authorize.Net takes cards and ACH here; Apple Pay, PayPal Wallet and Pay in 4 are not its methods.'
+        );
+    }
+
+    @IsTest
+    static void checkoutChipsOnPayPalDropEveryOtherGatewaysMethods() {
+        List<String> chips = PayForceConfigController.narrowToGateway('PayPal', leftoverRows());
+
+        Assert.areEqual(
+            new List<String>{ 'Credit Card', 'Debit Card', 'PayPal Wallet', 'Pay in 4' }, chips,
+            'PayPal takes no ACH and no Apple Pay here, and keeps the merchant\'s order.'
+        );
+    }
+
+    @IsTest
+    static void checkoutChipsOnBraintreeAreCardsAndAchOnly() {
+        Assert.areEqual(
+            new List<String>{ 'Credit Card', 'Debit Card', 'ACH' },
+            PayForceConfigController.narrowToGateway('Braintree', leftoverRows())
+        );
+    }
+
+    @IsTest
+    static void checkoutChipsKeepUpiAndAppleWhereStripeTakesThem() {
+        List<String> chips = PayForceConfigController.narrowToGateway(
+            'Stripe', new List<String>{ 'Credit Card', 'UPI', 'Apple Pay', 'Pay in 4' }
+        );
+
+        Assert.areEqual(new List<String>{ 'Credit Card', 'UPI', 'Apple Pay' }, chips);
+    }
+
+    @IsTest
+    static void checkoutChipsTreatTheOldCombinedCardsRowAsBothCardChips() {
+        List<String> chips = PayForceConfigController.narrowToGateway(
+            'Authorize.Net', new List<String>{ 'Cards', 'ACH', 'PayPal Wallet' }
+        );
+
+        Assert.areEqual(
+            new List<String>{ 'Credit Card', 'Debit Card', 'ACH' }, chips,
+            'A merchant who still has the original Cards row on keeps both card chips; the PayPal row is dropped.'
+        );
+    }
+
+    @IsTest
+    static void checkoutChipsHandleNothingEnabled() {
+        Assert.isTrue(PayForceConfigController.narrowToGateway('PayPal', null).isEmpty());
+        Assert.isTrue(PayForceConfigController.narrowToGateway('PayPal', new List<String>()).isEmpty());
     }
 }

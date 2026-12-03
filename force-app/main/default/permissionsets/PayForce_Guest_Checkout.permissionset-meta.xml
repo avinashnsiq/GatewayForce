@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <label>PayForce Guest Checkout</label>
+    <description>Lets the Payment Checkout site's Guest User reach the gateway credential, so an anonymous payer's card can be charged. Exists separately because External Credential principal access is the one grant a profile cannot carry.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+
+    <!--
+        WHY THIS PERMISSION SET EXISTS AT ALL
+
+        External Credential principal access can ONLY be granted through a permission set. There is
+        no profile equivalent, so the Payment Checkout Profile - which carries every other guest
+        grant - cannot carry this one. Without it the Guest User is refused the credential and the
+        checkout reports "We couldn't access the credential(s)... the external credential
+        GatewayForce_Stripe_Sandbox_EC might not exist", which reads like a missing credential
+        rather than a missing permission.
+
+        WHAT IT DOES NOT HAND OUT
+        Access to a PRINCIPAL is not access to a SECRET. The Guest User can cause Apex to call out
+        through this credential; it cannot read the key, and no SOQL, no Apex and no debug log will
+        surface it. The key stays inside the External Credential where Salesforce holds it.
+
+        ONE ENTRY PER GATEWAY AND ENVIRONMENT
+        This list grows as GatewayForce adds gateways. Each of Authorize.Net, PayPal, Braintree,
+        Adyen, Square, Razorpay and Cybersource has its own External Credential in this org, and a
+        guest paying through one of them needs that principal named here. Only the credentials a
+        merchant can actually be routed to belong in this list - granting the rest "in advance"
+        widens what an anonymous visitor can reach for no benefit.
+    -->
+    <!--
+        Naming the principal is not enough on its own.
+
+        The platform resolves a callout's credential by reading the caller's own
+        UserExternalCredential rows, so a user who cannot READ that object is refused before the
+        principal grant below is ever consulted - reported as "You don't have read permissions on
+        the User External Credential object", which sounds like a data problem and is a permission
+        one. Read only: nothing in the guest flow creates or edits a credential, and the object
+        holds the link between a user and a principal, never the secret itself.
+    -->
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>UserExternalCredential</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!--
+        WHAT A PAID GUEST CANNOT WRITE, AND WHY THIS SET DOES NOT ASK.
+
+        Recording a payment is only half of it: the link's Use_Count__c must go up or the same link
+        can be paid twice, and the request must move to Paid or it stays outstanding against money
+        already taken. Neither can be done as the Guest User. Edit was requested here and the
+        platform refused outright - "The user license doesn't allow the permission: Edit
+        GatewayForce__Payment_Request__c". A guest profile silently downgrades Edit to Read; a
+        permission set will not even deploy it. There is no way to ask.
+
+        So the work does not run as the guest at all. PayForcePaymentSettlementTrigger handles a
+        platform event as the Automated Process user, which has the access the guest can never be
+        given. See PayForce_Settlement__e.
+    -->
+
+    <!--
+        Publishing a platform event is a CREATE on the event object, and create is the one write a
+        Guest User licence does allow. That asymmetry is the whole reason this design works: the
+        guest can say "this was paid", and something with the right access acts on it.
+    -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <!-- Read comes with Create: the platform refuses Create without it on an event object. -->
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>PayForce_Settlement__e</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!--
+        Same crossing, for webhooks. A gateway posts as this Guest User, which can neither see
+        Webhook_Event__c nor edit a Payment__c, so the endpoint publishes a confirmed event and
+        PayForceWebhookEventHandler does the writing as the Automated Process user.
+    -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>PayForce_Webhook__e</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!--
+        Same crossing again, for subscription/billing webhooks. PayForceWebhookResourceGuest - the one
+        endpoint every Stripe event posts to - publishes this when the event is one of the five a
+        subscription raises; PayForceRecurringWebhookEventHandler does the writing as the Automated
+        Process user.
+    -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>PayForce_Recurring_Webhook__e</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!--
+        A capture can happen as the Guest User (any of the checkout controllers, or a webhook handler
+        running as Automated Process but publishing on behalf of a Guest-originated payment) -
+        PayForceCapturedPaymentTriggerHandler publishes this unconditionally for every newly-Captured
+        Payment__c; PayForceReceiptEmailHandler reads the payer's address and sends the receipt as the
+        Automated Process user, since that read needs Payment_Link__c/Payment_Request__c visibility a
+        Guest sharing rule deliberately does not grant.
+    -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>PayForce_Receipt_Email__e</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!--
+        PayForceMappingUpdateHandler.applyNow always fails for the Guest User - Payment_Object_Mapping__c
+        is walled off from this licence type entirely, see that class's own header - so
+        PayForceCapturedPaymentTriggerHandler falls back to publishing this event for
+        PayForceMappingUpdateTrigger to pick up as the Automated Process user instead. Same crossing as
+        every other event above: publishing is a CREATE on the event object, and without this grant
+        EventBus.publish itself fails - silently, past only a System.debug nobody reads - so a Guest
+        capture's mapped-record decrement never got the near-instant path at all, falling back every
+        single time to PayForceMappingUpdateSweepScheduler's own up-to-15-minute sweep. No permission
+        set in this org granted this before now.
+    -->
+    <objectPermissions>
+        <allowCreate>true</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>PayForce_Mapping_Update__e</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!--
+        PayForceCapturedPaymentTriggerHandler.stampPayerAccount reads this field off every payment's
+        own Payment_Link__c so a Community payer's login can see the payment in My Payments (see that
+        method's own header for the org-wide Sharing Set this feeds). A Guest checkout's own link
+        never has it set - "Guest links leave it null" is Payment_Link__c's own documented rule - but
+        the read still has to succeed for a Guest User specifically without throwing: unlike this
+        trigger's own `without sharing` and plain-DML assumptions, Guest field-level security on reads
+        is enforced regardless, and this field had never been granted before because nothing had ever
+        needed to read it as the Guest User. Missing this took every Guest checkout's Payment__c
+        insert down with it - confirmed live - which is why the trigger method also carries its own
+        try/catch now: this closes the specific hole found, that closes the next one.
+    -->
+    <fieldPermissions>
+        <editable>false</editable>
+        <field>Payment_Link__c.Payer_Account__c</field>
+        <readable>true</readable>
+    </fieldPermissions>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Stripe_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Stripe_Live_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!-- Authorize.Net sandbox, added the same way as Stripe's two entries above - see the class
+         header's "ONE ENTRY PER GATEWAY AND ENVIRONMENT" note. -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Authorize_Net_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!--
+        PayPal, both environments - added the same way as Stripe's two entries above. Missing until
+        now: Card Fields' own createOrder/onApprove round trip is the first PayPal call this app has
+        ever made AS the Guest User rather than as an admin running anonymous Apex, and it surfaced
+        exactly the failure this permission set exists to prevent - "Could not reach PayPal to
+        authenticate: We couldn't access the credential(s)... GatewayForce_PayPal_Sandbox_EC might
+        not exist" - confirmed live, from a real guest checkout attempt.
+    -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_PayPal_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_PayPal_Live_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!-- Braintree, both environments - same reasoning as PayPal's two entries above: a guest's
+         client-token and payment calls are made AS the Guest User. -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Braintree_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Braintree_Live_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <!-- Razorpay, both environments - a guest's order and confirm calls are made AS the Guest User. -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Razorpay_Sandbox_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>GatewayForce__GatewayForce_Razorpay_Live_EC-GatewayForce_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+
+    <!--
+        Lets an anonymous Guest payer's own Print/download action on payforceReceipt render the same
+        PDF the (currently disabled) email attachment would have - see
+        PayForceReceiptPdfControllerGuest.getReceiptPdfBase64's own header on why a Guest User's request
+        is not the same context that already failed here for the Automated Process user.
+    -->
+    <classAccesses>
+        <apexClass>PayForceReceiptPdfControllerGuest</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+
+    <!--
+        Lets the webhook endpoint read its own configuration when a gateway posts to it as the site
+        Guest User - which is who an unauthenticated POST to an Experience site is, and the only way
+        Authorize.Net or Stripe can reach it, since neither can send a Salesforce session.
+
+        Without these the router fails before it verifies anything: PayForceWebhookConfig's first query
+        answers "sObject type 'Webhook_Gateway__mdt' is not supported" and the delivery gets an HTTP
+        500. A Guest's object visibility is enforced even inside `without sharing` Apex, so the class
+        cannot lift this itself. Read only, and configuration only: these rows name a verifier class, a
+        route and some field paths - no secret, no payment data.
+    -->
+    <customMetadataTypeAccesses>
+        <enabled>true</enabled>
+        <name>Webhook_Gateway__mdt</name>
+    </customMetadataTypeAccesses>
+    <customMetadataTypeAccesses>
+        <enabled>true</enabled>
+        <name>Webhook_Route__mdt</name>
+    </customMetadataTypeAccesses>
+    <customMetadataTypeAccesses>
+        <enabled>true</enabled>
+        <name>Webhook_Field_Mapping__mdt</name>
+    </customMetadataTypeAccesses>
+    <pageAccesses>
+        <apexPage>PayForceReceiptPdf</apexPage>
+        <enabled>true</enabled>
+    </pageAccesses>
+</PermissionSet>
